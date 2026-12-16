@@ -260,3 +260,92 @@ Screen sizes:
 - [ ] Open the app: everything from before is there. In **More › Sales channels**,
       your shop is **Direct** and Swiggy/Zomato are **Platform / app**.
 - [ ] Old receipts still download and say "Discount" where they had one.
+
+## O. New in 2.0: the apps (needs a real phone and a Windows PC)
+
+- [ ] **Android:** install `PotLuck.apk` from the Releases page. "Install unknown
+      apps" asks once; allow it for Chrome. The icon is the dark tile with the pot.
+- [ ] The welcome screen shows two big choices. *Join a business*: paste a whole
+      WhatsApp invite message; PotLuck finds the link and code in it.
+- [ ] Paste the **Sheet** link instead of the app link: the message says it is
+      the Sheet and points to step 1. Paste random text: "This link doesn't look
+      like a PotLuck link — see step 1".
+- [ ] Make a receipt: the PDF saves to **Downloads** and a box offers **Open** and
+      **Share** (WhatsApp works). Download everything (Excel): same.
+- [ ] Tap a link to another site (for example in Help): it opens in Chrome, not
+      inside PotLuck.
+- [ ] Phone back button: goes back one screen inside PotLuck; on Home it leaves.
+- [ ] Close the app fully and open it again: same business, still logged in.
+- [ ] **More › Disconnect this device**: back to the welcome screen; the business
+      is forgotten.
+- [ ] Turn on flight mode and open the app: a friendly "No internet" screen.
+- [ ] **Windows:** download `PotLuck.exe`; "Windows protected your PC" › More
+      info › Run anyway. The same checks as above (PDF to Downloads, links open
+      in the browser, remembered after closing, window size remembered).
+- [ ] The normal browser link still works on a phone and a laptop.
+
+## P. New in 2.0: setting up and joining (preview: `npm run dev`, 360×800 and 1366×768)
+
+- [ ] Delete `dev/data.json`, open http://localhost:8787: the **welcome screen**
+      with the PotLuck pot.
+- [ ] *Start a new business* › five **business type** pictures. Pick one; the next
+      step shows "Your data will be saved privately in the Google Drive of: …".
+- [ ] Name and optional logo; then your name and a PIN typed twice. 1111 or 1234
+      is refused; two different PINs are refused.
+- [ ] **Invite your family** shows the code (like `K7MQ-2XPA`), a QR code, Share on
+      WhatsApp and Copy. Scan the QR with a phone camera (from the real app):
+      it opens the link with `#join=`.
+- [ ] Home shows **Getting started** (5 steps). Ticks appear as you do them.
+      *Hide this list* hides it for good.
+- [ ] Words follow the business type: 3D printing says "Products" and "pieces",
+      Education says "Courses" and "students". Change them in Business details › Words.
+- [ ] **Joining** (use a second browser, or clear the site data): open the
+      `#join=CODE` link › "Join Sunrise Kitchen?" › your own name and PIN twice ›
+      "Waiting for the owner to approve you".
+- [ ] The owner sees "1 person wants to join" on Home and in More › People.
+      **Approve**: the waiting phone opens PotLuck by itself within a few
+      seconds. **Reject** (another person): the waiting phone says "Not approved".
+- [ ] **Wrong code** (`#join=AAAABBBB`): "This invite doesn't work". After 10
+      wrong codes, joining pauses for 15 minutes (even the right code).
+- [ ] **Expired code**: More › Invite people › Make a new code, then open the old
+      link: "This invite has expired".
+- [ ] Switch joining off: the code says joining is switched off; the login screen
+      hides "New here? Join with a code".
+- [ ] Switch approval off: a new person gets in straight away.
+- [ ] **Reset PIN**: More › People › a person › Reset PIN › a link. Open it on
+      their phone: "Hello …, choose a new PIN". The old PIN no longer works; the
+      new one does; the link works only once.
+- [ ] Sign out of all devices: that person's phone goes back to the login screen.
+- [ ] The last Admin cannot be made a Member or switched off.
+- [ ] Look in the Sheet: no join code, PIN or reset link anywhere (only hashes);
+      not in the Activity log either.
+
+## Q. New in 2.0: partners and cash change
+
+- [ ] More › **Partners & profit share**. Switch "Admin is also a partner" on and
+      off. Add an investor with **No login**.
+- [ ] **Custom %**: type 60 and 25: "Left to share: 15%". Make it 40: "That adds
+      up to 100%." Save refuses anything but 100.
+- [ ] **By investment**: ₹50,000 / ₹30,000 / ₹20,000 shows 50% / 30% / 20%.
+- [ ] "Profit shown in reports" changes as you type; after Save, the Month report
+      and the Home Partners card show only partners, and the shares add up to the
+      profit to the paisa.
+- [ ] Make receipt › **Cash**: "Amount received from customer" with ₹50 ₹100 ₹200
+      ₹500 ₹2000 and Exact amount. ₹100 on a ₹49 receipt: "Change to return
+      ₹51.00" in large text. ₹20: "Short by ₹29.00" in red, and it asks before
+      making the receipt.
+- [ ] The PDF (A5, A4 and 80 mm; both PDF methods in Receipt settings) shows
+      under Total: "Paid by: Cash / Cash received ₹100.00 / Change returned
+      ₹51.00". A UPI receipt shows only "Paid by: UPI".
+
+## R. Updating an existing Sheet to 2.0
+
+- [ ] Paste in the changed files **and the five new files** (Join, Menu, Presets,
+      AppQr, AppJoin) and the new `appsscript.json`; deploy a new version; allow
+      the new permissions.
+- [ ] Open the app: everything from before is there. Everyone can log in with
+      their old PIN. The words are still "Menu items" and "sold".
+- [ ] More › Partners & profit share lists the people who were partners, with the
+      same % and method. The Month report shows the same shares as before.
+- [ ] Reload the Sheet: the **PotLuck** menu appears. *Update PotLuck* says it is
+      up to date.

@@ -35,6 +35,12 @@ What it does:
 - **Download everything** as an Excel file, plus an optional weekly backup.
 - PIN login for each family member, an activity log, Undo after every save, and
   deleted entries that can be brought back.
+- **Family joins with a code** (2.0): the owner sends a WhatsApp link or shows
+  a QR code; each person picks their own name and PIN on their own phone.
+- **Partners & profit share** (2.0): equal, custom % or by amount invested, with
+  partners who may have no login (an investor).
+- **Cash change** (2.0): type what the customer gave and see the change to
+  return; it is printed on the receipt.
 
 It costs nothing to run. There are no paid services, no outside servers, no
 API keys and no tracking.
@@ -42,12 +48,163 @@ API keys and no tracking.
 ### Get PotLuck
 
 - **Apps for Android and Windows:** download them free from the
-  [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest).
-  Installing them is explained in "Install on Android" and "Install on Windows"
-  below.
+  [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest):
+  - Android: [PotLuck.apk](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.apk)
+  - Windows: [PotLuck.exe](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.exe)
+
+  Installing them is explained in [Install on Android](#install-on-android) and
+  [Install on Windows](#install-on-windows) below.
 - **No app?** PotLuck also works in any browser from the business's own link.
 - **The code** is here on GitHub, free to use under the MIT licence. It holds no
   business data: each business's data stays in its owner's own Google Sheet.
+
+### What's new in version 2.0
+
+1. **Apps for Android and Windows**, free from the Releases page (see below).
+   PDF receipts and Excel files save to Downloads, with Open and Share
+   (WhatsApp) on Android. Links to other sites open in your normal browser. The
+   phone's back button goes back inside PotLuck. The app remembers your business
+   and keeps you logged in for 30 days. **More › Disconnect this device** makes
+   it forget the business. Opening PotLuck from a browser link still works.
+2. **A welcome screen** with two big choices: *Start a new business* or *Join a
+   business*.
+3. **What kind of business?** Restaurant / Food, 3D printing / Making things,
+   Education / Classes, Shop / Retail, or Other. This only fills in starting
+   words (Menu items / Products / Courses, plates / pieces / students), example
+   expenses, stock items, channels and the Home picture. Change any of it in
+   **More › Business details › Words**.
+4. **Joining with a code.** No more typing PINs for other people. See
+   [Add your family with a join code](#add-your-family-with-a-join-code).
+5. **Getting started** checklist on the owner's Home (can be hidden).
+6. **Partners & profit share** (More, Admin only). Partners are now their own
+   list, separate from logins. People who were partners before 2.0 become
+   partners automatically with the same %.
+7. **Cash change** on Make Receipt, printed under Total.
+8. **A PotLuck menu in the Sheet**: *Make my app link* and *Update PotLuck*.
+
+<p>
+<img src="docs/screenshots/welcome.jpg" alt="The welcome screen: Start a new business or Join a business" width="200">
+<img src="docs/screenshots/business-type.jpg" alt="What kind of business? Five picture boxes" width="200">
+<img src="docs/screenshots/join-code.jpg" alt="Invite your family: join code, QR code and Share on WhatsApp" width="200">
+<img src="docs/screenshots/cash-receipt.jpg" alt="A cash receipt: Paid by Cash, cash received ₹100.00, change returned ₹51.00" width="200">
+</p>
+
+### Install on Android
+
+There is no Play Store version (a Play Store account costs a one-time fee of
+about ₹2,000, and PotLuck is free with no paid accounts). So you install it
+straight from GitHub. Android calls this an "unknown app"; that only means it
+did not come from the Play Store.
+
+1. On the phone, open the
+   [PotLuck.apk link](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.apk)
+   in Chrome. It downloads (about 25 KB, tiny).
+2. Tap the downloaded file (or open **Files › Downloads › PotLuck.apk**).
+3. The first time, Android says **"For your security, your phone is not allowed
+   to install unknown apps from this source."** Tap **Settings**, switch on
+   **Allow from this source**, then press Back.
+4. Tap **Install**. If **Google Play Protect** asks, tap **More details ›
+   Install anyway** (it says this for any app not from the Play Store).
+5. Open **PotLuck**. Choose *Start a new business* or *Join a business*.
+
+Needs Android 8 or newer.
+
+### Install on Windows
+
+1. Download [PotLuck.exe](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.exe)
+   (about 1.2 MB). There is nothing to install: it is the app itself. Move it to
+   your Desktop or Documents if you like.
+2. Double-click it. Because the file is not signed with a paid code-signing
+   certificate, Windows shows a blue box: **"Windows protected your PC"**.
+   Click **More info**, then **Run anyway**. Windows remembers this, so it only
+   asks once.
+3. If Edge or Chrome warned while downloading ("PotLuck.exe isn't commonly
+   downloaded"), click **…› Keep › Keep anyway**.
+
+PotLuck for Windows uses the Microsoft Edge WebView2 part that comes with
+Windows 10 and 11. Its settings and login are kept in
+`%LOCALAPPDATA%\PotLuck`.
+
+### How updates reach people
+
+- **The screens and rules** (almost every change) live in the owner's Google
+  Apps Script. When the owner clicks **PotLuck › Update PotLuck** in the Sheet,
+  everyone gets the new version the next time they open PotLuck: in the apps,
+  in a browser, on every phone. Nobody needs to download anything.
+- **The apps themselves** (the small Android and Windows wrappers) change
+  rarely. When they do, a new Release appears on GitHub and you download and
+  install it the same way as above, over the old one. Your login is kept.
+  More › the version line at the bottom shows what you have.
+
+### Set up a new business
+
+The owner does this once, on a laptop, signed in to the Google account that
+should keep the data. About 10 minutes.
+
+1. **Make your own copy of PotLuck.** Open the template link from the PotLuck
+   app (*Start a new business › Step 1*) and click **Make a copy**. This makes a
+   Google Sheet in *your* Drive, with PotLuck inside it. Nobody else can see it.
+   (No template link? Follow [section 1](#1-set-it-up-no-coding-needed) instead:
+   it is the same, by hand.)
+2. **Switch on one Google setting**, once per Google account: open
+   https://script.google.com/home/usersettings and switch on **Google Apps
+   Script API**. This lets the PotLuck menu make your link and update itself.
+3. In your copy of the Sheet, wait a few seconds for the **PotLuck** menu to
+   appear, then click **PotLuck › Make my app link**. Google asks for
+   permission the first time (see Step 4 of section 1 for what the screens
+   look like and why it is safe). Then click it again.
+4. A box shows **your PotLuck link** (it starts with
+   `https://script.google.com/macros/s/` and ends in `/exec`). Click **Copy**.
+5. In the PotLuck app, paste the link into *Start a new business*. (In a browser,
+   just open the link.) PotLuck checks it: a link to the Sheet itself, or to the
+   script editor, gets a message telling you which step went wrong.
+6. PotLuck shows **"Your data will be saved privately in the Google Drive of:
+   you@gmail.com"**. Then three short steps: what kind of business, its name and
+   logo (optional), and your name with a 4-digit PIN typed twice.
+7. The **Invite your family** screen opens. See the next part.
+
+If *Make my app link* says the setting is off, do step 2 and try again. If it
+still does not work, use **Deploy › New deployment** by hand (section 1, Step 5);
+PotLuck works exactly the same.
+
+### Add your family with a join code
+
+1. The owner opens **More › Invite people** (it also opens right after setup).
+   It shows a **join code** like `K7MQ-2XPA`, a **QR code**, **Share on
+   WhatsApp** and **Copy**.
+2. Send the WhatsApp message to each person, or let them scan the QR with their
+   phone camera. If they have the PotLuck app, they can also choose *Join a
+   business* and paste the message or type the code.
+3. On their phone they see **"Join Sunrise Kitchen?"** with your logo. They type
+   **their own name** and **choose their own 4-digit PIN** (twice). The owner
+   never creates or knows anyone's PIN.
+4. They see **"Waiting for the owner to approve you"**. The owner sees them on
+   **Home** and in **More › People**, with **Approve** and **Reject**. As soon as
+   the owner approves, the person's phone opens PotLuck by itself.
+5. **Approval** can be switched off in More › Invite people (then people get in
+   straight away; keep it on unless you trust everyone with the link).
+
+Good to know:
+
+- **One code per business.** **Make a new code** stops the old code, link and QR
+  at once; people who already joined stay in. Someone with an old invite is told
+  it has expired. Joining can also be switched off.
+- **Wrong codes are limited**, like wrong PINs: after 10 wrong tries in 15
+  minutes, joining pauses for 15 minutes.
+- **Forgot a PIN?** The owner opens **More › People ›** the person **› Reset
+  PIN**. This makes a one-time link (works for 24 hours) to send them; they
+  choose a new PIN on their own phone. The owner never sees it.
+- In **More › People** the owner can also rename someone, change their role,
+  switch them off, or sign them out on every device.
+- The family never needs a Google account and never sees the Sheet.
+
+### What each person does on their phone
+
+- **Owner:** installs the app (or opens the link), sets up the business once,
+  invites people, approves them on Home, and sets partner shares.
+- **Everyone else:** installs the app (or taps the WhatsApp link), taps *Join*,
+  types their name and PIN, waits a moment for approval, and then uses PotLuck
+  as before: Sales, Expenses, Stock, Reports and receipts.
 
 ### What's new in version 1.3
 
@@ -219,7 +376,7 @@ account that should own the data (the "owner"). You only do this once.
 
 ### Step 3: Copy in the files
 
-You will copy 16 files from the `src` folder of this project into the editor.
+You will copy 21 files from the `src` folder of this project into the editor.
 To open each file on GitHub, click it, then click **Raw**. Select all
 (Ctrl+A), copy (Ctrl+C), and paste (Ctrl+V) into the editor.
 
@@ -241,6 +398,9 @@ file:
 | `Export` | `src/Export.js` |
 | `Files` | `src/Files.js` |
 | `Handlers` | `src/Handlers.js` |
+| `Join` | `src/Join.js` |
+| `Menu` | `src/Menu.js` |
+| `Presets` | `src/Presets.js` |
 | `Receipt` | `src/Receipt.js` |
 | `Sample` | `src/Sample.js` |
 
@@ -256,6 +416,8 @@ file, then paste in the matching file:
 | `AppEntry` | `src/AppEntry.html` |
 | `AppReports` | `src/AppReports.html` |
 | `AppMore` | `src/AppMore.html` |
+| `AppQr` | `src/AppQr.html` |
+| `AppJoin` | `src/AppJoin.html` |
 
 Press **Ctrl+S** to save everything.
 
@@ -273,7 +435,13 @@ Press **Ctrl+S** to save everything.
    The app asks to:
    - see and edit this spreadsheet (your data),
    - create files in your Drive (temporary receipts, the Excel copy and backups),
-   - connect to Google itself (to turn the data into an Excel file).
+   - create Google Docs (for the receipt PDF),
+   - connect to Google itself (to turn the data into an Excel file) and to
+     GitHub (only when you click *Update PotLuck*, to fetch the new version),
+   - show the PotLuck menu in the Sheet, and see your email address (only to
+     show "Your data will be saved in the Google Drive of …"),
+   - manage this script's own versions and links (for *Make my app link* and
+     *Update PotLuck*).
 
    It sends nothing anywhere else.
 5. At the bottom, the log says **"PotLuck is ready."** Go back to your Sheet: it
@@ -296,23 +464,18 @@ Press **Ctrl+S** to save everything.
 
 ### Step 6: First-run setup
 
-Open the Web app URL. PotLuck shows a five-step setup:
+Open the Web app URL (or paste it into the PotLuck app). Choose **Start a new
+business**, then:
 
-1. **Your business**: name, address, your logo if you have one (optional), and
-   "Extra details" (for example your FSSAI number, GST number or phone). These
-   are printed on every receipt.
-2. **You (the Admin)**: your name and PIN.
-3. **Partners**: each partner's name and PIN. Profit is split equally by default.
-4. **Where you sell**: "Shop" is filled in (receipts are recorded there). Tap
-   the buttons to add Swiggy, Zomato, Instagram, WhatsApp, Phone orders or your
-   own (Other). Each is **Direct** (money comes straight to you) or **App**
-   (pays you later and keeps a commission %).
-5. **Menu and stock**: each menu item with its price on each channel (one box per
-   channel, so an app can be dearer than the shop). You can skip this
-   and add items later under **More › Menu items**.
+1. **What kind of business?** Tap one of the five pictures.
+2. **Your business**: name, logo (optional) and address (optional).
+3. **You, the owner**: your name and a 4-digit PIN, typed twice.
 
-Done! You see an "All set!" page with your logo. Everything can be changed
-later under **More**.
+Then **Invite your family** opens (see
+[Add your family with a join code](#add-your-family-with-a-join-code)). On
+Home, the **Getting started** list takes you through partner shares, your
+items, sales channels and your first receipt. Receipt details (FSSAI, GST
+number, footer) are in **More › Business details**.
 
 > **Tip:** to practise first, go to **More › Sample data › Load sample data**.
 > When you're ready for real entries, use **Clear sample data**. It removes
@@ -322,23 +485,33 @@ later under **More**.
 
 ## 2. Share it with the family
 
-1. Send the Web app URL to each family member (for example on WhatsApp).
-2. On an Android phone, open the link in **Chrome**. Tap the **⋮ menu** ›
-   **Add to Home screen**. PotLuck now has an icon like an app.
-3. Each person taps their name and enters their PIN. They stay logged in on
-   that phone for 30 days (or until they tap **More › Log out**).
+Use **More › Invite people** (see
+[Add your family with a join code](#add-your-family-with-a-join-code)). Each
+person can use the Android or Windows app, or simply the link in a browser.
+They stay logged in on that device for 30 days (or until **More › Log out**).
 
-**Honest note:** "Add to Home screen" creates a shortcut that opens in the
-browser. It is not a fully standalone app. That is a limit of free Google Apps
-Script web apps.
+Without the app, on Android you can still open the link in **Chrome** and tap
+**⋮ › Add to Home screen**. That shortcut opens in the browser.
 
 ---
 
 ## 3. Updating to a new version
 
+**The easy way (2.0 and later):** in your Sheet, click **PotLuck › Update
+PotLuck**. It fetches the newest version from GitHub's Releases page, shows the
+version numbers and asks first. Your data is not touched and the link stays the
+same. (It needs the *Google Apps Script API* setting from "Set up a new
+business", step 2.) If Google asks for permission again afterwards, allow it:
+a new version can need a new permission.
+
+**By hand** (or when updating from 1.3, which has no menu yet):
+
 1. Paste the changed files into the editor (as in Step 3) and press Ctrl+S.
+   Version 2.0 adds five files (Join, Menu, Presets, AppQr, AppJoin) and a new
+   `appsscript.json`.
 2. Click **Deploy › Manage deployments**, then click the **pencil (Edit)**.
 3. Under **Version**, choose **New version**, then click **Deploy**.
+4. Reload the Sheet once so the **PotLuck** menu appears.
 
 The web address stays the same, and nobody needs to log in again. If a new
 version needs new columns in the Sheet, the app adds them by itself the first
@@ -441,9 +614,13 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   change if you prefer it.)
 - **Money from sales** = counter sales + delivery money (confirmed payouts +
   estimates). Today's earning and monthly profit both start from this.
-- **Partner shares**: equal by default, or custom percentages that must add up
-  to 100%. Any paisa left over goes to the last partner, so shares add up exactly.
-  A loss is shared the same way.
+- **Partner shares**: equal by default, custom percentages that must add up
+  to 100%, or by amount invested (each partner's money put in ÷ all money put
+  in). Only partners share; a login is not a partner unless it is on the
+  partners list. Any paisa left over goes to the last partner, so shares add up
+  exactly. A loss is shared the same way.
+- **Cash change**: amount received − total, in paise. Shown as "Change to
+  return", or "Short by" when the customer gave less.
 
 ---
 
@@ -534,6 +711,41 @@ be changed.
     here"). It cannot be a platform or be removed until another one is ticked.
 32. **Sample data adds an "Instagram (sample)" channel and a sample logo** (only
     if you have no logo). Clear sample data removes both.
+33. **The join code is 8 letters and numbers** (no 0/O or 1/I/L, so it can be
+    read aloud). Google gives the app no central server, so a short code alone
+    cannot find a business. So the **WhatsApp link and QR are the main way**:
+    they carry the business's own link with the code after `#join=`. In the app,
+    pasting the WhatsApp message works too. A typed code is the backup, used on
+    the login screen of a business you have already opened once.
+34. **The code is stored hashed** in the Settings tab. The owner must be able to
+    show the same code again, so a readable copy is kept in the script's private
+    *Script Properties*: never in the Sheet, the Excel download, backups or logs.
+35. **Wrong codes are counted for the whole business**, because Google Apps
+    Script does not tell the app who is asking (no address or device). 10 wrong
+    in 15 minutes pauses joining for everyone for 15 minutes; logins with a PIN
+    are not affected.
+36. **The Admin can no longer set a PIN for anyone.** A forgotten PIN is reset
+    with a one-time link (24 hours) that the person opens on their own phone.
+    The link logs them out everywhere until they choose the new PIN.
+37. **Easy PINs (1111, 1234…) are refused** when choosing a new one. Old PINs
+    of 5 or 6 digits keep working.
+38. **The Admin is not a partner by default.** A business set up before 2.0
+    keeps whoever was in the shares, Admin included.
+39. **By amount invested** works out each % from the amounts (₹50,000 and
+    ₹30,000 and ₹20,000 → 50%, 30%, 20%). If nobody has an amount yet, shares
+    are equal. Removed partners are switched off, not erased.
+40. **Cash change is worked out in paise**, so ₹100 for ₹48.99 is exactly
+    ₹51.01. If the customer gave too little, PotLuck shows "Short by" in red and
+    asks before making the receipt (you may have agreed to take less). Only cash
+    receipts save the amount received.
+41. **The QR code maker was written for PotLuck** (`src/AppQr.html`), following
+    the public QR standard. The plan was to copy a small open-source file
+    (MIT), but downloading it was not approved, so there is no outside code at
+    all. The tests read every code back to check it.
+42. **Starter stock items have no low-stock warning** until you set one, so a
+    new business does not start with "Running low" alerts.
+43. **Words** (Menu items / Products / Courses…) change on screens only. The
+    Excel download and the Sheet keep their usual column names.
 
 ---
 
@@ -553,6 +765,10 @@ be changed.
 - Every add, change, delete and restore is written to the activity log (who,
   when, old value and new value).
 - Deletes are "soft": the row is hidden, not destroyed.
+- Join codes and PIN reset links are stored only as salted hashes, limited
+  like PINs, and never written to logs. New people choose their own PIN.
+- The Android and Windows apps only open PotLuck's own pages and Google's
+  sign-in pages; every other link opens in your normal browser.
 
 ---
 
@@ -590,14 +806,30 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `src/Export.js` | Excel download and weekly backup. |
 | `src/Files.js` | The logo and Home picture: checked, kept in a private Drive folder. |
 | `src/Sample.js` | Practice data (load and clear). |
+| `src/Join.js` | Join codes, approval, PIN reset links, Invite. |
+| `src/Presets.js` | Starting words and examples for each kind of business; moving old partners over. |
+| `src/Menu.js` | The PotLuck menu in the Sheet: Make my app link, Update PotLuck. |
+| `src/AppJoin.html` | Welcome, setup, joining, waiting for approval, Invite and Home cards. |
+| `src/AppQr.html` | The QR code maker (written for PotLuck, no outside code). |
+| `apps/` | The Android app (`apps/android`, Java), the Windows app (`apps/windows`, C#) and their shared welcome screen (`apps/shared`). Built free by GitHub Actions. |
+| `tools/bundle-script.js` | Packs `src/` into `potluck-script.json` for *Update PotLuck*. |
 | `src/Index.html`, `Styles.html` | The page and its look. |
 | `src/AppCore.html` | App frame: login, setup wizard, navigation, saving with Undo, Home. |
 | `src/AppEntry.html` | Sales, Expenses, Monthly bills, Stock screens. |
 | `src/AppReports.html` | Day and Month reports, receipts. |
 | `src/AppMore.html` | More tab and the Admin settings. |
-| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (app payouts), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels). |
+| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (app payouts), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change). |
 | `dev/` | Local preview server and Google stand-ins (never deployed). |
 | `docs/TESTING.md` | Manual test checklist for phones and laptops. |
+
+### Making a release
+
+Push a tag like `v2.0.0`. GitHub Actions runs the tests, builds `PotLuck.apk`
+and `PotLuck.exe`, packs `potluck-script.json`, and publishes them on the
+Releases page (notes from `docs/releases/<tag>.md`). The Android app is signed
+with a key kept as two repository secrets (`ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`); every version must use the same key, or phones
+refuse the update.
 
 ### Planned for later (not in Phase 1)
 

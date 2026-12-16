@@ -6,7 +6,7 @@
  *              token and the person's role on the server before doing anything.
  * initialize() run once from the Apps Script editor: creates all the tabs.
  */
-var APP_VERSION = '1.3.0';
+var APP_VERSION = '2.0.0';
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
