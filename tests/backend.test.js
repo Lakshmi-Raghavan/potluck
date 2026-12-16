@@ -1,0 +1,336 @@
+/* End-to-end server tests using the local stand-ins for Google (dev/fakes.js). */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createServer } = require('../dev/fakes.js');
+
+function ok(res) {
+  assert.equal(res.ok, true, 'expected ok, got: ' + JSON.stringify(res));
+  return res.data;
+}
+
+function setupServer() {
+  const s = createServer(null);
+  assert.equal(ok(s.call(null, 'setupStatus', {})).needsSetup, true);
+  const { token } = ok(s.call(null, 'setup', {
+    business: { name: 'Test Kitchen', address: '1 Main Road, Chennai', extra: 'FSSAI 123', prefix: 'R', footer: 'Thanks!' },
+    admin: { name: 'Admin', pin: '1234', isPartner: true },
+    partners: [{ name: 'Kiran', pin: '2222' }, { name: 'Meera', pin: '3333' }, { name: 'Nila', pin: '4444' }],
+    channels: [{ name: 'Shop', commissionPct: 0 }, { name: 'Swiggy', commissionPct: 30, kind: 'platform' }, { name: 'Zomato', commissionPct: 30, kind: 'platform' }],
+    menu: [{ name: 'Idli plate', shopPrice: 49 }],
+    stock: [{ name: 'Parcel box', unit: 'pcs', alertLevel: 20 }]
+  }));
+  return { s, token };
+}
+
+test('setup, login, wrong PIN lockout, logout', () => {
+  const { s, token } = setupServer();
+  assert.equal(ok(s.call(null, 'setupStatus', {})).needsSetup, false);
+  // setup cannot run twice
+  assert.equal(s.call(null, 'setup', {}).ok, false);
+
+  const opts = ok(s.call(null, 'loginOptions', {}));
+  assert.equal(opts.businessName, 'Test Kitchen');
+  assert.deepEqual(opts.users.map((u) => u.name), ['Admin', 'Kiran', 'Meera', 'Nila']);
+  assert.ok(!('pinHash' in opts.users[0]), 'no PIN hashes before login');
+
+  const kiran = opts.users[1].id;
+  for (let i = 1; i <= 4; i++) {
+    const r = s.call(null, 'login', { userId: kiran, pin: '9999' });
+    assert.equal(r.code, 'badpin');
+  }
+  const locked = s.call(null, 'login', { userId: kiran, pin: '9999' });
+  assert.equal(locked.code, 'locked');
+  // even the right PIN is refused while locked
+  assert.equal(s.call(null, 'login', { userId: kiran, pin: '2222' }).code, 'locked');
+  // Admin unlocks
+  ok(s.call(token, 'users.unlock', { id: kiran }));
+  const t2 = ok(s.call(null, 'login', { userId: kiran, pin: '2222' })).token;
+
+  // Members cannot do Admin things
+  assert.equal(s.call(t2, 'users.save', { name: 'X', pin: '1111' }).code, 'forbidden');
+  assert.equal(s.call(t2, 'save', { table: 'Channels', record: { name: 'X', commissionPct: 5 } }).code, 'forbidden');
+
+  ok(s.call(t2, 'logout', {}));
+  assert.equal(s.call(t2, 'snapshot', {}).code, 'auth');
+  assert.equal(s.call('not-a-real-token-at-all-xxxxx', 'snapshot', {}).code, 'auth');
+
+  // PINs are stored hashed, never as typed
+  const users = s.book.getSheetByName('Users').data;
+  assert.ok(!JSON.stringify(users).includes('"2222"'));
+});
+
+test('day sales grid: create, change, zero out, undo', () => {
+  const { s, token } = setupServer();
+  const snap = ok(s.call(token, 'snapshot', {}));
+  const [shop, swiggy] = snap.tables.Channels;
+  const idli = snap.tables.MenuItems[0];
+  const date = '2026-12-10';
+
+  let r = ok(s.call(token, 'sales.saveDay', { date, cells: [
+    { menuItemId: idli.id, channelId: shop.id, qty: 10, price: 49 },
+    { menuItemId: idli.id, channelId: swiggy.id, qty: 4, price: 39 }
+  ] }));
+  assert.equal(r.changes.Sales.length, 2);
+  const sw = r.changes.Sales.find((x) => x.channelId === swiggy.id);
+  assert.equal(sw.commissionPct, 30, 'commission % is copied onto the line');
+  assert.equal(sw.price, 39, 'opening-offer price kept');
+
+  // Commission change later does not alter old lines
+  ok(s.call(token, 'save', { table: 'Channels', record: { id: swiggy.id, name: 'Swiggy', commissionPct: 25 } }));
+  r = ok(s.call(token, 'sales.saveDay', { date, cells: [{ menuItemId: idli.id, channelId: swiggy.id, qty: 6, price: 39 }] }));
+  assert.equal(r.changes.Sales[0].qty, 6);
+  assert.equal(r.changes.Sales[0].commissionPct, 30);
+  assert.deepEqual(r.previous, [{ menuItemId: idli.id, channelId: swiggy.id, qty: 4, price: 39 }]);
+
+  // Undo = save the previous values back
+  ok(s.call(token, 'sales.saveDay', { date, cells: r.previous }));
+  let sales = ok(s.call(token, 'snapshot', {})).tables.Sales;
+  assert.equal(sales.find((x) => x.channelId === swiggy.id).qty, 4);
+
+  // Setting a cell to 0 removes the line (soft delete)
+  ok(s.call(token, 'sales.saveDay', { date, cells: [{ menuItemId: idli.id, channelId: shop.id, qty: 0, price: 49 }] }));
+  sales = ok(s.call(token, 'snapshot', {})).tables.Sales;
+  assert.equal(sales.length, 1);
+
+  // Audit has entries with old and new values
+  const audit = ok(s.call(token, 'audit.list', {}));
+  assert.ok(audit.some((a) => a.action === 'edit' && a.table === 'Sales' && a.oldValue.includes('"qty":4')));
+});
+
+test('formula injection is neutralised and text round-trips', () => {
+  const { s, token } = setupServer();
+  const r = ok(s.call(token, 'save', { table: 'Expenses', record: {
+    date: '2026-12-10', kind: 'everyday', description: '=HYPERLINK("x")', amount: 100, paidBy: 'cash'
+  } }));
+  const id = r.changes.Expenses[0].id;
+  const exp = ok(s.call(token, 'snapshot', {})).tables.Expenses.find((e) => e.id === id);
+  assert.equal(exp.description, '=HYPERLINK("x")');
+});
+
+test('monthly bills are created lazily and can be edited; delete and restore', () => {
+  const { s, token } = setupServer();
+  const today = s.ctx.Calc.todayISO();
+  const start = s.ctx.Calc.addMonths(today.slice(0, 7), -2);
+  const r = ok(s.call(token, 'save', { table: 'BillTemplates', record: { name: 'Rent', usualAmount: 15000, startMonth: start, paidBy: 'cash' } }));
+  assert.equal(r.changes.Bills.length, 3, 'three months of rent');
+  const tpl = r.changes.BillTemplates[0];
+  const bill = r.changes.Bills[0];
+  ok(s.call(token, 'save', { table: 'Bills', record: { id: bill.id, amount: 16000 } }));
+  // Opening the app again does not duplicate
+  let snap = ok(s.call(token, 'snapshot', {}));
+  assert.equal(snap.tables.Bills.length, 3);
+  assert.equal(snap.tables.Bills.find((b) => b.id === bill.id).amount, 16000);
+  // Deleting the template removes its bills; restore brings them back
+  ok(s.call(token, 'remove', { table: 'BillTemplates', ids: [tpl.id] }));
+  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Bills.length, 0);
+  ok(s.call(token, 'restore', { table: 'BillTemplates', id: tpl.id }));
+  snap = ok(s.call(token, 'snapshot', {}));
+  assert.equal(snap.tables.Bills.length, 3);
+});
+
+test('receipts: continuous numbers, record sales, void reverses', () => {
+  const { s, token } = setupServer();
+  const snap = ok(s.call(token, 'snapshot', {}));
+  const idli = snap.tables.MenuItems[0];
+  const r1 = ok(s.call(token, 'receipt.make', {
+    lines: [{ menuItemId: idli.id, description: 'Idli plate', qty: 2, rate: 49 }, { description: 'Extra chutney', qty: 1, rate: 10 }],
+    discount: 8, paymentMode: 'UPI', recordSales: true, customerName: '<b>Arjun</b>'
+  }));
+  assert.equal(r1.receipt.number, 'R-0001');
+  assert.equal(r1.receipt.total, 100);
+  assert.ok(r1.file && r1.file.base64, 'a file is returned');
+  const html = Buffer.from(r1.file.base64, 'base64').toString('utf8');
+  assert.ok(html.includes('Rupees One Hundred Only'));
+  assert.ok(html.includes('&lt;b&gt;Arjun&lt;/b&gt;'), 'customer name is escaped');
+  assert.ok(html.includes('FSSAI 123'));
+  assert.equal(r1.changes.Sales.length, 3, 'two lines + discount line');
+
+  const r2 = ok(s.call(token, 'receipt.make', { lines: [{ description: 'Tea', qty: 1, rate: 15 }] }));
+  assert.equal(r2.receipt.number, 'R-0002');
+  assert.equal(r2.changes.Sales, undefined, 'not recorded in sales by default');
+
+  ok(s.call(token, 'receipt.void', { id: r1.receipt.id, reason: 'Customer cancelled' }));
+  const after = ok(s.call(token, 'snapshot', {}));
+  assert.equal(after.tables.Sales.length, 0, 'voiding removes its sales lines');
+  assert.equal(after.tables.Receipts.find((x) => x.id === r1.receipt.id).status, 'void');
+  const r3 = ok(s.call(token, 'receipt.make', { lines: [{ description: 'Tea', qty: 1, rate: 15 }] }));
+  assert.equal(r3.receipt.number, 'R-0003', 'numbers are never reused');
+});
+
+test('sample data loads and clears only sample rows', () => {
+  const { s, token } = setupServer();
+  const snap = ok(s.call(token, 'sample.load', {}));
+  assert.ok(snap.tables.Sales.length > 20);
+  assert.ok(snap.tables.Bills.length >= 9);
+  assert.equal(snap.tables.Payouts.length, 4, 'two sample payouts for each delivery app');
+  for (const p of snap.tables.Payouts) assert.equal(p.bankAmount, s.ctx.Calc.payoutBreakdown(p).net);
+  const cleared = ok(s.call(token, 'sample.clear', {}));
+  assert.equal(cleared.tables.Sales.length, 0);
+  assert.equal(cleared.tables.Payouts.length, 0);
+  assert.equal(cleared.tables.MenuItems.length, 1, 'the real menu item is kept');
+});
+
+test('custom partner shares must add to 100', () => {
+  const { s, token } = setupServer();
+  const snap = ok(s.call(token, 'snapshot', {}));
+  const ids = snap.users.map((u) => u.id);
+  const bad = s.call(token, 'shares.save', { mode: 'custom', shares: { [ids[0]]: 50, [ids[1]]: 20, [ids[2]]: 20, [ids[3]]: 5 } });
+  assert.equal(bad.ok, false);
+  const good = ok(s.call(token, 'shares.save', { mode: 'custom', shares: { [ids[0]]: 40, [ids[1]]: 20, [ids[2]]: 20, [ids[3]]: 20 } }));
+  assert.equal(good.settings.shareMode, 'custom');
+  assert.equal(good.users[0].sharePct, 40);
+});
+
+test('setup saves a price for each channel (Phase 1.1)', () => {
+  const s = createServer(null);
+  const { token } = ok(s.call(null, 'setup', {
+    business: { name: 'K', address: 'A' }, admin: { name: 'Admin', pin: '1234' },
+    channels: [{ name: 'Shop', commissionPct: 0 }, { name: 'Swiggy', commissionPct: 30 }, { name: 'Zomato', commissionPct: 25 }],
+    menu: [{ name: 'Idli plate', prices: [49, 59, null] }, { name: 'Vada', shopPrice: 20 }]
+  }));
+  const snap = ok(s.call(token, 'snapshot', {}));
+  const [shop, swiggy, zomato] = snap.tables.Channels;
+  const idli = snap.tables.MenuItems.find((m) => m.name === 'Idli plate');
+  assert.equal(idli.shopPrice, 49);
+  assert.equal(idli.channelPrices[swiggy.id], 59);
+  assert.equal(idli.channelPrices[zomato.id], undefined, 'empty means same as shop');
+  assert.equal(s.ctx.Calc.priceFor(idli, zomato.id), 49);
+  assert.equal(s.ctx.Calc.priceFor(idli, shop.id), 49);
+  assert.equal(snap.tables.MenuItems.find((m) => m.name === 'Vada').shopPrice, 20, 'old shape still works');
+});
+
+test('receipt packing: stored, not printed, reversed on void; old Sheets get the new column', () => {
+  const { s, token } = setupServer();
+  // Pretend this Sheet was made by version 1.0: no packing column, no schema version.
+  const rsheet = s.book.getSheetByName('Receipts');
+  const col = rsheet.data[0].indexOf('packing');
+  rsheet.data.forEach((row) => row.splice(col, 1));
+  const set = s.book.getSheetByName('Settings');
+  set.data = set.data.filter((row) => row[0] !== 'schemaVersion');
+  s.ctx.Db.clearCache(); // each real request starts fresh
+
+  let snap = ok(s.call(token, 'snapshot', {}));
+  assert.ok(s.book.getSheetByName('Receipts').data[0].includes('packing'), 'column added safely');
+  const idli = snap.tables.MenuItems[0];
+  const box = snap.tables.StockItems[0];
+  const three = ok(s.call(token, 'save', { table: 'StockItems', record: { name: '3-tier box', unit: 'pcs' } })).changes.StockItems[0];
+  ok(s.call(token, 'save', { table: 'StockPurchases', record: { date: '2026-12-01', stockItemId: three.id, qty: 50, totalCost: 550, paidBy: 'cash' } }));
+  ok(s.call(token, 'save', { table: 'StockPurchases', record: { date: '2026-12-01', stockItemId: box.id, qty: 100, totalCost: 800, paidBy: 'cash' } }));
+  ok(s.call(token, 'save', { table: 'UsageRules', record: { menuItemId: idli.id, stockItemId: box.id, qtyPerUnit: 1 } }));
+
+  const r = ok(s.call(token, 'receipt.make', {
+    lines: [{ menuItemId: idli.id, description: 'Idli plate', qty: 3, rate: 49 }], recordSales: true,
+    packing: [{ stockItemId: three.id, qty: 2 }]
+  }));
+  assert.deepEqual(r.receipt.packing, [{ stockItemId: three.id, qty: 2 }]);
+  const html = Buffer.from(r.file.base64, 'base64').toString('utf8');
+  assert.ok(!html.includes('3-tier box') && !/packing/i.test(html), 'the customer never sees the packing');
+
+  const ledger = () => {
+    const t = ok(s.call(token, 'snapshot', {})).tables;
+    return s.ctx.Calc.stockLedger({ stockItems: t.StockItems, stockPurchases: t.StockPurchases, stockAdjust: t.StockAdjust, usageRules: t.UsageRules, sales: t.Sales, receipts: t.Receipts });
+  };
+  let led = ledger();
+  assert.equal(led.items[three.id].onHand, 48, 'packing taken from stock');
+  assert.equal(led.items[box.id].onHand, 100, 'the usage rule is not applied as well');
+
+  ok(s.call(token, 'receipt.void', { id: r.receipt.id, reason: 'Cancelled' }));
+  led = ledger();
+  assert.equal(led.items[three.id].onHand, 50, 'voiding puts the packing back');
+
+  // Bad packing is refused
+  assert.equal(s.call(token, 'receipt.make', { lines: [{ description: 'Tea', qty: 1, rate: 15 }], packing: [{ stockItemId: 'nope-nope-nope', qty: 1 }] }).ok, false);
+
+  // Extra packing on a day is always stored as stock going out
+  const x = ok(s.call(token, 'save', { table: 'StockAdjust', record: { date: '2026-12-10', stockItemId: three.id, qty: 3, kind: 'packing' } })).changes.StockAdjust[0];
+  assert.equal(x.qty, -3);
+  assert.equal(x.kind, 'packing');
+  assert.equal(x.reason, 'Extra packing used');
+});
+
+test('partner photos: own or Admin only, checked, never in the log or before login (Phase 1.2)', () => {
+  const { s, token } = setupServer();
+  const users = ok(s.call(token, 'snapshot', {})).users;
+  const admin = users[0].id, kiran = users[1].id, meera = users[2].id;
+  const tb = ok(s.call(null, 'login', { userId: kiran, pin: '2222' })).token;
+  const photo = 'data:image/jpeg;base64,' + 'A'.repeat(4000);
+
+  // Kiran sets their own photo; everyone who logs in sees it
+  ok(s.call(tb, 'users.photo', { userId: kiran, photo }));
+  assert.equal(ok(s.call(token, 'snapshot', {})).users.find((u) => u.id === kiran).photo, photo);
+  // but Kiran cannot change Meera's
+  assert.equal(s.call(tb, 'users.photo', { userId: meera, photo }).ok, false);
+  // the Admin can, and can remove it again
+  ok(s.call(token, 'users.photo', { userId: meera, photo }));
+  ok(s.call(token, 'users.photo', { userId: meera, photo: '' }));
+  assert.equal(ok(s.call(token, 'snapshot', {})).users.find((u) => u.id === meera).photo, '');
+  // only small JPEG data is accepted
+  assert.equal(s.call(tb, 'users.photo', { userId: kiran, photo: 'https://example.com/me.jpg' }).ok, false);
+  assert.equal(s.call(tb, 'users.photo', { userId: kiran, photo: 'data:image/svg+xml;base64,PHN2Zz4=' }).ok, false);
+  assert.equal(s.call(tb, 'users.photo', { userId: kiran, photo: 'data:image/jpeg;base64,' + 'A'.repeat(50000) }).ok, false);
+
+  // the login screen never shows photos
+  assert.ok(!('photo' in ok(s.call(null, 'loginOptions', {})).users[0]));
+  // the activity log keeps neither the photo nor a PIN hash, even when the Admin edits a person
+  ok(s.call(token, 'users.save', { id: kiran, name: 'Kiran', role: 'Member', isPartner: true, active: true, pin: '5555' }));
+  const audit = JSON.stringify(s.book.getSheetByName('Audit').data);
+  assert.ok(!audit.includes('AAAAAAAAAA'), 'no photo data in the log');
+  assert.ok(!audit.includes('pinHash') && !audit.includes('"salt"'), 'no PIN hash in the log');
+  assert.ok(admin);
+});
+
+test('payouts: an old Sheet upgrades safely; signs are made safe; logged, soft-deleted, exported (Phase 1.2)', () => {
+  const { s, token } = setupServer();
+  // Pretend this Sheet was made by version 1.1: no Payouts tab, no channel rates.
+  s.book.sheets = s.book.sheets.filter((sh) => sh.getName() !== 'Payouts');
+  const ch = s.book.getSheetByName('Channels');
+  for (const k of ['paymentPct', 'gstOnFeesPct', 'tdsPct', 'gstDeductPct']) {
+    const col = ch.data[0].indexOf(k);
+    ch.data.forEach((row) => row.splice(col, 1));
+  }
+  const set = s.book.getSheetByName('Settings');
+  set.data.forEach((row) => { if (row[0] === 'schemaVersion') row[1] = JSON.stringify('1.1'); });
+  set.data = set.data.filter((row) => row[0] !== 'payoutRatesSet');
+  s.ctx.Db.clearCache();
+
+  const snap = ok(s.call(token, 'snapshot', {}));
+  assert.ok(s.book.getSheetByName('Payouts'), 'the Payouts tab is added');
+  const shop = snap.tables.Channels.find((c) => c.isShop);
+  const swiggy = snap.tables.Channels.find((c) => c.name === 'Swiggy');
+  assert.equal(swiggy.gstOnFeesPct, 18, 'delivery channels get the editable 18% default');
+  assert.equal(shop.gstOnFeesPct, 0);
+
+  // A member types the statement; deductions typed without a minus are stored as minus
+  const users = snap.users;
+  const tb = ok(s.call(null, 'login', { userId: users[1].id, pin: '2222' })).token;
+  const rec = { channelId: swiggy.id, fromDate: '2026-11-25', toDate: '2026-12-04', payoutDate: '2026-12-06',
+    customerPaid: '10,000', commission: '2000', paymentCharges: '-200', complaints: 50, gstDeduct: 0, tds: '10', gst18: 396, ads: '300', other: '-45.5', bankAmount: 6998.5, note: '=HYPERLINK("x")' };
+  const p = ok(s.call(tb, 'save', { table: 'Payouts', record: rec })).changes.Payouts[0];
+  assert.equal(p.customerPaid, 10000);
+  assert.equal(p.commission, -2000);
+  assert.equal(p.complaints, -50);
+  assert.equal(p.gst18, -396);
+  assert.equal(p.other, -45.5, 'F keeps its sign');
+  assert.equal(s.ctx.Calc.payoutBreakdown(p).net, 6998.5);
+  // The note goes through the same formula-injection guard as every text cell, and comes back as plain text
+  assert.equal(s.ctx.Db.safeText(rec.note), "'" + rec.note);
+  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Payouts[0].note, rec.note);
+
+  // Mistakes are refused
+  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { channelId: shop.id }) }).ok, false, 'not for the shop');
+  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { toDate: '2026-11-01' }) }).ok, false, 'period backwards');
+  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { customerPaid: '' }) }).ok, false, 'A is needed');
+  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { tds: 'abc' }) }).ok, false, 'not a number');
+
+  // Logged, and a delete is soft (it can be restored)
+  const audit = JSON.stringify(s.book.getSheetByName('Audit').data);
+  assert.ok(audit.includes('Payouts') && audit.includes(p.id));
+  ok(s.call(tb, 'remove', { table: 'Payouts', ids: [p.id] }));
+  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Payouts.length, 0);
+  assert.ok(s.book.getSheetByName('Payouts').data.some((r) => r.includes(p.id)), 'still in the Sheet, marked deleted');
+  ok(s.call(token, 'restore', { table: 'Payouts', id: p.id }));
+  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Payouts.length, 1);
+
+  // The Excel download keeps the Payouts tab (only Users, Sessions and Audit are left out)
+  assert.ok(!s.ctx.PRIVATE_TABS_.includes('Payouts'));
+});

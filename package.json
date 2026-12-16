@@ -1,0 +1,17 @@
+{
+  "name": "potluck",
+  "version": "1.0.0",
+  "description": "PotLuck: free, simple bookkeeping for small family-run food businesses. Made with love, shared with family.",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "dev": "node dev/server.js",
+    "login": "npx @google/clasp login",
+    "push": "npx @google/clasp push",
+    "deploy": "npx @google/clasp deploy --description \"PotLuck\""
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

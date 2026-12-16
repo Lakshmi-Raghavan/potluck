@@ -1,0 +1,262 @@
+# PotLuck manual test checklist
+
+Run this after setting up (README Steps 1–6), and again after each update.
+Test on **an Android phone in Chrome** and **a laptop in Chrome**.
+Tick each box as you go. If something fails, note the phone model and what you saw.
+
+Tip: load practice data first (**More › Sample data › Load sample data**), and
+clear it at the end.
+
+## A. Login and safety
+
+- [ ] Open the app link. The login screen shows the business name and the names to tap.
+- [ ] Log in with the right PIN. You land on Home with "Good morning/afternoon/evening, (name)".
+- [ ] Log out (**More › Log out**), then enter a **wrong PIN 5 times**. On the 5th try:
+      *"Too many wrong PINs. Please try again in 15 minutes."*
+- [ ] While locked, even the right PIN is refused.
+- [ ] As Admin, go to **More › People and PINs**. That person shows **Locked**; tap them › **Unlock**. They can log in again.
+- [ ] Log in as a **Member**. The More tab has no "Settings (Admin)" section.
+- [ ] Close the browser and open the link again. You are still logged in (no PIN asked).
+
+## B. Entering a full day (time yourself on a phone: target under 2 minutes)
+
+- [ ] **Add Sales**: type quantities for a few items on each channel. The totals bar
+      (how many sold and the money we get) changes as you type. Tap **Save sales**.
+- [ ] The toast *"Sales saved for …"* has **Undo**. Tap Undo: the numbers go back.
+      Save again.
+- [ ] Under every box you see that channel's price (Shop ₹49, Swiggy ₹59…). The
+      column headings show only the channel name, with no commission %.
+- [ ] Under the grid, **By channel** shows how many were sold and the money for each
+      channel and for all channels. It changes as you type.
+- [ ] **Change prices for this day only**: set an offer price (₹39 instead of ₹49) and
+      save. It shows in a different colour. Reports use ₹39 for that day only; the
+      next day is back to ₹49.
+- [ ] **More › Menu items**: each item shows its price on every channel. Change the
+      Swiggy price; the hint says how much Swiggy keeps and how much you get.
+- [ ] **Packing used today** (on Day Sales): tap Carry bag, enter 2, Add. It shows
+      "Carry bag × 2, added by you at HH:MM". On Stock, Carry bag goes down by 2.
+      Reports › Day says "2 extra packing used". Tap the × to remove it (Undo works).
+- [ ] **Expenses › Everyday expense**: add "Vegetables ₹450, paid by Business cash".
+- [ ] **Expenses › Monthly bill**: add "Rent ₹12,000 from 2 months ago". Three
+      months appear. Change one month's amount (electricity varies).
+- [ ] **Expenses › Packing & stock**: buy 100 Parcel boxes for ₹500. "Cost per piece:
+      ₹5.00" shows while you type.
+- [ ] **Expenses › One-time purchase**: ₹10,000 stove over **3** months. The preview
+      says ₹3,333.33 a month and the last month ₹3,333.34.
+- [ ] **Sales › Other income**: add a catering advance.
+- [ ] **Stock › Usage rules**: set Idli plate → 1 Parcel box. Enter 10 Idli plates in
+      Day Sales. On the Stock screen, Parcel box goes down by 10.
+- [ ] **Stock › Adjust**: remove 2 boxes as "Damaged".
+- [ ] Home shows **Today's earning** and the **last 5 entries**, with who added them.
+      Tapping one opens its details (who added it, when), with an **Edit** button.
+
+## B2. Logs (history first)
+
+- [ ] **Expenses**: everyday expenses are grouped ("Gas cylinder, 4 entries"). Tap
+      Gas cylinder: every gas entry, newest first, with date, time, amount, paid by
+      and entered by; totals for this month and all time.
+- [ ] Tap **Add Gas cylinder expense**: the form opens with "Gas cylinder" and today's
+      date already filled in. Enter an amount and Save: you are back on the log,
+      with the new entry on top.
+- [ ] Tap an entry: you see "Added by …" with the date and time. Tap **Edit**, change
+      the amount, Save. The details now also say "Last changed by …".
+- [ ] Tap **Edit** again, then **Delete**. You land on the log; tap **Undo** and the
+      entry comes back.
+- [ ] Monthly bills: tap Rent. Every month is listed with its amount and who paid.
+      Tap a month to change that month only.
+- [ ] One-time purchases and **Sales › Other income** work the same way.
+- [ ] **Stock**: tap Parcel box. You see purchases, "Used with sales" per day,
+      "Packing used (receipt R-…)", extra packing and adjustments, each with who,
+      when and how many were left after it.
+- [ ] **Expenses › All entries**: choose a person (say Kiran). Only what Kiran paid for
+      or entered is listed. Choose "All months" to see older ones. The total matches.
+
+## C. Reports
+
+- [ ] **Reports › Day**: the numbers match what you entered. Open "How was this calculated?".
+- [ ] **Reports › Month**: monthly bills are itemised, the stove shows "part 1 of 3",
+      and packing used, closing stock value, partner shares and "who paid" all appear.
+- [ ] Partner shares add up exactly to the profit (check with a calculator).
+- [ ] Change a sale from an **earlier** day. The Month report updates.
+
+## D. Receipts (PDF): please test carefully, this needs real Google
+
+- [ ] **Make Receipt**: type "Idli" and choose it. The rate fills in. Add a free-typed
+      line, an offer and UPI. The total in words is correct. On the phone the item
+      name has a full-width box, and each line shows its amount.
+- [ ] **Packing used** (on Make Receipt): it fills in from the usage rules as you add
+      items (4 Idli → 4 Parcel boxes, if that is your rule). Change it: tap − on the
+      boxes and add a Carry bag. Make the receipt. The PDF shows **no** packing.
+      On Stock, Parcel box and Carry bag went down by what you chose (not by the
+      rule as well). Reports › Day says "packing used (receipt R-…)".
+- [ ] **Void** that receipt: its packing goes back into stock.
+- [ ] Tap **Make receipt (PDF)**. The PDF downloads. Open it:
+  - [ ] business name (large, bold, centred), then address and extra details, small and centred
+  - [ ] date and time on one line, then the **Receipt No.** in a highlighted box
+  - [ ] Customer, Phone, Payment mode and Made by as label-left, value-right rows with thin dashed lines
+  - [ ] your logo above the business name (if you have one and "Show logo on receipts" is on)
+  - [ ] the items (description left; qty, rate and amount right), subtotal, the offer line and a bold Total
+  - [ ] the amount in words, the footer, "This is a computer-generated receipt."
+  - [ ] no packing anywhere on it
+- [ ] Do this on **the Android phone** and on **the laptop**. Did the file download?
+      If not, did the **Open** button on the toast work?
+- [ ] Try paper sizes **A4** and **80 mm** too.
+- [ ] **Compare the two PDF methods**: as Admin, go to **More › Receipt settings** and
+      switch between Method 1 (Google Doc) and Method 2 (direct). Re-download the
+      same receipt from **Receipts history**. Keep the method that looks better and
+      downloads reliably. Note it here: ________
+- [ ] Make a receipt with **"Also record these items in sales"** ticked. The items
+      appear under Day Sales › "Also from receipts", and stock goes down.
+- [ ] **Void** that receipt with a reason. Its sales disappear, and the receipt shows
+      "Void" in the history. The next receipt gets the next number (numbers are never reused).
+
+## E. Download and backup
+
+- [ ] **More › Download everything (Excel)**: the .xlsx downloads (phone and laptop).
+      Open it. It has Sales, Expenses and the other data tabs, but **no** Users,
+      Sessions or Audit tabs.
+- [ ] As Admin: **More › Backup › Back up now**. In the owner's Google Drive, the
+      folder "PotLuck Backups" has a copy.
+- [ ] Turn on **Back up every week**. (In the Apps Script editor › Triggers ⏰ you
+      will see one weekly trigger for `weeklyBackup`.)
+
+## F. Two people at once
+
+- [ ] Two people, on two phones, save Day Sales for **the same date at the same moment**
+      (one enters Shop, the other Swiggy). Both saves succeed. After **More › Refresh
+      data**, both phones show both channels.
+- [ ] Two people add expenses at the same time. Both appear.
+
+## G. Admin and housekeeping
+
+- [ ] Delete an expense. Tap **Undo** right away: it comes back.
+- [ ] Delete another one. As Admin, restore it from **More › Deleted items**.
+- [ ] **More › Activity log** shows who did what, with old and new values.
+- [ ] Change a channel's commission. Old sales keep their old %, and new sales use the new %.
+- [ ] **More › Sample data › Clear sample data**. Only the "(sample)" entries disappear.
+
+## H. Look and feel
+
+- [ ] Phone (about 360 × 800): bottom tab bar, large text, buttons easy to tap.
+- [ ] Laptop (about 1366 × 768): side menu on the left.
+- [ ] Empty screens show a friendly message (for example "No expenses yet…").
+- [ ] On edit pages only **Save** stays pinned above the tab bar; **Delete** is below it.
+- [ ] Amounts line up on the right; side-by-side boxes line up even when one label is longer.
+
+## I. Updating an existing Sheet to 1.1
+
+- [ ] Before updating, download a backup (More › Backup › Back up now).
+- [ ] Paste in the new files and deploy a new version. Open the app: everything from
+      before is still there. In the Sheet, the **StockAdjust** tab has a new **kind**
+      column and **Receipts** has a new **packing** column (added by themselves).
+- [ ] Old receipts still open and download. Their packing note says the usage rules apply.
+
+## J. New in 1.2: Home, search and photos
+
+- [ ] Home shows "Good morning/afternoon/evening, (your name)", today's date and a search box.
+- [ ] Type **gas** in search: "Gas cylinder" appears; tap it and its log opens.
+      Try a receipt number (**R-0001**), a menu item, a person's name and **payout**.
+- [ ] Switch the tiles between **Today**, **This week** and **This month**. Profit shows in red if it is a loss.
+- [ ] Switch the sales chart between **7 days** and **30 days**.
+- [ ] Each quick button opens the right screen (Add Sales, Expense, Stock Purchase, Payout).
+- [ ] **View all** on "Recent entries" opens **Every entry**; the filters work.
+- [ ] More › **My photo** › Choose a photo: pick a phone photo. It shows as a small circle
+      on Home's Partners card and in More › People. **Remove photo** brings back the initials.
+- [ ] The Admin can add or remove a photo for someone else (More › People › person).
+- [ ] In the Sheet, the **Audit** tab says "(photo)", not the picture, and has no PIN hashes.
+
+## K. New in 1.2: Swiggy and Zomato payouts
+
+- [ ] As Admin: More › Sales channels › Swiggy. Copy the rates from a real statement
+      (payment collection %, GST on fees %, TDS %, GST deduction %). Save.
+- [ ] Day Sales: type some Swiggy plates. "By channel" shows Swiggy's *customers paid*,
+      *taken off* (an estimate) and *we get*.
+- [ ] Sales › Payouts › **Add payout**. Choose Swiggy and the period. Type each line
+      exactly as on the statement, with or without minus signs. B, D and the net
+      update as you type and match the statement.
+- [ ] Type the bank amount. If it is different, a warning says by how much.
+- [ ] For F, test both **+ Added** and **− Taken off**. On the phone keypad, a typed
+      minus in F also switches to "Taken off".
+- [ ] Save. Sales › Payouts › This month so far now says **Confirmed** (or **Part estimate**).
+- [ ] Reports › Month: **Counter sales** and **Delivery apps** are separate; the A–F
+      totals and **Taxes held back** are shown. Open "How was this calculated?".
+- [ ] Add a payout from 28-Nov to 04-Dec: November and December each get their share
+      (3 days and 4 days). Check both months.
+- [ ] Add a second payout for the same days: the form warns about the overlap.
+- [ ] Tap a payout › **Edit** › change a line › Save. Then delete it and tap **Undo**.
+- [ ] Download the Excel file: it has a **Payouts** tab.
+
+## L. Updating an existing Sheet to 1.2
+
+- [ ] Back up first (More › Backup › Back up now).
+- [ ] Paste in the new files and deploy a new version. Open the app: everything from
+      before is still there. The Sheet has a new **Payouts** tab, Users has a **photo**
+      column and Channels has four rate columns. Swiggy and Zomato show GST on fees 18%.
+
+## M. New in 1.3: logo, offers, channels, wider screens
+
+Logo (as Admin):
+- [ ] **More › Business details › Upload logo**: pick a photo from the gallery. It
+      appears at once in the top bar (phone) or side menu (laptop), and on the login
+      screen after you log out. A round logo stays round; a wide one stays wide.
+- [ ] Try a PNG with a see-through background: no white box around it on Home.
+- [ ] Tap the logo: you go to Home.
+- [ ] **Remove logo**: your initials show in a yellow badge instead.
+- [ ] In Google Drive, a folder **PotLuck pictures** holds the logo. The Settings
+      tab has only a file ID, no picture.
+- [ ] **More › Receipt settings**: untick "Show logo on receipts" and make a receipt:
+      no logo. Tick it again: the logo is above the name, in A5, A4 and 80 mm.
+
+Offers on receipts:
+- [ ] **Flat ₹ 10** on a ₹237 receipt: "Offer at flat ₹10", −₹10.00, Total ₹227.00,
+      and the words say Two Hundred Twenty Seven.
+- [ ] **Percent % 10** on 3 × ₹79: "Offer at 10% off", −₹23.70, Total ₹213.30.
+- [ ] Change the label to "Diwali offer": the PDF says "Diwali offer 10% off".
+- [ ] Type 120 with Percent: a warning, and the receipt is not made.
+- [ ] Flat ₹500 on a ₹237 receipt: only ₹237 is taken off; the total is ₹0.00.
+- [ ] Download the same receipt again from **Receipts**: it is identical.
+
+Home picture:
+- [ ] Home shows a **shop front** drawing with "Make a receipt".
+- [ ] **More › Business details › Home picture**: try each drawing, then
+      **Upload your own picture**, then **Hide it** (the "Make a receipt" button
+      stays), then go back to your own picture (it was kept).
+
+Sales channels (as Admin):
+- [ ] **More › Sales channels › Add a channel**: "Instagram", **Direct**. It appears as
+      a new column in Day Sales and in "Sales by channel" and "Busiest days" on Home.
+- [ ] Add "Amazon" as **Platform / app**: it shows the payout rates. In **Sales ›
+      Payouts** you can add a payout for Amazon but not for Instagram.
+- [ ] Use the up/down arrows: the Day Sales columns change order.
+- [ ] Untick **In use** on a channel: it leaves Day Sales and Home, but its old
+      sales still count in Reports.
+- [ ] Try to remove a channel that has sales: PotLuck says to switch it off instead.
+      Remove a new, unused one: it goes (Undo brings it back).
+- [ ] Try an 11th channel: PotLuck says 10 is the most.
+- [ ] Under Day Sales, **+ Add channel** opens the same form and comes back after Save.
+- [ ] **On the phone with 5 or more channels**: the item names stay still while the
+      boxes scroll sideways; each box is easy to tap.
+- [ ] As a Member: no "+ Add channel", and no commission % anywhere.
+
+New business setup (use a fresh copy of the Sheet):
+- [ ] Step 1 has **Upload your logo**. Step 4 starts with only "Shop" and buttons
+      for Swiggy, Zomato, Instagram, WhatsApp, Phone orders and Other.
+- [ ] The last page says **All set!** with your logo; **Open Home** works.
+
+Screen sizes:
+- [ ] **Laptop (1366 × 768 or bigger)**: Home in three columns; Day Sales across the
+      whole width with Total and Save side by side; Make receipt shows a small
+      receipt on the right that updates as you type; Reports show the summary on
+      the left and the details on the right; All entries and Stock look like
+      tables with amounts lined up on the right.
+- [ ] **Tablet (about 768 wide)**: one wide column, nothing cut off.
+- [ ] **Phone (360 wide)**: logo and greeting on one line; Sales tabs on one line
+      (swipe them sideways); the Save bar never covers the last box; the bottom
+      bar shows a yellow pill on the current tab, with space above the gesture bar.
+
+## N. Updating an existing Sheet to 1.3
+
+- [ ] Paste in the changed files **and the new `Files` script file**, deploy a new version.
+- [ ] Open the app: everything from before is there. In **More › Sales channels**,
+      your shop is **Direct** and Swiggy/Zomato are **Platform / app**.
+- [ ] Old receipts still download and say "Discount" where they had one.

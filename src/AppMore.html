@@ -1,0 +1,674 @@
+<script>
+/**
+ * AppMore — the More tab: receipts, menu items, download, and the Admin
+ * settings (business details, people and PINs, partner shares, channels,
+ * receipt settings, backup, sample data, deleted items, activity log).
+ */
+(function (A) {
+  'use strict';
+  var h = A.h, go = A.go, money = A.money, fdate = A.fdate, kv = A.kv;
+  var saveBar = A.ui.saveBar, fail = A.ui.fail, confirmDelete = A.ui.confirmDelete;
+  var MAX_CHANNELS = 10; // the server allows the same
+
+  function adminOnly() { return A.empty('lock', 'Only the Admin can change this.'); }
+
+  A.route('more', {
+    title: 'More',
+    render: function () {
+      var admin = A.isAdmin();
+      function row(ico, text, sub, onclick) {
+        return h('button', { class: 'item', type: 'button', onclick: onclick }, A.icon(ico),
+          h('div', { class: 'grow' }, h('div', { class: 'title', text: text }), sub ? h('div', { class: 'meta', text: sub }) : null));
+      }
+      function link(ico, text, route, sub) { return row(ico, text, sub, function () { go(route); }); }
+      var me = A.userById(A.S.me.id) || A.S.me;
+      return h('div', null,
+        h('button', { type: 'button', class: 'card me-card', onclick: function () { go('me'); } },
+          A.avatar(me), h('div', { class: 'grow' }, h('b', { text: me.name }), h('span', { class: 'muted small', text: me.photo ? 'Change my photo' : 'Add my photo' })), A.icon('right')),
+        h('section', { class: 'card' },
+          link('receipt', 'Make receipt', 'receipt.new'),
+          link('note', 'Receipts history', 'receipts'),
+          link('sales', 'Menu items', 'menu'),
+          link('calendar', 'Monthly bills', 'bills'),
+          link('link', 'Stock usage rules', 'stock.rules'),
+          link('download', 'Download everything (Excel)', 'download')),
+        admin ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Settings (Admin)' })),
+          link('store', 'Business details', 'settings.business'),
+          link('people', 'People and PINs', 'people'),
+          link('pie', 'Partner shares', 'shares'),
+          link('store', 'Sales channels and commission', 'channels'),
+          link('page', 'Receipt settings', 'settings.receipt'),
+          link('cloud', 'Backup', 'backup'),
+          link('flask', 'Sample data (for practice)', 'sample'),
+          link('restore', 'Deleted items', 'deleted'),
+          link('log', 'Activity log', 'audit')) : null,
+        h('section', { class: 'card' },
+          row('refresh', 'Refresh data', 'Get the latest entries from everyone', function () { A.refreshData(false); }),
+          row('logout', 'Log out', 'Logged in as ' + A.S.me.name + ' (' + A.S.me.role + ')', A.logout)),
+        h('p', { class: 'center muted small mt-lg', text: 'PotLuck ' + (A.S.appVersion || '') + '. Made with love, shared with family.' }));
+    }
+  });
+
+  // ------------------------------------------------------------- menu items
+  /** "Shop ₹49.00, Swiggy ₹59.00, Zomato ₹59.00" */
+  function priceLine(m) {
+    return A.channels().map(function (c) { return c.name + ' ' + money(Calc.priceFor(m, c.id)); }).join(', ');
+  }
+
+  A.route('menu', {
+    title: 'Menu items', tab: 'more', back: 'more', live: true,
+    render: function () {
+      var list = A.menuItems(true);
+      return h('div', null,
+        h('p', { class: 'muted', text: 'Each item has its own price on each channel. These prices fill in Day Sales and receipts automatically.' }),
+        A.iconBtn('btn primary block big', 'plus', 'Add a menu item', function () { go('menu.edit', {}); }),
+        h('div', { class: 'card mt' }, list.length ? list.map(function (m) {
+          return A.listItem(m.name, priceLine(m) + (m.active === false ? '. Not on the menu now.' : ''), null, function () { go('menu.edit', { id: m.id }); });
+        }) : A.empty('sales', 'No menu items yet. Tap Add a menu item.')));
+    }
+  });
+
+  A.route('menu.edit', {
+    title: function (p) { return p.id ? 'Edit menu item' : 'New menu item'; }, tab: 'more', back: 'menu',
+    render: function (p) {
+      var m = p.id ? A.byId('MenuItems', p.id) : null;
+      if (p.id && !m) return A.empty('search', 'This item was not found.');
+      var name = A.textInput(m ? m.name : '', { placeholder: 'e.g. Idli plate', maxlength: 80 });
+      var price = A.moneyInput(m ? m.shopPrice : '');
+      var active = h('input', { type: 'checkbox', checked: m ? m.active !== false : true });
+      var cps = {};
+      var shop = A.channels().filter(function (c) { return c.isShop; })[0];
+      var others = A.channels().filter(function (c) { return !c.isShop; });
+      var notes = [];
+      function keepNote(c, input, note) {
+        notes.push(function () {
+          var v = A.parseNum(input.value.trim() === '' ? price.value : input.value);
+          var pct = Number(c.commissionPct) || 0;
+          note.textContent = !(v >= 0) ? '' : pct
+            ? c.name + ' keeps ' + money(Calc.saleLine({ qty: 1, price: v, commissionPct: pct }).commission) + '. You get ' + money(Calc.saleLine({ qty: 1, price: v, commissionPct: pct }).net) + '.'
+            : 'You get the full price.';
+        });
+      }
+      function drawNotes() { notes.forEach(function (f) { f(); }); }
+      var shopNote = h('div', { class: 'hint' });
+      if (shop) keepNote(shop, price, shopNote);
+      var chInputs = others.map(function (c) {
+        var v = m && m.channelPrices && m.channelPrices[c.id] !== undefined ? m.channelPrices[c.id] : '';
+        cps[c.id] = A.moneyInput(v, { placeholder: 'Same as shop' });
+        var note = h('div', { class: 'hint' });
+        keepNote(c, cps[c.id], note);
+        cps[c.id].addEventListener('input', drawNotes);
+        return h('div', { class: 'field' }, h('label', { text: c.name + ' price (₹)' }), cps[c.id], note);
+      });
+      price.addEventListener('input', drawNotes);
+      drawNotes();
+      var rules = m ? A.rows('UsageRules').filter(function (r) { return r.menuItemId === m.id; }) : [];
+      return h('div', null,
+        A.field('Name', name),
+        h('section', { class: 'card' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'Price on each channel' })),
+          h('p', { class: 'muted small', text: 'Enter the price customers pay on each channel. Leave a box empty to use the shop price.' }),
+          h('div', { class: 'field' }, h('label', { text: (shop ? shop.name : 'Shop') + ' price (₹)' }), price, shopNote),
+          chInputs),
+        h('label', { class: 'check' }, active, h('span', { text: 'On the menu now (shows in Day Sales)' })),
+        m ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Packing used for each one sold' })),
+          rules.length ? rules.map(function (r) { var s = A.byId('StockItems', r.stockItemId); return kv(s ? s.name : '(removed)', A.qty(r.qtyPerUnit)); }) : h('p', { class: 'muted small', text: 'None set.' }),
+          h('button', { class: 'btn ghost', type: 'button', text: 'Change usage rules', onclick: function () { go('stock.rules'); } })) : null,
+        h('p', { class: 'muted small', text: 'Changing a price does not change sales already saved.' }),
+        saveBar(function () {
+          var pr = A.parseNum(price.value);
+          if (!name.value.trim()) return fail('Please enter a name.');
+          if (isNaN(pr) || pr < 0) return fail('Please enter the shop price.');
+          var channelPrices = {};
+          for (var id in cps) {
+            if (cps[id].value.trim() === '') continue;
+            var v = A.parseNum(cps[id].value);
+            if (isNaN(v) || v < 0) return fail('Please check the channel prices.');
+            channelPrices[id] = v;
+          }
+          var order = m ? m.sortOrder : A.menuItems(true).reduce(function (a, x) { return Math.max(a, x.sortOrder || 0); }, 0) + 1;
+          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order });
+          go('menu');
+        }, m ? function () {
+          A.ui.confirmDelete(m.name + ' (sales already saved keep its name)').then(function (y) { if (y) { A.removeRecords('MenuItems', [m.id]); go('menu'); } });
+        } : null));
+    }
+  });
+
+  // --------------------------------------------------------------- download
+  A.route('download', {
+    title: 'Download', tab: 'more', back: 'more',
+    render: function () {
+      var btn = A.iconBtn('btn primary block big', 'download', 'Download everything (Excel)');
+      btn.addEventListener('click', function () {
+        A.busy(btn, true, 'Preparing the file… (up to 30 seconds)');
+        A.call('export.excel').then(function (d) { A.busy(btn, false); A.downloadFile(d.file); })
+          .catch(function (e) { A.busy(btn, false); A.toastError(e); });
+      });
+      return h('div', null,
+        h('p', { text: 'Download all sales, expenses, stock and receipts as an Excel file. Open it on a laptop or in any spreadsheet app on your phone.' }),
+        h('p', { class: 'muted small', text: 'For privacy, people, PINs and the activity log are not included.' }),
+        btn);
+    }
+  });
+
+  // ========================================================= ADMIN SETTINGS
+  A.route('settings.business', {
+    title: 'Business details', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var b = A.S.settings.business || {};
+      var name = A.textInput(b.name, { maxlength: 120 });
+      var addr = h('textarea', { rows: 3, maxlength: 400, value: b.address || '' });
+      var extra = h('textarea', { rows: 4, maxlength: 600, value: b.extra || '', placeholder: 'FSSAI No., GST No., phone…' });
+      var prefix = A.textInput(b.prefix, { maxlength: 10 });
+      var footer = A.textInput(b.footer, { maxlength: 200 });
+      return h('div', null,
+        logoCard(),
+        homePictureCard(),
+        A.field('Business name', name), A.field('Address', addr),
+        A.field('Extra details (printed on every receipt)', extra, 'Anything you like: FSSAI number, GST number, phone. One per line. This is printed text only; PotLuck does not work out tax.'),
+        A.field('Receipt number starts with', prefix, 'Only new receipts use a changed prefix. Numbers keep counting up.'),
+        A.field('Receipt footer message', footer),
+        saveBar(function () {
+          if (!name.value.trim() || !addr.value.trim()) return fail('Business name and address are needed.');
+          A.track(A.call('settings.save', { business: { name: name.value, address: addr.value, extra: extra.value, prefix: prefix.value, footer: footer.value } }))
+            .then(function (d) { A.S.settings = d.settings; A.toast('Business details saved'); go('more'); })
+            .catch(A.toastError);
+        }));
+    }
+  });
+
+  /**
+   * The logo: shown as it looks, change or remove. Saved straight away (not with the form),
+   * so the side bar and top bar update at once.
+   */
+  function logoCard() {
+    var box = h('section', { class: 'card logo-card' });
+    function send(payload, data, msg) {
+      return A.track(A.call('logo.save', payload), 'save').then(function (d) {
+        A.S.settings = d.settings;
+        A.setLogoLocal(d.settings.logo, data);
+        A.toast(msg); draw();
+      }).catch(function (e) { A.toastError(e); draw(); });
+    }
+    function draw(note) {
+      A.clear(box);
+      var has = !!A.S.settings.logo;
+      A.add(box, [
+        h('div', { class: 'card-head' }, h('h2', { text: 'Logo' })),
+        h('div', { class: 'logo-pick' },
+          A.logoMark({ cls: 'logo-preview' }),
+          h('div', { class: 'logo-actions' },
+            A.pictureButton(has ? 'Change logo' : 'Upload your logo', function (f) {
+              draw('Getting it ready…');
+              A.fitImage(f, 400).then(function (x) { return send({ image: x.data, w: x.w, h: x.h }, x.data, 'Logo saved'); })
+                .catch(function (e) { draw(e.message); });
+            }),
+            has ? h('button', { type: 'button', class: 'btn ghost', text: 'Remove logo', onclick: function () {
+              A.confirmBox('Remove the logo? Your initials will show instead.', 'Remove').then(function (y) { if (y) send({ remove: true }, '', 'Logo removed'); });
+            } }) : null)),
+        h('p', { class: 'card-note', text: note || 'Any shape: round, square or wide. It is never stretched or cut. Shown in the menu, on the login screen and on receipts (you can turn that off in Receipt settings). Kept in a private folder in your Google Drive.' })
+      ]);
+    }
+    draw();
+    return box;
+  }
+
+  /** The Home picture: one of our drawings, your own picture, or none. Saved straight away. */
+  function homePictureCard() {
+    var box = h('section', { class: 'card' });
+    var note = '';
+    function send(payload, data, msg) {
+      return A.track(A.call('homePicture.save', payload), 'save').then(function (d) {
+        A.S.settings = d.settings;
+        if (data) A.setHomePicLocal(d.settings.homePicture.picture, data);
+        A.toast(msg); note = ''; draw();
+      }).catch(function (e) { A.toastError(e); note = ''; draw(); });
+    }
+    function choice(key, label, art) {
+      var on = (A.S.settings.homePicture || { choice: 'shop' }).choice === key;
+      return h('button', { type: 'button', class: 'art-choice', 'aria-pressed': on ? 'true' : 'false', onclick: function () {
+        if (on) return;
+        if (key === 'custom' && !(A.S.settings.homePicture || {}).picture) { box.querySelector('.pic-btn .btn').click(); return; }
+        send({ choice: key }, null, 'Home picture changed');
+      } }, art, h('span', { text: label }));
+    }
+    function draw() {
+      A.clear(box);
+      var hp = A.S.settings.homePicture || { choice: 'shop' };
+      var mine = null;
+      if (hp.picture) {
+        mine = A.homePicThumb ? A.homePicThumb() : null;
+      }
+      A.add(box, [
+        h('div', { class: 'card-head' }, h('h2', { text: 'Home picture' })),
+        h('p', { class: 'muted small', text: 'The picture on the "Make a receipt" card on Home.' }),
+        h('div', { class: 'art-choices' },
+          Object.keys(A.HOME_ART).map(function (k) { return choice(k, A.HOME_ART[k].label, A.HOME_ART[k].draw()); }),
+          choice('custom', 'Your own picture', mine || h('span', { class: 'art-none', 'aria-hidden': 'true', text: 'Upload' })),
+          choice('none', 'Hide it', h('span', { class: 'art-none', 'aria-hidden': 'true', text: 'No picture' }))),
+        A.pictureButton(hp.picture ? 'Upload a different picture' : 'Upload your own picture', function (f) {
+          note = 'Getting it ready…'; draw();
+          A.fitImage(f, 900).then(function (x) { return send({ choice: 'custom', image: x.data, w: x.w, h: x.h }, x.data, 'Home picture saved'); })
+            .catch(function (e) { note = e.message; draw(); });
+        }),
+        h('p', { class: 'card-note', text: note || 'Your own picture is kept in the same private Drive folder as the logo, and is never stretched or cut.' })
+      ]);
+    }
+    draw();
+    return box;
+  }
+
+  A.route('settings.receipt', {
+    title: 'Receipt settings', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var s = A.S.settings;
+      var size = A.select([{ value: 'A5', label: 'A5 (half page), recommended' }, { value: 'A4', label: 'A4 (full page)' }, { value: '80mm', label: '80 mm roll (thermal printer)' }], s.pageSize || 'A5');
+      var engine = A.select([{ value: 'doc', label: 'Method 1: via a temporary Google Doc (exact paper size)' }, { value: 'html', label: 'Method 2: direct (faster, paper size may vary)' }], s.pdfEngine || 'doc');
+      var showLogo = h('input', { type: 'checkbox', checked: s.receiptLogo !== false });
+      return h('div', null,
+        A.field('Default paper size', size),
+        A.field('How the PDF is made', engine, 'If receipts look wrong or are slow, try the other method and compare. Method 1 is the default.'),
+        h('label', { class: 'check' }, showLogo, h('span', null, h('b', { text: 'Show logo on receipts' }), h('br'),
+          h('span', { class: 'muted small', text: s.logo ? 'Printed at the top, above the business name.' : 'You have no logo yet. Add one in More › Business details.' }))),
+        saveBar(function () {
+          A.track(A.call('settings.save', { pageSize: size.value, pdfEngine: engine.value, receiptLogo: showLogo.checked }))
+            .then(function (d) { A.S.settings = d.settings; A.toast('Receipt settings saved'); go('more'); })
+            .catch(A.toastError);
+        }));
+    }
+  });
+
+  // ---- people
+  // ------------------------------------------------------------- photos
+  /** Shrink a picture on the phone: crop the middle square, 128 x 128, a small JPEG. */
+  function shrinkPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type || '')) { reject(new Error('Please choose a picture.')); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var side = Math.min(img.naturalWidth, img.naturalHeight);
+        var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+        var g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
+        URL.revokeObjectURL(url);
+        var out = c.toDataURL('image/jpeg', 0.82);
+        if (out.length > 40000) out = c.toDataURL('image/jpeg', 0.6);
+        resolve(out);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('That picture could not be opened. Please try another one.')); };
+      img.src = url;
+    });
+  }
+  /** The photo box: the current photo (or initials), choose a new one, or remove it. */
+  function photoBox(u) {
+    var box = h('section', { class: 'card photo-box' });
+    function sendPhoto(photo, msg) {
+      return A.track(A.call('users.photo', { userId: u.id, photo: photo }), 'save').then(function (d) {
+        A.S.users = d.users;
+        if (u.id === A.S.me.id) A.S.me.photo = photo;
+        u = A.userById(u.id) || u;
+        A.toast(msg); draw();
+      }).catch(A.toastError);
+    }
+    function draw() {
+      A.clear(box);
+      var file = h('input', { type: 'file', accept: 'image/*', class: 'visually-hidden', id: 'photo-file-' + u.id });
+      file.addEventListener('change', function () {
+        var f = file.files && file.files[0];
+        if (!f) return;
+        shrinkPhoto(f).then(function (p) { return sendPhoto(p, 'Photo saved'); }).catch(A.toastError);
+      });
+      A.add(box, [
+        A.avatar(u, 'lg'),
+        h('div', { class: 'grow' },
+          h('h2', { text: u.name }),
+          h('p', { class: 'muted small', text: u.photo ? 'This photo shows on Home and next to entries.' : 'No photo yet, so the initials show instead.' }),
+          h('div', { class: 'btn-row' },
+            h('label', { class: 'btn primary', for: file.id }, A.icon('plus'), h('span', { text: u.photo ? 'Choose another photo' : 'Choose a photo' })),
+            u.photo ? h('button', { type: 'button', class: 'btn', text: 'Remove photo', onclick: function () { sendPhoto('', 'Photo removed'); } }) : null),
+          file)
+      ]);
+    }
+    draw();
+    return box;
+  }
+
+  A.route('me', {
+    title: 'My photo', tab: 'more', back: 'more', live: true,
+    render: function () {
+      var me = A.userById(A.S.me.id) || A.S.me;
+      return h('div', null,
+        photoBox(me),
+        h('section', { class: 'card flat' },
+          h('h3', { text: 'Where your photo is kept' }),
+          h('p', { class: 'small', text: 'It is made small on this phone (128 × 128), then kept in the business Sheet in the owner\'s Google Drive, like everything else in PotLuck. Only people who log in to PotLuck see it. It is not on the login screen and not in the Excel download.' }),
+          h('p', { class: 'small', text: 'PotLuck cannot use your Gmail photo by itself: the app runs as the owner\'s account and you log in with a PIN, not with Google.' })));
+    }
+  });
+
+  A.route('people', {
+    title: 'People and PINs', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      return h('div', null,
+        A.iconBtn('btn primary block big', 'plus', 'Add a person', function () { go('person', {}); }),
+        h('div', { class: 'card mt' }, A.S.users.map(function (u) {
+          var tags = [u.role === 'Admin' ? h('span', { class: 'pill accent', text: 'Admin' }) : null,
+            u.isPartner ? h('span', { class: 'pill good', text: 'Partner' }) : null,
+            !u.active ? h('span', { class: 'pill', text: 'Switched off' }) : null,
+            u.locked ? h('span', { class: 'pill bad', text: 'Locked' }) : null];
+          return h('button', { type: 'button', class: 'item', onclick: function () { go('person', { id: u.id }); } },
+            A.avatar(u), h('div', { class: 'grow' }, h('div', { class: 'title', text: u.name })), h('div', { class: 'item-tags' }, tags));
+        })));
+    }
+  });
+
+  A.route('person', {
+    title: function (p) { return p.id ? 'Edit person' : 'Add a person'; }, tab: 'more', back: 'people',
+    render: function (p) {
+      if (!A.isAdmin()) return adminOnly();
+      var u = p.id ? A.S.users.filter(function (x) { return x.id === p.id; })[0] : null;
+      var name = A.textInput(u ? u.name : '', { maxlength: 60 });
+      var role = A.select([{ value: 'Member', label: 'Member (adds entries, downloads)' }, { value: 'Admin', label: 'Admin (also manages people and settings)' }], u ? u.role : 'Member');
+      var partner = h('input', { type: 'checkbox', checked: u ? u.isPartner : true });
+      var active = h('input', { type: 'checkbox', checked: u ? u.active : true });
+      var pin = h('input', { type: 'text', inputmode: 'numeric', maxlength: 6, autocomplete: 'off', placeholder: u ? 'Leave empty to keep the same PIN' : '4 to 6 digits' });
+      pin.addEventListener('input', function () { pin.value = pin.value.replace(/\D/g, '').slice(0, 6); });
+      function send(payload, msg) {
+        return A.track(A.call('users.save', payload)).then(function (d) { A.S.users = d.users; A.toast(msg); go('people'); }).catch(A.toastError);
+      }
+      return h('div', null,
+        u ? photoBox(u) : null,
+        A.field('Name', name), A.field('Role', role),
+        h('label', { class: 'check' }, partner, h('span', null, h('b', { text: 'Partner' }), h('br'), h('span', { class: 'muted small', text: 'Gets a share of the profit.' }))),
+        h('label', { class: 'check' }, active, h('span', null, h('b', { text: 'Can log in' }), h('br'), h('span', { class: 'muted small', text: 'Switch off for someone who has left. Their old entries stay.' }))),
+        A.field(u ? 'New PIN' : 'PIN', pin, 'Tell them their PIN privately. Changing a PIN logs them out on all phones.'),
+        u && u.locked ? h('button', { class: 'btn block', text: 'Unlock (too many wrong PINs)', onclick: function () {
+          A.track(A.call('users.unlock', { id: u.id })).then(function (d) { A.S.users = d.users; A.toast('Unlocked'); A.render(); }).catch(A.toastError);
+        } }) : null,
+        saveBar(function () {
+          if (!name.value.trim()) return fail('Please enter a name.');
+          if (!u && !/^\d{4,6}$/.test(pin.value)) return fail('Please give a PIN of 4 to 6 digits.');
+          if (pin.value && !/^\d{4,6}$/.test(pin.value)) return fail('A PIN must be 4 to 6 digits.');
+          send({ id: u ? u.id : null, name: name.value, role: role.value, isPartner: partner.checked, active: active.checked, pin: pin.value || null }, u ? 'Saved' : 'Person added');
+        }));
+    }
+  });
+
+  A.route('shares', {
+    title: 'Partner shares', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var ps = A.partners();
+      var mode = A.S.settings.shareMode || 'equal';
+      if (!ps.length) return A.empty('pie', 'No partners yet. Mark people as partners in People and PINs.');
+      var inputs = {};
+      var sumBox = h('div', { class: 'card accent' });
+      var customBox = h('div', { class: mode === 'custom' ? '' : 'hidden' });
+      function drawSum() {
+        var t = 0;
+        ps.forEach(function (p) { t += Calc.toPaise(A.parseNum(inputs[p.id].value) || 0); });
+        sumBox.textContent = 'Total: ' + (t / 100) + '%' + (t === 10000 ? '. That adds up.' : ' (must be exactly 100%)');
+        sumBox.className = 'card ' + (t === 10000 ? 'accent' : 'warn');
+      }
+      ps.forEach(function (p) {
+        inputs[p.id] = A.moneyInput(mode === 'custom' ? p.sharePct : Calc.round2(100 / ps.length));
+        inputs[p.id].addEventListener('input', drawSum);
+        customBox.appendChild(A.field(p.name + ' (%)', inputs[p.id]));
+      });
+      customBox.appendChild(sumBox);
+      drawSum();
+      var ch = A.chips([{ value: 'equal', label: 'Equal shares' }, { value: 'custom', label: 'Different %' }], mode, function (v) {
+        mode = v; customBox.classList.toggle('hidden', v !== 'custom');
+      });
+      return h('div', null,
+        h('p', { class: 'muted', text: 'How the monthly profit (or loss) is shared. Equal is the default: ' + ps.length + ' partners get ' + Calc.round2(100 / ps.length) + '% each.' }),
+        ch, customBox,
+        saveBar(function () {
+          var shares = {};
+          ps.forEach(function (p) { shares[p.id] = A.parseNum(inputs[p.id].value); });
+          A.track(A.call('shares.save', { mode: mode, shares: shares })).then(function (d) {
+            A.S.users = d.users; A.S.settings = d.settings; A.S.version++; A.toast('Partner shares saved'); go('more');
+          }).catch(A.toastError);
+        }));
+    }
+  });
+
+  // ---- channels
+  A.route('channels', {
+    title: 'Sales channels', tab: 'more', back: 'more', live: true,
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var list = A.channels(true);
+      function move(i, d) {
+        var a = list[i], b = list[i + d];
+        if (!a || !b) return;
+        // give every channel a clean order, then swap the two
+        list.forEach(function (c, k) { var want = k + 1 + (k === i ? d : k === i + d ? -d : 0); if (c.sortOrder !== want) A.saveRecord('Channels', { id: c.id, sortOrder: want }, { toast: false }); });
+        A.toast('Order changed');
+      }
+      return h('div', null,
+        h('p', { class: 'muted', text: 'Where you sell. Direct: the money comes straight to you (counter, Instagram, WhatsApp, phone). Platform / app: an app that pays you later with a statement (Swiggy, Zomato, Amazon…). Up to ' + MAX_CHANNELS + '.' }),
+        list.length < MAX_CHANNELS
+          ? A.iconBtn('btn primary block big', 'plus', 'Add a channel', function () { go('channel', {}); })
+          : h('p', { class: 'card note', text: 'You have ' + MAX_CHANNELS + ' channels, the most PotLuck can show. Remove one you do not use to add another.' }),
+        h('div', { class: 'card mt chan-list' }, list.map(function (c, i) {
+          var plat = Calc.isPlatform(c), pct = Number(c.commissionPct) || 0;
+          var bits = [plat ? 'Platform / app' : 'Direct'];
+          if (c.isShop) bits.push('receipts are recorded here');
+          if (plat) bits.push(pct + '% commission'); else if (pct) bits.push(pct + '% fee');
+          if (c.active === false) bits.push('switched off');
+          return h('div', { class: 'chan-row' + (c.active === false ? ' off' : '') },
+            h('button', { type: 'button', class: 'item grow', onclick: function () { go('channel', { id: c.id }); } },
+              h('div', { class: 'grow' }, h('div', { class: 'title' }, h('span', { text: c.name }), c.active === false ? h('span', { class: 'pill', text: 'Off' }) : null),
+                h('div', { class: 'meta', text: bits.join(', ') }))),
+            h('div', { class: 'chan-move' },
+              h('button', { type: 'button', class: 'x-btn', disabled: i === 0 ? 'disabled' : null, 'aria-label': 'Move ' + c.name + ' up', onclick: function () { move(i, -1); } }, A.icon('up')),
+              h('button', { type: 'button', class: 'x-btn', disabled: i === list.length - 1 ? 'disabled' : null, 'aria-label': 'Move ' + c.name + ' down', onclick: function () { move(i, 1); } }, A.icon('down'))));
+        })),
+        h('p', { class: 'card-note', text: 'The order here is the order of the columns in Day Sales. Changing a % only affects new sales; old sales keep the % they were saved with.' }));
+    }
+  });
+
+  A.route('channel', {
+    title: function (p) { return p.id ? 'Edit channel' : 'Add a channel'; }, tab: 'more',
+    back: function (p) { return p.from && p.from.name ? [p.from.name, p.from.params || {}] : ['channels', {}]; },
+    render: function (p) {
+      if (!A.isAdmin()) return adminOnly();
+      var c = p.id ? A.byId('Channels', p.id) : null;
+      if (p.id && !c) return A.empty('search', 'This channel was not found. It may have been removed.');
+      if (!c && A.channels(true).length >= MAX_CHANNELS) return A.empty('store', 'You have ' + MAX_CHANNELS + ' channels, the most PotLuck can show. Remove one you do not use first.');
+      var kind = c ? (Calc.isPlatform(c) ? 'platform' : 'direct') : (p.kind === 'platform' ? 'platform' : 'direct');
+      var name = A.textInput(c ? c.name : (p.name || ''), { maxlength: 60, placeholder: 'e.g. Instagram orders' });
+      var pct = A.moneyInput(c ? c.commissionPct : (kind === 'platform' ? 30 : 0));
+      var shop = h('input', { type: 'checkbox', checked: c ? !!c.isShop : false });
+      var active = h('input', { type: 'checkbox', checked: c ? c.active !== false : true });
+      var rt = Calc.channelRates(c || {});
+      var rates = { paymentPct: A.moneyInput(rt.paymentPct), gstOnFeesPct: A.moneyInput(rt.gstOnFeesPct), tdsPct: A.moneyInput(rt.tdsPct), gstDeductPct: A.moneyInput(rt.gstDeductPct) };
+      var ratesBox = h('section', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', { text: 'Usual payout rates (for estimates)' })),
+        h('p', { class: 'muted small', text: 'Until a real payout is entered, PotLuck estimates this app\'s money from Day Sales with these rates. Copy them from a recent payout statement. They are only for estimates; PotLuck does not work out tax.' }),
+        h('div', { class: 'rates' },
+          A.field('Payment collection %', rates.paymentPct, 'Of what customers paid.'),
+          A.field('GST on fees %', rates.gstOnFeesPct, 'On commission and payment charges. Usually 18.'),
+          A.field('TDS %', rates.tdsPct, 'Of what customers paid.'),
+          A.field('GST deduction %', rates.gstDeductPct, 'Of what customers paid.')));
+      var pctField = h('div');
+      var shopRow = h('label', { class: 'check' }, shop, h('span', null, h('b', { text: 'Receipts are recorded here' }), h('br'),
+        h('span', { class: 'muted small', text: 'When a receipt is also recorded in sales, it goes to this channel. Only one channel can have this.' })));
+      var typeSeg = h('div', { class: 'type-choice', role: 'group', 'aria-label': 'Type of channel' });
+      function draw() {
+        A.clear(typeSeg);
+        [['direct', 'Direct', 'Money comes straight to you'], ['platform', 'Platform / app', 'An app pays you later, with a statement']].forEach(function (o) {
+          typeSeg.appendChild(h('button', { type: 'button', class: 'type-btn' + (kind === o[0] ? ' on' : ''), 'aria-pressed': kind === o[0] ? 'true' : 'false',
+            onclick: function () {
+              if (kind === o[0]) return;
+              kind = o[0];
+              if (kind === 'platform' && shop.checked) shop.checked = false;
+              draw();
+            } }, h('b', { text: o[1] }), h('span', { text: o[2] })));
+        });
+        A.clear(pctField);
+        pctField.appendChild(kind === 'platform'
+          ? A.field('Commission %', pct, 'The % the app keeps from each sale.')
+          : A.field('Fee % (optional)', pct, 'Leave 0 if you get the full price. For example a card or UPI machine fee.'));
+        ratesBox.classList.toggle('hidden', kind !== 'platform');
+        shopRow.classList.toggle('hidden', kind === 'platform');
+      }
+      draw();
+      var del = null;
+      if (c) {
+        del = h('button', { class: 'btn danger block delete-btn', type: 'button', text: 'Remove this channel', onclick: function () {
+          if (c.isShop) return fail('Receipts are recorded in ' + c.name + '. Choose another channel for receipts first.');
+          var used = A.rows('Sales').some(function (s) { return s.channelId === c.id; }) || A.rows('Payouts').some(function (s) { return s.channelId === c.id; });
+          if (used) return fail(c.name + ' has past sales, so reports still need it. Switch it off instead (untick "In use"): it leaves Day Sales and the dashboard.');
+          confirmDelete(c.name).then(function (y) { if (y) { A.removeRecords('Channels', [c.id]); go('channels'); } });
+        } });
+      }
+      return h('div', { class: 'wide-form' },
+        A.field('Name', name),
+        h('div', { class: 'field' }, h('div', { class: 'label', text: 'Type' }), typeSeg),
+        pctField,
+        ratesBox,
+        shopRow,
+        h('label', { class: 'check' }, active, h('span', null, h('b', { text: 'In use' }), h('br'), h('span', { class: 'muted small', text: 'Shows in Day Sales and on Home. Switch it off to hide it; past sales stay in reports.' }))),
+        saveBar(function () {
+          var v = A.parseNum(pct.value === '' ? '0' : pct.value);
+          if (!name.value.trim()) return fail('Please enter a name.');
+          var clash = A.channels(true).filter(function (o) { return (!c || o.id !== c.id) && o.name.trim().toLowerCase() === name.value.trim().toLowerCase(); })[0];
+          if (clash) return fail('There is already a channel called ' + clash.name + '.');
+          if (isNaN(v) || v < 0 || v > 100) return fail((kind === 'platform' ? 'Commission' : 'The fee') + ' must be between 0 and 100.');
+          var isShop = kind === 'direct' && shop.checked;
+          var rec = { id: c ? c.id : null, name: name.value, kind: kind, commissionPct: v, isShop: isShop, active: active.checked };
+          var badRate = Object.keys(rates).some(function (k) {
+            var x = rates[k].value.trim() === '' ? 0 : A.parseNum(rates[k].value);
+            rec[k] = kind === 'platform' ? x : 0;
+            return kind === 'platform' && (isNaN(x) || x < 0 || x > 100);
+          });
+          if (badRate) return fail('Each rate must be between 0 and 100.');
+          rec.sortOrder = c ? c.sortOrder : A.channels(true).reduce(function (a, x) { return Math.max(a, x.sortOrder || 0); }, 0) + 1;
+          A.saveRecord('Channels', rec);
+          if (isShop) A.channels(true).forEach(function (o) { if (o.isShop && (!c || o.id !== c.id)) A.saveRecord('Channels', { id: o.id, isShop: false }, { toast: false }); });
+          A.leave('channels');
+        }),
+        del);
+    }
+  });
+
+  // ---- backup
+  A.route('backup', {
+    title: 'Backup', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var s = A.S.settings;
+      var on = h('input', { type: 'checkbox', checked: !!s.backupEnabled });
+      on.addEventListener('change', function () {
+        A.track(A.call('backup.set', { enabled: on.checked })).then(function (d) {
+          A.S.settings = d.settings; A.toast(on.checked ? 'Weekly backup is on' : 'Weekly backup is off');
+        }).catch(function (e) { on.checked = !on.checked; A.toastError(e); });
+      });
+      var now = h('button', { class: 'btn block', type: 'button', text: 'Back up now' });
+      now.addEventListener('click', function () {
+        A.busy(now, true, 'Backing up…');
+        A.call('backup.now').then(function (d) { A.S.settings = d.settings; A.toast('Backup done'); A.render(); })
+          .catch(function (e) { A.busy(now, false); A.toastError(e); });
+      });
+      return h('div', null,
+        h('p', { text: 'A full copy of all data is saved to the owner\'s Google Drive, in a folder called "PotLuck Backups". The latest 8 copies are kept.' }),
+        h('label', { class: 'check' }, on, h('span', null, h('b', { text: 'Back up every week' }), h('br'), h('span', { class: 'muted small', text: 'Every Sunday night.' }))),
+        h('p', { class: 'muted', text: 'Last backup: ' + (s.lastBackup || 'never') }),
+        now);
+    }
+  });
+
+  // ---- sample data
+  A.route('sample', {
+    title: 'Sample data', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      function run(action, btn, msg) {
+        A.busy(btn, true);
+        A.track(A.call(action)).then(function (d) { A.applySnapshot(d); A.toast(msg); go('home'); })
+          .catch(function (e) { A.busy(btn, false); A.toastError(e); });
+      }
+      var load = A.iconBtn('btn primary block big', 'flask', 'Load sample data');
+      var clr = h('button', { class: 'btn danger block big mt', type: 'button', text: 'Clear sample data' });
+      load.addEventListener('click', function () { run('sample.load', load, 'Sample data loaded. Items are marked "(sample)".'); });
+      clr.addEventListener('click', function () {
+        A.confirmBox('Remove all sample data? Your real entries are not touched.', 'Clear sample data', true).then(function (y) { if (y) run('sample.clear', clr, 'Sample data removed'); });
+      });
+      return h('div', null,
+        h('div', { class: 'card warn' }, h('b', { text: 'For practice only.' }),
+          h('p', { text: 'This adds 3 weeks of made-up sales, expenses, bills and stock (all marked "sample") so everyone can try the app. Clear it before you start real entries.' })),
+        load, clr);
+    }
+  });
+
+  // ---- deleted items
+  var TABLE_NAMES = {
+    Sales: 'Sale', OtherIncome: 'Other income', Expenses: 'Expense', BillTemplates: 'Monthly bill', Bills: 'Bill (one month)',
+    StockItems: 'Stock item', StockPurchases: 'Stock purchase', StockAdjust: 'Stock adjustment', UsageRules: 'Usage rule',
+    MenuItems: 'Menu item', Channels: 'Channel', Receipts: 'Receipt'
+  };
+  function describe(t, r) {
+    if (t === 'Sales') return (r.itemName || '') + ' × ' + A.qty(r.qty) + ' on ' + fdate(r.date);
+    if (t === 'Expenses' || t === 'OtherIncome') return (r.description || '') + ', ' + money(r.amount) + ' on ' + fdate(r.date);
+    if (t === 'StockPurchases') return A.qty(r.qty) + ' for ' + money(r.totalCost) + ' on ' + fdate(r.date);
+    if (t === 'StockAdjust') return A.qty(r.qty) + ' (' + (r.reason || '') + ') on ' + fdate(r.date);
+    if (t === 'Bills') return (r.name || '') + ' for ' + A.fmonth(r.month) + ', ' + money(r.amount);
+    return r.name || r.number || r.id;
+  }
+
+  A.route('deleted', {
+    title: 'Deleted items', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var box = h('div', { class: 'card' }, h('div', { class: 'spinner' }));
+      A.call('deleted.list').then(function (list) {
+        A.clear(box);
+        if (!list.length) { box.appendChild(A.empty('restore', 'Nothing has been deleted.')); return; }
+        list.forEach(function (x) {
+          var btn = h('button', { class: 'btn', type: 'button', text: 'Restore' });
+          btn.addEventListener('click', function () {
+            A.busy(btn, true, '…');
+            A.track(A.call('restore', { table: x.table, id: x.record.id })).then(function (d) {
+              A.applyChanges(d.changes); btn.textContent = 'Restored';
+            }).catch(function (e) { A.busy(btn, false); A.toastError(e); });
+          });
+          box.appendChild(A.listItem((TABLE_NAMES[x.table] || x.table) + ': ' + describe(x.table, x.record),
+            'Deleted by ' + A.userName(x.record.updatedBy) + ', ' + A.timeAgo(x.record.updatedAt), btn));
+        });
+      }).catch(function (e) { A.clear(box); box.appendChild(h('div', { class: 'error-box', text: e.message })); });
+      return h('div', null, h('p', { class: 'muted', text: 'Deleted entries are hidden, not destroyed. You can bring them back here.' }), box);
+    }
+  });
+
+  // ---- activity log
+  A.route('audit', {
+    title: 'Activity log', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var box = h('div', { class: 'card' }, h('div', { class: 'spinner' }));
+      var VERB = { create: 'added', edit: 'changed', 'delete': 'deleted', restore: 'restored', 'void': 'voided', unlock: 'unlocked', setup: 'set up the app', backup: 'made a backup', 'sample.load': 'loaded sample data', 'sample.clear': 'cleared sample data' };
+      A.call('audit.list', { limit: 300 }).then(function (list) {
+        A.clear(box);
+        if (!list.length) { box.appendChild(A.empty('log', 'Nothing yet.')); return; }
+        list.forEach(function (a) {
+          var what = a.table ? (TABLE_NAMES[a.table] || a.table) : '';
+          var detail = h('details', { class: 'small audit-detail' }, h('summary', { text: 'Show old and new values', class: 'muted' }),
+            a.oldValue ? h('div', null, h('b', { text: 'Before: ' }), h('code', { text: a.oldValue })) : null,
+            a.newValue ? h('div', null, h('b', { text: 'After: ' }), h('code', { text: a.newValue })) : null);
+          box.appendChild(A.listItem(a.userName + ' ' + (VERB[a.action] || a.action) + (what ? ': ' + what : ''),
+            fdate(a.at.slice(0, 10)) + ' ' + a.at.slice(11, 16), null, null, a.oldValue || a.newValue ? detail : null));
+        });
+      }).catch(function (e) { A.clear(box); box.appendChild(h('div', { class: 'error-box', text: e.message })); });
+      return h('div', null, h('p', { class: 'muted', text: 'Every add, change and delete: who, when and what. Latest first.' }), box);
+    }
+  });
+})(App);
+</script>

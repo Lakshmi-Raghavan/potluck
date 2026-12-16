@@ -1,0 +1,713 @@
+/**
+ * Handlers.js — what the app can ask the server to do.
+ *
+ * Every handler runs after api() (Code.js) has checked the login token and,
+ * for Admin-only handlers, the role. Every write happens inside withLock_().
+ */
+
+// ----------------------------------------------------------------- helpers
+function num_(v) { var n = Number(v); return isFinite(n) ? n : NaN; }
+function need_(v, label) { if (v === undefined || v === null || String(v).trim() === '') throw userError_('Please fill in ' + label + '.'); }
+function money_(v, label, allowZero) {
+  var n = num_(v);
+  if (isNaN(n) || n < 0 || (!allowZero && n === 0) || n > 1e9) throw userError_('Please enter a valid amount for ' + label + '.');
+  return Math.round(n * 100) / 100;
+}
+function cleanText_(v, max) { return String(v === null || v === undefined ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 300); }
+function validId_(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id) ? id : null; }
+function liveRows_(table) { return Db.rows(table).filter(function (r) { return !r.deleted; }); }
+function byId_(table, id) { return Db.rows(table).filter(function (r) { return r.id === id; })[0]; }
+function publicUser_(u, forAdmin) {
+  var o = { id: u.id, name: u.name, role: u.role, active: u.active, isPartner: u.isPartner, sharePct: u.sharePct, isSample: !!u.isSample,
+    photo: PHOTO_RE_.test(String(u.photo || '')) ? u.photo : '' };
+  if (forAdmin) o.locked = !!(u.lockedUntil && u.lockedUntil > Date.now());
+  return o;
+}
+/** A person's photo: a small JPEG data URL made on the phone (128 x 128, a few KB). */
+var PHOTO_RE_ = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+var PHOTO_MAX_ = 40000;
+/** A person's record for the activity log: never the PIN hash, its salt or the photo itself. */
+function userForAudit_(u) {
+  if (!u) return null;
+  var o = clean_(u);
+  delete o.salt; delete o.pinHash; delete o.failedCount; delete o.lockedUntil;
+  if (o.photo) o.photo = '(photo)';
+  return o;
+}
+function validPaidBy_(v) {
+  if (!v || v === 'cash') return v || '';
+  if (!byId_('Users', v)) throw userError_('Please choose who paid.');
+  return v;
+}
+
+/** Audit lines are collected and written in one go when the lock is released. */
+var AUDIT_BUFFER_ = [];
+function auditLater_(user, action, table, id, oldVal, newVal) {
+  AUDIT_BUFFER_.push([user, action, table, id, oldVal, newVal]);
+}
+function flushAudit_() {
+  if (!AUDIT_BUFFER_.length) return;
+  var list = AUDIT_BUFFER_;
+  AUDIT_BUFFER_ = [];
+  function j(v) {
+    if (v === null || v === undefined) return '';
+    var s = JSON.stringify(v, function (k, x) { return k === '_row' || k === 'salt' || k === 'pinHash' ? undefined : x; });
+    return s.length > 45000 ? s.slice(0, 45000) + '…' : s;
+  }
+  var at = Auth.stamp();
+  Db.insert('Audit', list.map(function (a) {
+    return { at: at, userId: a[0] ? a[0].id : '', userName: a[0] ? a[0].name : '', action: a[1], table: a[2], recordId: a[3] || '', oldValue: j(a[4]), newValue: j(a[5]) };
+  }));
+}
+
+/** Settings bundle sent to the app. */
+function appSettings_() {
+  return {
+    business: getSetting_('business', {}),
+    shareMode: getSetting_('shareMode', 'equal'),
+    pdfEngine: getSetting_('pdfEngine', 'doc'),
+    pageSize: getSetting_('pageSize', 'A5'),
+    backupEnabled: !!getSetting_('backupEnabled', false),
+    lastBackup: getSetting_('lastBackup', ''),
+    logo: imageInfo_(logoMeta_()),
+    receiptLogo: getSetting_('receiptLogo', true) !== false,
+    homePicture: (function (m) { return { choice: m.choice, picture: imageInfo_(m) }; })(homePicture_())
+  };
+}
+
+// --------------------------------------------------- rules for each table
+/**
+ * fields: what the app may change. check: validation. admin: Admin only.
+ * noCreate: records are only created by a special handler.
+ */
+var MAX_CHANNELS_ = 10;
+
+var EDIT_RULES_ = {
+  Channels: {
+    admin: true, fields: ['name', 'commissionPct', 'isShop', 'active', 'sortOrder', 'paymentPct', 'gstOnFeesPct', 'tdsPct', 'gstDeductPct', 'kind'],
+    check: function (r, existing) {
+      need_(r.name, 'the channel name');
+      if (!existing && liveRows_('Channels').length >= MAX_CHANNELS_) {
+        throw userError_('You can have up to ' + MAX_CHANNELS_ + ' sales channels. Remove one you do not use first.');
+      }
+      // Direct: the money comes straight to us. Platform: an app that pays out with a statement.
+      if (r.kind !== 'platform' && r.kind !== 'direct') r.kind = existing ? (Calc.isPlatform(existing) ? 'platform' : 'direct') : 'direct';
+      if (r.isShop && r.kind === 'platform') throw userError_('Receipts are recorded in a direct channel (like your counter), not an app.');
+      var dupe = liveRows_('Channels').filter(function (c) { return (!existing || c.id !== existing.id) && c.name.trim().toLowerCase() === String(r.name).trim().toLowerCase(); });
+      if (dupe.length) throw userError_('There is already a channel called ' + dupe[0].name + '.');
+      var p = num_(r.commissionPct);
+      if (isNaN(p) || p < 0 || p > 100) throw userError_('Commission must be between 0 and 100.');
+      ['paymentPct', 'gstOnFeesPct', 'tdsPct', 'gstDeductPct'].forEach(function (k) {
+        var v = r[k] === '' || r[k] === null || r[k] === undefined ? 0 : num_(r[k]);
+        if (isNaN(v) || v < 0 || v > 100) throw userError_('Each rate must be between 0 and 100.');
+        r[k] = v;
+      });
+    }
+  },
+  MenuItems: {
+    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder'],
+    check: function (r) {
+      need_(r.name, 'the item name');
+      r.shopPrice = money_(r.shopPrice, 'the shop price', true);
+      var cp = {};
+      if (r.channelPrices && typeof r.channelPrices === 'object') {
+        Object.keys(r.channelPrices).forEach(function (k) {
+          var v = r.channelPrices[k];
+          if (v !== '' && v !== null && v !== undefined && validId_(k)) cp[k] = money_(v, 'the channel price', true);
+        });
+      }
+      r.channelPrices = cp;
+    }
+  },
+  Sales: {
+    fields: ['date', 'qty', 'price', 'note'], noCreate: true,
+    check: function (r) {
+      if (r.receiptId) throw userError_('This sale came from a receipt. Void the receipt instead.');
+      if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
+      var q = num_(r.qty);
+      if (isNaN(q) || q <= 0 || q > 100000) throw userError_('Please enter a quantity.');
+      r.price = money_(r.price, 'the price', true);
+    }
+  },
+  OtherIncome: {
+    fields: ['date', 'description', 'amount'],
+    check: function (r) {
+      if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
+      need_(r.description, 'what the income is for');
+      r.amount = money_(r.amount, 'the amount');
+    }
+  },
+  Expenses: {
+    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy'],
+    check: function (r) {
+      if (r.kind !== 'everyday' && r.kind !== 'onetime') throw userError_('Unknown expense type.');
+      if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
+      need_(r.description, 'what it was for');
+      r.amount = money_(r.amount, 'the amount');
+      var m = Math.floor(num_(r.months) || 1);
+      if (r.kind === 'everyday') m = 1;
+      if (m < 1 || m > 120) throw userError_('Spread over 1 to 120 months.');
+      r.months = m;
+      r.paidBy = validPaidBy_(r.paidBy);
+    }
+  },
+  BillTemplates: {
+    fields: ['name', 'usualAmount', 'startMonth', 'endMonth', 'paidBy', 'active'],
+    check: function (r) {
+      need_(r.name, 'the bill name');
+      r.usualAmount = money_(r.usualAmount, 'the usual amount', true);
+      if (!Calc.isMonth(r.startMonth)) throw userError_('Please choose the start month.');
+      if (r.endMonth && !Calc.isMonth(r.endMonth)) throw userError_('Please choose a valid end month.');
+      if (r.endMonth && r.endMonth < r.startMonth) throw userError_('The end month cannot be before the start month.');
+      r.paidBy = validPaidBy_(r.paidBy);
+    },
+    after: function (rec, changes) { ensureBills_(changes); }
+  },
+  Bills: {
+    fields: ['amount', 'paidBy', 'note'], noCreate: true,
+    check: function (r) { r.amount = money_(r.amount, 'the amount', true); r.paidBy = validPaidBy_(r.paidBy); }
+  },
+  StockItems: {
+    fields: ['name', 'unit', 'alertLevel', 'active'],
+    check: function (r) {
+      need_(r.name, 'the stock item name');
+      var a = num_(r.alertLevel);
+      r.alertLevel = isNaN(a) || a < 0 ? 0 : a;
+      r.unit = r.unit || 'pcs';
+    }
+  },
+  StockPurchases: {
+    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note'],
+    check: function (r) {
+      if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
+      if (!byId_('StockItems', r.stockItemId)) throw userError_('Please choose a stock item.');
+      var q = num_(r.qty);
+      if (isNaN(q) || q <= 0) throw userError_('Please enter how many you bought.');
+      r.totalCost = money_(r.totalCost, 'the total price', true);
+      r.paidBy = validPaidBy_(r.paidBy);
+    }
+  },
+  StockAdjust: {
+    fields: ['date', 'stockItemId', 'qty', 'reason', 'kind'],
+    check: function (r) {
+      if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
+      if (!byId_('StockItems', r.stockItemId)) throw userError_('Please choose a stock item.');
+      var q = num_(r.qty);
+      r.kind = r.kind === 'packing' ? 'packing' : '';
+      if (r.kind === 'packing') {
+        // Extra packing used on a day: always taken out of stock, counted as packing used.
+        if (isNaN(q) || q === 0 || Math.abs(q) > 100000) throw userError_('Please enter how many were used.');
+        r.qty = -Math.abs(q);
+        if (!String(r.reason || '').trim()) r.reason = 'Extra packing used';
+        return;
+      }
+      if (isNaN(q) || q === 0) throw userError_('Please enter how many to add or remove.');
+      need_(r.reason, 'a reason');
+    }
+  },
+  Payouts: {
+    fields: ['channelId', 'fromDate', 'toDate', 'payoutDate', 'customerPaid', 'commission', 'paymentCharges', 'complaints',
+      'gstDeduct', 'tds', 'gst18', 'ads', 'other', 'bankAmount', 'note'],
+    check: function (r) {
+      var ch = byId_('Channels', r.channelId);
+      if (!ch || ch.deleted) throw userError_('Please choose the delivery app.');
+      if (!Calc.isPlatform(ch)) throw userError_('Payouts are only for apps and platforms, not direct sales like ' + ch.name + '.');
+      if (!Calc.isISODate(r.fromDate) || !Calc.isISODate(r.toDate)) throw userError_('Please choose the payout period (from and to).');
+      if (r.toDate < r.fromDate) throw userError_('The period ends before it starts. Please check the dates.');
+      if (Calc.daysBetween(r.fromDate, r.toDate) > 92) throw userError_('A payout period can be at most 92 days.');
+      if (!Calc.isISODate(r.payoutDate)) throw userError_('Please choose the payout date.');
+      // Signs are made safe here too: deductions are always minus, A is plus, F keeps its sign.
+      Calc.PAYOUT_LINES.concat(['bankAmount']).forEach(function (k) {
+        var v = Calc.parseAmount(r[k]);
+        if (isNaN(v) || Math.abs(v) > 1e9) throw userError_('Please check the amounts.');
+        if (Calc.PAYOUT_DEDUCTIONS[k]) v = -Math.abs(v);
+        if (k === 'customerPaid' || k === 'bankAmount') v = Math.abs(v);
+        r[k] = Math.round(v * 100) / 100;
+      });
+      if (!(r.customerPaid > 0)) throw userError_('Please enter A, the total customer paid.');
+    }
+  },
+  UsageRules: {
+    fields: ['menuItemId', 'stockItemId', 'qtyPerUnit'],
+    check: function (r, existing) {
+      if (!byId_('MenuItems', r.menuItemId)) throw userError_('Please choose a menu item.');
+      if (!byId_('StockItems', r.stockItemId)) throw userError_('Please choose a stock item.');
+      var q = num_(r.qtyPerUnit);
+      if (isNaN(q) || q <= 0) throw userError_('Pieces used must be more than 0.');
+      var dup = liveRows_('UsageRules').filter(function (x) {
+        return x.id !== r.id && x.menuItemId === r.menuItemId && x.stockItemId === r.stockItemId;
+      });
+      if (dup.length) throw userError_('This item already has that stock rule. Change the existing one.');
+    }
+  }
+};
+
+function coerce_(table, field, value) {
+  var type = Db.columns(table)[field];
+  if (type === 'num') { var n = num_(value); return isNaN(n) ? value : n; }
+  if (type === 'bool') return value === true || value === 'true';
+  if (type === 'json') return value && typeof value === 'object' ? value : null;
+  var max = field === 'description' || field === 'note' || field === 'reason' ? 500 : 200;
+  return cleanText_(value, max);
+}
+
+/** Create or change one record. Call inside a lock. Returns {Table: [records]}. */
+function saveRecord_(table, input, user) {
+  var rule = EDIT_RULES_[table];
+  if (!rule) throw userError_('This cannot be changed here.');
+  if (rule.admin && user.role !== 'Admin') throw userError_('Only the Admin can do this.', 'forbidden');
+  var existing = input.id ? byId_(table, input.id) : null;
+  var oldCopy = existing ? clean_(existing) : null;
+  if (existing && existing.deleted) throw userError_('This entry was deleted. Ask the Admin to restore it.');
+  if (!existing && rule.noCreate) throw userError_('This cannot be added here.');
+  var now = Auth.stamp();
+  var rec;
+  if (existing) {
+    rec = {};
+    Object.keys(existing).forEach(function (k) { rec[k] = existing[k]; });
+  } else {
+    rec = { id: validId_(input.id) || Auth.randomId(), createdBy: user.id, createdAt: now, deleted: false, isSample: false };
+    if ('active' in Db.columns(table)) rec.active = true;
+  }
+  rule.fields.forEach(function (f) { if (f in input) rec[f] = coerce_(table, f, input[f]); });
+  rule.check(rec, existing);
+  rec.updatedBy = user.id;
+  rec.updatedAt = now;
+  if (existing) {
+    Db.update(table, [rec]);
+    // keep the cached copy in step
+    Object.keys(rec).forEach(function (k) { existing[k] = rec[k]; });
+    auditLater_(user, 'edit', table, rec.id, oldCopy, clean_(rec));
+  } else {
+    Db.insert(table, [rec]);
+    auditLater_(user, 'create', table, rec.id, null, clean_(rec));
+  }
+  var changes = {};
+  changes[table] = [clean_(rec)];
+  if (rule.after) rule.after(rec, changes, user);
+  return changes;
+}
+
+/** Soft-delete records. Call inside a lock. */
+function removeRecords_(table, ids, user, opts) {
+  opts = opts || {};
+  var rule = EDIT_RULES_[table];
+  if (!rule && !opts.internal) throw userError_('This cannot be deleted here.');
+  if (rule && rule.admin && user.role !== 'Admin') throw userError_('Only the Admin can do this.', 'forbidden');
+  var changes = {};
+  changes[table] = [];
+  var now = Auth.stamp();
+  var recs = [];
+  (ids || []).forEach(function (id) {
+    var r = byId_(table, id);
+    if (!r || r.deleted) return;
+    if (table === 'Sales' && r.receiptId && !opts.internal) throw userError_('This sale came from a receipt. Void the receipt instead.');
+    if (table === 'Channels' && !opts.internal) {
+      if (r.isShop) throw userError_('Receipts are recorded in ' + r.name + '. Choose another channel for receipts first.');
+      // Reports still need a channel that has sales or payouts, so it can only be switched off.
+      var used = liveRows_('Sales').some(function (s) { return s.channelId === id; }) || liveRows_('Payouts').some(function (s) { return s.channelId === id; });
+      if (used) throw userError_(r.name + ' has past sales, so reports still need it. Switch it off instead (untick "In use"): it leaves Day Sales and the dashboard.');
+    }
+    r.deleted = true; r.updatedBy = user.id; r.updatedAt = now;
+    recs.push(r);
+    auditLater_(user, 'delete', table, id, null, null);
+    changes[table].push(clean_(r));
+  });
+  Db.update(table, recs);
+  if (table === 'BillTemplates' && recs.length) {
+    var gone = {};
+    recs.forEach(function (r) { gone[r.id] = true; });
+    var bills = liveRows_('Bills').filter(function (b) { return gone[b.templateId]; });
+    var sub = removeRecords_('Bills', bills.map(function (b) { return b.id; }), user, { internal: true });
+    changes.Bills = sub.Bills;
+  }
+  return changes;
+}
+
+/** Create the month's bill for every template (lazily, when the app opens). Call inside a lock. */
+function ensureBills_(changes) {
+  var templates = Db.rows('BillTemplates');
+  var bills = Db.rows('Bills');
+  var current = Calc.monthOf(Calc.todayISO());
+  var missing = Calc.missingBills(templates, bills, current);
+  var orphans = Calc.orphanBills(templates, bills);
+  if (!missing.length && !orphans.length) return false;
+  var now = Auth.stamp();
+  var tById = {};
+  templates.forEach(function (t) { tById[t.id] = t; });
+  var recs = missing.map(function (m) {
+    return {
+      id: Auth.randomId(), templateId: m.templateId, name: m.name, month: m.month, amount: m.amount, paidBy: m.paidBy,
+      note: '', createdBy: 'auto', createdAt: now, updatedBy: '', updatedAt: '', deleted: false,
+      isSample: !!(tById[m.templateId] && tById[m.templateId].isSample)
+    };
+  });
+  Db.insert('Bills', recs);
+  orphans.forEach(function (b) { b.deleted = true; b.updatedBy = 'auto'; b.updatedAt = now; });
+  Db.update('Bills', orphans);
+  if (changes) changes.Bills = (changes.Bills || []).concat(recs.map(clean_), orphans.map(clean_));
+  return true;
+}
+
+/** Everything the app needs after login, in one go. */
+function snapshot_(user) {
+  if (getSetting_('schemaVersion', '') !== SCHEMA_VERSION) withLock_(function () { /* ensureSchema_ runs inside */ });
+  var cur = Calc.monthOf(Calc.todayISO());
+  if (Calc.missingBills(Db.rows('BillTemplates'), Db.rows('Bills'), cur).length ||
+      Calc.orphanBills(Db.rows('BillTemplates'), Db.rows('Bills')).length) {
+    withLock_(function () { ensureBills_(null); });
+  }
+  var tables = {};
+  DATA_TABLES.forEach(function (t) { tables[t] = liveRows_(t).map(clean_); });
+  var isAdmin = user.role === 'Admin';
+  return {
+    me: publicUser_(user, false),
+    users: Db.rows('Users').map(function (u) { return publicUser_(u, isAdmin); }),
+    settings: appSettings_(),
+    tables: tables,
+    today: Calc.todayISO(),
+    version: APP_VERSION
+  };
+}
+
+function usersPayload_(isAdmin) {
+  return Db.rows('Users').map(function (u) { return publicUser_(u, isAdmin); });
+}
+
+// ------------------------------------------------------------- handlers
+function defineCoreHandlers_() {
+
+  handler_('setupStatus', { open: true }, function () {
+    if (!SpreadsheetApp.getActive().getSheetByName('Users')) withLock_(function () { Db.initAll(); });
+    var users = Db.rows('Users');
+    var b = getSetting_('business', {});
+    return { needsSetup: users.length === 0, businessName: b.name || '', logo: imageInfo_(logoMeta_()) };
+  });
+
+  handler_('setup', { open: true }, function (p) {
+    return withLock_(function () {
+      if (Db.rows('Users').length) throw userError_('Setup is already done. Please log in.');
+      var b = p.business || {};
+      need_(b.name, 'the business name');
+      need_(b.address, 'the address');
+      var admin = p.admin || {};
+      need_(admin.name, 'your name');
+      if (!Auth.validPin(admin.pin)) throw userError_('Your PIN must be 4 to 6 digits.');
+      var people = [{ name: admin.name, pin: admin.pin, role: 'Admin', isPartner: !!admin.isPartner }];
+      (p.partners || []).forEach(function (x) {
+        if (!x || !String(x.name || '').trim()) return;
+        if (!Auth.validPin(x.pin)) throw userError_('The PIN for ' + cleanText_(x.name, 40) + ' must be 4 to 6 digits.');
+        people.push({ name: x.name, pin: x.pin, role: 'Member', isPartner: true });
+      });
+      var names = {};
+      people.forEach(function (x) {
+        var k = cleanText_(x.name, 60).toLowerCase();
+        if (names[k]) throw userError_('Two people have the same name: ' + cleanText_(x.name, 60) + '.');
+        names[k] = true;
+      });
+      var channels = (p.channels || []).filter(function (c) { return c && String(c.name || '').trim(); });
+      if (!channels.length) throw userError_('Please add at least one sales channel.');
+      if (channels.length > MAX_CHANNELS_) throw userError_('Please add up to ' + MAX_CHANNELS_ + ' sales channels.');
+      // Check the logo before anything is written, so a bad picture never leaves half a setup.
+      if (p.logo && p.logo.image) parseImage_(p.logo.image);
+
+      Db.initAll();
+      var now = Auth.stamp();
+      setSetting_('business', {
+        name: cleanText_(b.name, 120), address: cleanText_(b.address, 400), extra: cleanText_(b.extra, 600),
+        prefix: cleanText_(b.prefix || 'R', 10), footer: cleanText_(b.footer || 'Thank you! Visit again.', 200)
+      });
+      setSetting_('shareMode', 'equal');
+      setSetting_('receiptSeq', 0);
+      setSetting_('pdfEngine', 'doc');
+      setSetting_('pageSize', 'A5');
+      setSetting_('schemaVersion', SCHEMA_VERSION);
+      setSetting_('payoutRatesSet', true);
+      setSetting_('receiptLogo', true);
+      if (p.logo && p.logo.image) setSetting_('logo', storeImage_('Business logo', p.logo.image, p.logo.w, p.logo.h));
+
+      var partnerCount = people.filter(function (x) { return x.isPartner; }).length || 1;
+      var users = people.map(function (x) {
+        var u = {
+          id: Auth.randomId(), name: cleanText_(x.name, 60), role: x.role, active: true, isPartner: x.isPartner,
+          sharePct: x.isPartner ? Math.round(10000 / partnerCount) / 100 : 0, failedCount: 0, lockedUntil: 0,
+          createdAt: now, updatedAt: now
+        };
+        Auth.setPin(u, x.pin);
+        return u;
+      });
+      Db.insert('Users', users);
+      var sys = { id: users[0].id, name: users[0].name };
+      function base(extra) {
+        return Object.assign({ id: Auth.randomId(), createdBy: sys.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false }, extra);
+      }
+      var chRecs = Db.insert('Channels', channels.map(function (c, i) {
+        var pct = num_(c.commissionPct);
+        var kind = i > 0 && c.kind === 'platform' ? 'platform' : 'direct';
+        return base({ name: cleanText_(c.name, 60), commissionPct: isNaN(pct) ? 0 : Math.min(100, Math.max(0, pct)), isShop: i === 0, kind: kind, active: true, sortOrder: i + 1,
+          paymentPct: 0, gstOnFeesPct: kind === 'platform' ? 18 : 0, tdsPct: 0, gstDeductPct: 0 });
+      }));
+      // Each menu item can have its own price on each channel: prices[i] is for the i-th channel (the first is the shop).
+      var okPrice = function (v) { var n = num_(v); return v === null || v === undefined || v === '' || isNaN(n) || n < 0 || n > 1e8 ? null : Math.round(n * 100) / 100; };
+      Db.insert('MenuItems', (p.menu || []).filter(function (m) { return m && String(m.name || '').trim(); }).map(function (m, i) {
+        var prices = Array.isArray(m.prices) ? m.prices : [];
+        var shopPrice = okPrice(prices.length ? prices[0] : m.shopPrice);
+        var cp = {};
+        chRecs.forEach(function (ch, ci) { var v = okPrice(prices[ci]); if (ci > 0 && v !== null) cp[ch.id] = v; });
+        return base({ name: cleanText_(m.name, 80), shopPrice: shopPrice === null ? 0 : shopPrice, channelPrices: cp, active: true, sortOrder: i + 1 });
+      }));
+      Db.insert('StockItems', (p.stock || []).filter(function (s) { return s && String(s.name || '').trim(); }).map(function (s) {
+        var a = num_(s.alertLevel);
+        return base({ name: cleanText_(s.name, 80), unit: cleanText_(s.unit || 'pcs', 20), alertLevel: isNaN(a) || a < 0 ? 0 : a, active: true });
+      }));
+      auditLater_(sys, 'setup', 'Settings', '', null, { business: b.name, people: users.length, logo: getSetting_('logo', null) ? '(picture)' : '(none)' });
+      flushAudit_();
+      return { token: Auth.createSession(users[0]), logo: imageInfo_(logoMeta_()) };
+    });
+  });
+
+  handler_('loginOptions', { open: true }, function () {
+    var b = getSetting_('business', {});
+    return {
+      businessName: b.name || '', logo: imageInfo_(logoMeta_()),
+      users: Db.rows('Users').filter(function (u) { return u.active; }).map(function (u) { return { id: u.id, name: u.name }; })
+    };
+  });
+
+  handler_('login', { open: true }, function (p) {
+    return withLock_(function () {
+      var token = Auth.login(String(p.userId || ''), String(p.pin || ''));
+      return { token: token };
+    });
+  });
+
+  handler_('logout', {}, function (p, ctx) {
+    withLock_(function () { Auth.logout(ctx.token); });
+    return true;
+  });
+
+  handler_('snapshot', {}, function (p, ctx) { return snapshot_(ctx.user); });
+
+  handler_('save', {}, function (p, ctx) {
+    return withLock_(function () {
+      var changes = saveRecord_(String(p.table || ''), p.record || {}, ctx.user);
+      flushAudit_();
+      return { changes: changes };
+    });
+  });
+
+  handler_('remove', {}, function (p, ctx) {
+    return withLock_(function () {
+      var changes = removeRecords_(String(p.table || ''), p.ids || [], ctx.user);
+      flushAudit_();
+      return { changes: changes };
+    });
+  });
+
+  /** Day Sales grid: set the quantity (and price) for each item x channel on one date. */
+  handler_('sales.saveDay', {}, function (p, ctx) {
+    return withLock_(function () {
+      if (!Calc.isISODate(p.date)) throw userError_('Please choose a date.');
+      var user = ctx.user, now = Auth.stamp();
+      var channels = {}, menu = {};
+      Db.rows('Channels').forEach(function (c) { channels[c.id] = c; });
+      Db.rows('MenuItems').forEach(function (m) { menu[m.id] = m; });
+      var rows = Db.rows('Sales');
+      var inserts = [], updates = [], previous = [], out = [];
+      (p.cells || []).forEach(function (c) {
+        var ch = channels[c.channelId], m = menu[c.menuItemId];
+        if (!ch || !m) return;
+        var qty = num_(c.qty);
+        if (isNaN(qty) || qty < 0 || qty > 100000) throw userError_('Please check the quantity for ' + m.name + '.');
+        var price = money_(c.price === '' || c.price === undefined ? Calc.priceFor(m, ch.id) : c.price, 'the price of ' + m.name, true);
+        var same = rows.filter(function (r) {
+          return !r.deleted && !r.receiptId && r.date === p.date && r.menuItemId === m.id && r.channelId === ch.id;
+        });
+        previous.push({
+          menuItemId: m.id, channelId: ch.id,
+          qty: same.reduce(function (a, r) { return a + r.qty; }, 0),
+          price: same.length ? same[0].price : price
+        });
+        var keep = qty > 0 ? same[0] : null;
+        same.forEach(function (r) {
+          if (r === keep) return;
+          r.deleted = true; r.updatedBy = user.id; r.updatedAt = now;
+          updates.push(r); auditLater_(user, 'delete', 'Sales', r.id, clean_(r), null);
+        });
+        if (keep) {
+          if (keep.qty !== qty || keep.price !== price) {
+            var old = clean_(keep);
+            keep.qty = qty; keep.price = price; keep.updatedBy = user.id; keep.updatedAt = now;
+            updates.push(keep); auditLater_(user, 'edit', 'Sales', keep.id, old, clean_(keep));
+          }
+        } else if (qty > 0) {
+          var rec = {
+            id: Auth.randomId(), date: p.date, menuItemId: m.id, itemName: m.name, channelId: ch.id, channelName: ch.name,
+            qty: qty, price: price, commissionPct: ch.commissionPct, receiptId: '', note: '',
+            createdBy: user.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false
+          };
+          inserts.push(rec); auditLater_(user, 'create', 'Sales', rec.id, null, rec);
+        }
+      });
+      Db.update('Sales', updates);
+      Db.insert('Sales', inserts);
+      updates.concat(inserts).forEach(function (r) { out.push(clean_(r)); });
+      flushAudit_();
+      return { changes: { Sales: out }, previous: previous };
+    });
+  });
+
+  // ---- Admin: settings, people, shares, audit, restore
+  handler_('settings.save', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var b = p.business;
+      if (b) {
+        need_(b.name, 'the business name');
+        need_(b.address, 'the address');
+        var old = getSetting_('business', {});
+        var nb = {
+          name: cleanText_(b.name, 120), address: cleanText_(b.address, 400), extra: cleanText_(b.extra, 600),
+          prefix: cleanText_(b.prefix, 10), footer: cleanText_(b.footer, 200)
+        };
+        setSetting_('business', nb);
+        auditLater_(ctx.user, 'edit', 'Settings', 'business', old, nb);
+      }
+      if (typeof p.receiptLogo === 'boolean' && p.receiptLogo !== (getSetting_('receiptLogo', true) !== false)) {
+        auditLater_(ctx.user, 'edit', 'Settings', 'receiptLogo', { showLogoOnReceipts: !p.receiptLogo }, { showLogoOnReceipts: p.receiptLogo });
+        setSetting_('receiptLogo', p.receiptLogo);
+      }
+      if (p.pdfEngine === 'doc' || p.pdfEngine === 'html') setSetting_('pdfEngine', p.pdfEngine);
+      if (['A5', 'A4', '80mm'].indexOf(p.pageSize) >= 0) setSetting_('pageSize', p.pageSize);
+      flushAudit_();
+      return { settings: appSettings_() };
+    });
+  });
+
+  handler_('users.save', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var users = Db.rows('Users');
+      var name = cleanText_(p.name, 60);
+      need_(name, 'the name');
+      var clash = users.filter(function (u) { return u.id !== p.id && u.active && u.name.toLowerCase() === name.toLowerCase(); });
+      if (clash.length) throw userError_('Someone already has that name.');
+      var role = p.role === 'Admin' ? 'Admin' : 'Member';
+      var now = Auth.stamp();
+      var u = p.id ? byId_('Users', p.id) : null;
+      var old = u ? clean_(u) : null;
+      var revoke = false;
+      if (!u) {
+        if (!Auth.validPin(p.pin)) throw userError_('Please give a PIN of 4 to 6 digits.');
+        u = { id: Auth.randomId(), createdAt: now, failedCount: 0, lockedUntil: 0, sharePct: 0 };
+      }
+      u.name = name; u.role = role;
+      if (u.active && p.active === false) revoke = true;
+      u.active = p.active !== false;
+      u.isPartner = !!p.isPartner;
+      if (p.pin) { if (!Auth.validPin(p.pin)) throw userError_('A PIN must be 4 to 6 digits.'); Auth.setPin(u, p.pin); revoke = !!old; }
+      u.updatedAt = now;
+      var admins = users.filter(function (x) { return x.active && x.role === 'Admin' && x.id !== u.id; });
+      if (!(u.active && u.role === 'Admin') && !admins.length) throw userError_('There must always be at least one active Admin.');
+      if (old) Db.update('Users', [u]); else Db.insert('Users', [u]);
+      if (revoke && u.id !== ctx.user.id) Auth.revokeUser(u.id);
+      auditLater_(ctx.user, old ? 'edit' : 'create', 'Users', u.id, userForAudit_(old), userForAudit_(u));
+      flushAudit_();
+      return { users: usersPayload_(true) };
+    });
+  });
+
+  // Anyone can set their own photo; the Admin can set anyone's. An empty photo removes it.
+  handler_('users.photo', {}, function (p, ctx) {
+    return withLock_(function () {
+      var id = validId_(p.userId);
+      if (!id) throw userError_('Person not found.');
+      if (id !== ctx.user.id && ctx.user.role !== 'Admin') throw userError_('Only the Admin can change someone else\'s photo.');
+      var u = byId_('Users', id);
+      if (!u) throw userError_('Person not found.');
+      var photo = String(p.photo || '');
+      if (photo && (photo.length > PHOTO_MAX_ || !PHOTO_RE_.test(photo))) throw userError_('That photo could not be used. Please try another one.');
+      var had = !!u.photo;
+      u.photo = photo; u.updatedAt = Auth.stamp();
+      Db.update('Users', [u]);
+      auditLater_(ctx.user, photo ? (had ? 'edit' : 'create') : 'delete', 'Users', u.id, { photo: had ? '(photo)' : '' }, { photo: photo ? '(photo)' : '' });
+      flushAudit_();
+      return { users: usersPayload_(ctx.user.role === 'Admin') };
+    });
+  });
+
+  handler_('users.unlock', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var u = byId_('Users', p.id);
+      if (!u) throw userError_('Person not found.');
+      u.failedCount = 0; u.lockedUntil = 0;
+      Db.update('Users', [u]);
+      auditLater_(ctx.user, 'unlock', 'Users', u.id, null, null);
+      flushAudit_();
+      return { users: usersPayload_(true) };
+    });
+  });
+
+  handler_('shares.save', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var mode = p.mode === 'custom' ? 'custom' : 'equal';
+      var partners = Db.rows('Users').filter(function (u) { return u.active && u.isPartner; });
+      if (mode === 'custom') {
+        var list = partners.map(function (u) { return { id: u.id, sharePct: num_((p.shares || {})[u.id]) }; });
+        if (list.some(function (x) { return isNaN(x.sharePct) || x.sharePct < 0; })) throw userError_('Please enter a share for every partner.');
+        if (!Calc.sharesValid(list)) throw userError_('The shares must add up to exactly 100%.');
+        var changed = [];
+        partners.forEach(function (u) {
+          var v = Math.round(num_(p.shares[u.id]) * 100) / 100;
+          if (u.sharePct !== v) { u.sharePct = v; changed.push(u); }
+        });
+        Db.update('Users', changed);
+      }
+      var old = getSetting_('shareMode', 'equal');
+      setSetting_('shareMode', mode);
+      auditLater_(ctx.user, 'edit', 'Settings', 'shares', { mode: old }, { mode: mode, shares: p.shares || null });
+      flushAudit_();
+      return { users: usersPayload_(true), settings: appSettings_() };
+    });
+  });
+
+  handler_('audit.list', { admin: true }, function (p) {
+    var rows = Db.rows('Audit');
+    var limit = Math.min(Math.max(Number(p.limit) || 100, 1), 500);
+    return rows.slice(-limit).reverse().map(clean_);
+  });
+
+  handler_('deleted.list', { admin: true }, function () {
+    var out = [];
+    Object.keys(EDIT_RULES_).forEach(function (t) {
+      Db.rows(t).forEach(function (r) { if (r.deleted) out.push({ table: t, record: clean_(r) }); });
+    });
+    out.sort(function (a, b) { return (b.record.updatedAt || '') < (a.record.updatedAt || '') ? -1 : 1; });
+    return out.slice(0, 300);
+  });
+
+  // Admin can restore anything. Others can only bring back what they deleted themselves (the Undo button).
+  handler_('restore', {}, function (p, ctx) {
+    return withLock_(function () {
+      var table = String(p.table || '');
+      var rule = EDIT_RULES_[table];
+      if (!rule) throw userError_('This cannot be restored.');
+      var r = byId_(table, p.id);
+      if (!r || !r.deleted) throw userError_('Nothing to restore.');
+      if (ctx.user.role !== 'Admin' && (rule.admin || r.updatedBy !== ctx.user.id)) throw userError_('Only the Admin can restore this.', 'forbidden');
+      if (table === 'Sales' && r.receiptId) throw userError_('Sales from a voided receipt cannot be restored.');
+      r.deleted = false; r.updatedBy = ctx.user.id; r.updatedAt = Auth.stamp();
+      Db.update(table, [r]);
+      auditLater_(ctx.user, 'restore', table, r.id, null, clean_(r));
+      var changes = {};
+      changes[table] = [clean_(r)];
+      if (table === 'BillTemplates') {
+        var bills = Db.rows('Bills').filter(function (b) { return b.templateId === r.id && b.deleted; });
+        bills.forEach(function (b) { b.deleted = false; b.updatedBy = ctx.user.id; b.updatedAt = r.updatedAt; });
+        Db.update('Bills', bills);
+        changes.Bills = bills.map(clean_);
+        ensureBills_(changes);
+      }
+      flushAudit_();
+      return { changes: changes };
+    });
+  });
+}

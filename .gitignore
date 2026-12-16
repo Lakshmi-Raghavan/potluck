@@ -1,0 +1,41 @@
+# clasp project link (contains your script ID) and login details
+.clasp.json
+.clasprc.json
+
+# Local preview data (may contain test PINs and entries)
+dev/data.json
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Secrets of any kind
+.env
+*.pem
+*.key
+credentials*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local Claude/preview settings
+.claude/
+
+# Hallmark design-run records and screenshots
+.hallmark/
+
+# Android signing key (keep a backup somewhere safe, never upload it)
+signing/
+*.p12
+*.jks
+*.keystore
+
+# App build output
+apps/android/build/
+apps/android/app/build/
+apps/android/.gradle/
+apps/windows/bin/
+apps/windows/obj/

@@ -1,0 +1,133 @@
+/**
+ * Code.js — entry points.
+ *
+ * doGet()      shows the web app (no data inside the page itself).
+ * api()        the ONE door every screen talks through. It checks the login
+ *              token and the person's role on the server before doing anything.
+ * initialize() run once from the Apps Script editor: creates all the tabs.
+ */
+var APP_VERSION = '1.3.0';
+
+function doGet() {
+  return HtmlService.createTemplateFromFile('Index').evaluate()
+    .setTitle('PotLuck')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/** Used by Index.html to pull in the other HTML files. */
+function include(name) {
+  return HtmlService.createHtmlOutputFromFile(name).getContent();
+}
+
+/** The calculation module is shared by server and browser: this sends its source to the page. */
+function calcSource() {
+  return 'var Calc = (' + CalcFactory.toString() + ')();';
+}
+
+/** Run this once from the editor (select "initialize", press Run). */
+function initialize() {
+  Db.initAll();
+  Logger.log('PotLuck is ready. All tabs are created.');
+}
+
+/** An error whose message is safe and helpful to show to the person using the app. */
+function userError_(msg, code) {
+  var e = new Error(msg);
+  e.userMessage = msg;
+  e.code = code || 'user';
+  return e;
+}
+
+/** Only one person can write at a time. Others wait (up to 25 seconds). */
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw userError_('The app is busy saving someone else\'s entry. Please try again.');
+  try {
+    Db.clearCache(); // read fresh data now that we hold the lock
+    ensureSchema_();
+    return fn();
+  } finally {
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+  }
+}
+
+/** Add any columns a newer version needs (see SCHEMA_VERSION in Db.js). Call inside the lock. */
+function ensureSchema_() {
+  if (!SpreadsheetApp.getActive().getSheetByName('Settings')) return; // a brand-new Sheet: setup creates everything
+  if (getSetting_('schemaVersion', '') === SCHEMA_VERSION) return;
+  Db.initAll();
+  // 1.2: delivery channels get default payout rates, once. Only GST on fees has a default (18%); the rest start at 0.
+  if (!getSetting_('payoutRatesSet', false)) {
+    var chans = Db.rows('Channels').filter(function (c) { return !c.isShop && !c.gstOnFeesPct; });
+    chans.forEach(function (c) { c.gstOnFeesPct = 18; });
+    if (chans.length) Db.update('Channels', chans);
+    setSetting_('payoutRatesSet', true);
+  }
+  // 1.3: every channel gets a type. Before 1.3 the shop was the only direct channel and every
+  // other channel was a delivery app with payouts, so that is what they become.
+  var untyped = Db.rows('Channels').filter(function (c) { return c.kind !== 'direct' && c.kind !== 'platform'; });
+  untyped.forEach(function (c) { c.kind = c.isShop ? 'direct' : 'platform'; });
+  if (untyped.length) Db.update('Channels', untyped);
+  setSetting_('schemaVersion', SCHEMA_VERSION);
+}
+
+/** Write one line to the audit log. */
+function audit_(user, action, table, id, oldVal, newVal) {
+  function j(v) {
+    if (v === null || v === undefined) return '';
+    var s = JSON.stringify(v, function (k, x) { return k === '_row' ? undefined : x; });
+    return s.length > 45000 ? s.slice(0, 45000) + '…' : s;
+  }
+  Db.insert('Audit', [{
+    at: Auth.stamp(), userId: user ? user.id : '', userName: user ? user.name : '',
+    action: action, table: table, recordId: id || '', oldValue: j(oldVal), newValue: j(newVal)
+  }]);
+}
+
+/**
+ * The single API door. Called from the browser as api(token, action, payload).
+ * Always returns a JSON string: {ok:true, data} or {ok:false, error, code}.
+ */
+function api(token, action, payload) {
+  try {
+    var h = handlers_()[action];
+    if (!h) throw userError_('Unknown request.');
+    var ctx = { token: token, user: null };
+    if (!h.open) {
+      ctx.user = Auth.check(token);
+      if (h.admin && ctx.user.role !== 'Admin') throw userError_('Only the Admin can do this.', 'forbidden');
+    }
+    var data = h.fn(payload || {}, ctx);
+    return JSON.stringify({ ok: true, data: data === undefined ? null : data });
+  } catch (e) {
+    if (!e.userMessage) console.error('PotLuck error in ' + action + ': ' + (e && e.stack || e));
+    return JSON.stringify({
+      ok: false,
+      code: e.code || 'error',
+      error: e.userMessage || 'Something went wrong. Please try again.',
+      detail: e.userMessage ? '' : String(e && e.message || e)
+    });
+  }
+}
+
+/**
+ * Handler registry. Filled the first time it is needed (not when files load),
+ * because Apps Script does not promise the order in which files are loaded.
+ */
+var HANDLERS = null;
+function handlers_() {
+  if (!HANDLERS) {
+    HANDLERS = {};
+    defineCoreHandlers_();     // Handlers.js
+    defineReceiptHandlers_();  // Receipt.js
+    defineExportHandlers_();   // Export.js
+    defineSampleHandlers_();   // Sample.js
+    defineFileHandlers_();     // Files.js
+  }
+  return HANDLERS;
+}
+function handler_(name, opts, fn) {
+  HANDLERS[name] = { open: !!opts.open, admin: !!opts.admin, fn: fn };
+}

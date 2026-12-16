@@ -1,0 +1,1661 @@
+<script>
+/**
+ * AppCore — the frame of the app: talking to the server, login, first-run
+ * setup, navigation, saving with Undo, and the Home screen.
+ *
+ * Safety: all text is put on screen with textContent (never as HTML), so
+ * nothing anyone types can run as code.
+ */
+var App = (function () {
+  'use strict';
+
+  var S = {
+    token: null, me: null, users: [], settings: {}, tables: {}, today: '',
+    route: { name: 'home', params: {} }, pending: 0, failed: false, version: 0, ledger: null, ledgerKey: -1,
+    lastLoad: 0
+  };
+  var TABLE_KEYS = {
+    Channels: 'channels', MenuItems: 'menuItems', Sales: 'sales', OtherIncome: 'otherIncome', Expenses: 'expenses',
+    BillTemplates: 'billTemplates', Bills: 'bills', StockItems: 'stockItems', StockPurchases: 'stockPurchases',
+    StockAdjust: 'stockAdjust', UsageRules: 'usageRules', Receipts: 'receipts', Payouts: 'payouts'
+  };
+  var TOKEN_KEY = 'potluck.token';
+
+  // ------------------------------------------------------------- DOM helper
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    if (props) Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on' && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
+    el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+
+  // ------------------------------------------------------------- icons
+  // Simple line drawings, built as SVG elements (no HTML strings).
+  var ICONS = {
+    home: ['M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
+    sales: ['M3 11h18a9 9 0 0 1-18 0z', 'M9 3.5c-.9 1 .9 2 0 3.5', 'M14.5 3.5c-.9 1 .9 2 0 3.5'],
+    wallet: ['M3 7v11a2 2 0 0 0 2 2h15V8H5a2 2 0 0 1-2-2 2 2 0 0 1 2-2h12v4', 'M16 14h1'],
+    box: ['M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z', 'M3 7.5 12 12l9-4.5', 'M12 12v9'],
+    chart: ['M4 20h16', 'M7 16v-5', 'M12 16V6', 'M17 16V9'],
+    menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
+    receipt: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6', 'M9 12h6', 'M9 16h3'],
+    plus: ['M12 5v14', 'M5 12h14'],
+    adjust: ['M7 4v8', 'M3 8h8', 'M13 18h8'],
+    warning: ['M12 3.5 2.5 20h19z', 'M12 10v4', 'M12 17h.01'],
+    alert: ['M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0', 'M12 7.5v5', 'M12 16h.01'],
+    search: ['M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0', 'M20 20l-4-4'],
+    lock: ['M5.5 11h13v9h-13z', 'M8 11V8a4 4 0 0 1 8 0v3'],
+    people: ['M5.5 7.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0', 'M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6', 'M16 4.3a3.5 3.5 0 0 1 0 6.4', 'M18 14.2c1.9.8 3 2.9 3 5.8'],
+    pie: ['M12 3v9h9', 'M20.5 15A9 9 0 1 1 9 3.5'],
+    store: ['M4 9h16l-1.5-5h-13z', 'M5 9v11h14V9', 'M10 20v-5h4v5'],
+    page: ['M7 3h7l5 5v13H7z', 'M14 3v5h5'],
+    cloud: ['M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8a4 4 0 0 1 0 8', 'M12 12v8', 'M9 15l3-3 3 3'],
+    flask: ['M9 3h6', 'M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3', 'M7.5 15h9'],
+    restore: ['M4 9h11a5 5 0 0 1 0 10H8', 'M8 5 4 9l4 4'],
+    log: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
+    refresh: ['M20 12a8 8 0 1 1-2.3-5.7', 'M20 4v5h-5'],
+    logout: ['M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4', 'M14 16l4-4-4-4', 'M18 12H9'],
+    link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+    calendar: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4'],
+    basket: ['M3 10h18l-2 10H5z', 'M8 10l4-6 4 6', 'M9 14v3', 'M15 14v3'],
+    toolbox: ['M3 9h18v11H3z', 'M3 13h18', 'M8 9V5h8v4'],
+    coins: ['M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z', 'M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7', 'M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5'],
+    download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
+    left: ['M15 5l-7 7 7 7'],
+    right: ['M9 5l7 7-7 7'],
+    up: ['M5 15l7-7 7 7'],
+    down: ['M5 9l7 7 7-7'],
+    check: ['M5 12.5l4.5 4.5L19 7'],
+    x: ['M6 6l12 12', 'M18 6 6 18'],
+    minus: ['M5 12h14'],
+    edit: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
+    list: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
+    filter: ['M4 5h16l-6 8v5l-4 2v-7z'],
+    note: ['M6 3h12v18H6z', 'M9 8h6', 'M9 12h6', 'M9 16h4']
+  };
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function icon(name, cls) {
+    var paths = ICONS[name];
+    if (!paths) return null;
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('class', 'icon' + (cls ? ' ' + cls : ''));
+    paths.forEach(function (d) {
+      var p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    });
+    return svg;
+  }
+  /** A button with an icon and a label. */
+  function iconBtn(cls, ico, label, onclick, props) {
+    return h('button', Object.assign({ type: 'button', class: cls, onclick: onclick || null }, props || {}), icon(ico), h('span', { text: label }));
+  }
+
+  // ------------------------------------------------------------- formatting
+  var money = function (v) { return Calc.formatINR(v); };
+  var qty = function (v) { return Calc.formatQty(v); };
+  // On screen, dates use a non-breaking hyphen so 16-12-2026 never splits across two lines.
+  var fdate = function (v) { return Calc.formatDate(v).replace(/-/g, '\u2011'); };
+  var fmonth = function (v) { return Calc.formatMonth(v); };
+  function today() { return Calc.todayISO(); }
+  function nowStamp() {
+    var d = new Date(Date.now() + 330 * 60000);
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':' + p(d.getUTCSeconds());
+  }
+  function timeAgo(stamp) {
+    if (!stamp) return '';
+    var t = Date.parse(stamp.replace(' ', 'T') + '+05:30');
+    if (isNaN(t)) return '';
+    var m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + ' min ago';
+    var hr = Math.round(m / 60);
+    if (hr < 24) return hr + ' hour' + (hr === 1 ? '' : 's') + ' ago';
+    return fdate(stamp.slice(0, 10));
+  }
+  /** "2026-12-16 10:42:05" -> "10:42" */
+  function timeOf(stamp) { var m = /\d{4}-\d{2}-\d{2}[ T](\d{2}):(\d{2})/.exec(String(stamp || '')); return m ? m[1] + ':' + m[2] : ''; }
+  /** "2026-12-16 10:42:05" -> "16-12-2026 at 10:42" */
+  function whenText(stamp) { return stamp ? fdate(String(stamp).slice(0, 10)) + (timeOf(stamp) ? ' at ' + timeOf(stamp) : '') : ''; }
+  function newId() {
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, ''); } catch (e) { /* fall back */ }
+    var s = ''; for (var i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16);
+    return s;
+  }
+  function copy(o) { return o ? JSON.parse(JSON.stringify(o)) : o; }
+
+  // ---------------------------------------------------------- local storage
+  function store(key, val) {
+    try { if (val === null) localStorage.removeItem(key); else localStorage.setItem(key, val); } catch (e) { /* private mode */ }
+  }
+  function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+  // ----------------------------------------------------------------- server
+  function call(action, payload) {
+    return new Promise(function (resolve, reject) {
+      google.script.run
+        .withSuccessHandler(function (json) {
+          var r;
+          try { r = JSON.parse(json); } catch (e) { reject(new Error('The server sent an unexpected reply. Please try again.')); return; }
+          if (r.ok) { resolve(r.data); return; }
+          var err = new Error(r.error || 'Something went wrong.');
+          err.code = r.code; err.detail = r.detail;
+          if (r.code === 'auth' && S.token) authLost(r.error);
+          reject(err);
+        })
+        .withFailureHandler(function () {
+          var err = new Error('Could not reach the server. Please check the internet and try again.');
+          err.code = 'network';
+          reject(err);
+        })
+        .api(S.token, action, payload || {});
+    });
+  }
+  var savedTimer = null;
+  /** Follow a server call in the top bar: Saving…, then Saved (or Not saved). kind 'load' only reads. */
+  function track(p, kind) {
+    var load = kind === 'load';
+    S.pending++; if (!load) S.saves = (S.saves || 0) + 1;
+    S.failed = false; S.justSaved = false; updateSaving();
+    return p.then(function (x) {
+      S.pending--; if (!load) { S.saves--; if (!S.saves) flashSaved(); }
+      updateSaving(); return x;
+    }, function (e) {
+      S.pending--; if (!load) { S.saves--; S.failed = true; }
+      updateSaving(); throw e;
+    });
+  }
+  function flashSaved() {
+    S.justSaved = true; clearTimeout(savedTimer);
+    savedTimer = setTimeout(function () { S.justSaved = false; updateSaving(); }, 2500);
+  }
+  function updateSaving() {
+    var el = $('#saving');
+    if (!el) return;
+    clear(el);
+    if (S.pending) { el.className = 'saving is-busy'; add(el, S.saves ? 'Saving…' : 'Updating…'); }
+    else if (S.failed) { el.className = 'saving is-err'; add(el, [icon('alert'), 'Not saved']); }
+    else if (S.justSaved) { el.className = 'saving is-saved'; add(el, [icon('check'), 'Saved']); }
+    else el.className = 'saving';
+  }
+
+  // ------------------------------------------------------------- local data
+  function rows(t) { return S.tables[t] || (S.tables[t] = []); }
+  function byId(t, id) { var l = rows(t); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+  function upsertLocal(t, rec) {
+    var l = rows(t);
+    for (var i = 0; i < l.length; i++) if (l[i].id === rec.id) { l[i] = rec; S.version++; return; }
+    l.push(rec); S.version++;
+  }
+  function removeLocal(t, id) { S.tables[t] = rows(t).filter(function (r) { return r.id !== id; }); S.version++; }
+  function applyChanges(changes) {
+    Object.keys(changes || {}).forEach(function (t) {
+      (changes[t] || []).forEach(function (r) { if (r.deleted) removeLocal(t, r.id); else upsertLocal(t, r); });
+    });
+    S.version++;
+  }
+  function calcData() {
+    var d = {};
+    Object.keys(TABLE_KEYS).forEach(function (t) { d[TABLE_KEYS[t]] = rows(t); });
+    return d;
+  }
+  function ledger() {
+    if (S.ledgerKey !== S.version) { S.ledger = Calc.stockLedger(calcData()); S.ledgerKey = S.version; }
+    return S.ledger;
+  }
+  function isAdmin() { return S.me && S.me.role === 'Admin'; }
+  function activeUsers() { return S.users.filter(function (u) { return u.active; }); }
+  function partners() { return S.users.filter(function (u) { return u.active && u.isPartner; }); }
+  function userName(id) {
+    if (id === 'cash') return 'Business cash';
+    if (id === 'auto') return 'Automatic';
+    var u = S.users.filter(function (x) { return x.id === id; })[0];
+    return u ? u.name : '—';
+  }
+  function channels(all) {
+    return rows('Channels').filter(function (c) { return all || c.active !== false; })
+      .sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+  }
+  function menuItems(all) {
+    return rows('MenuItems').filter(function (m) { return all || m.active !== false; })
+      .sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0) || (a.name < b.name ? -1 : 1); });
+  }
+  function stockItems(all) {
+    return rows('StockItems').filter(function (s) { return all || s.active !== false; })
+      .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+  }
+
+  // ---------------------------------------------------------- save helpers
+  /**
+   * Save one record. The screen updates at once; the server save runs in the
+   * background. If it fails, the change is put back and an error is shown.
+   */
+  function saveRecord(table, rec, opts) {
+    opts = opts || {};
+    var isNew = !rec.id;
+    if (isNew) rec.id = newId();
+    var before = byId(table, rec.id);
+    var beforeCopy = copy(before);
+    var local = Object.assign({}, before || { createdBy: S.me.id, createdAt: nowStamp(), active: true }, rec);
+    upsertLocal(table, local);
+    var p = track(call('save', { table: table, record: rec })).then(function (d) {
+      applyChanges(d.changes);
+      if (opts.after) opts.after(d);
+      refreshIfLive();
+      return d;
+    }, function (e) {
+      if (beforeCopy) upsertLocal(table, beforeCopy); else removeLocal(table, rec.id);
+      refreshIfLive();
+      toastError(e);
+      throw e;
+    });
+    if (opts.toast !== false) {
+      toast(opts.msg || 'Saved', {
+        undo: opts.undo === false ? null : function () {
+          p.then(function () {
+            if (isNew) removeRecords(table, [rec.id], { msg: 'Undone', undo: false });
+            else saveRecord(table, beforeCopy, { msg: 'Undone', undo: false });
+          }).catch(function () { /* the save itself failed; nothing to undo */ });
+        }
+      });
+    }
+    p.catch(function () { /* already shown */ });
+    return p;
+  }
+
+  function removeRecords(table, ids, opts) {
+    opts = opts || {};
+    var backup = ids.map(function (id) { return copy(byId(table, id)); }).filter(Boolean);
+    ids.forEach(function (id) { removeLocal(table, id); });
+    var p = track(call('remove', { table: table, ids: ids })).then(function (d) {
+      applyChanges(d.changes); refreshIfLive(); return d;
+    }, function (e) {
+      backup.forEach(function (r) { upsertLocal(table, r); });
+      refreshIfLive(); toastError(e); throw e;
+    });
+    toast(opts.msg || 'Deleted', {
+      undo: opts.undo === false ? null : function () {
+        p.then(function () {
+          return Promise.all(ids.map(function (id) { return track(call('restore', { table: table, id: id })); }));
+        }).then(function (res) {
+          res.forEach(function (d) { applyChanges(d.changes); });
+          refreshIfLive(); toast('Brought back');
+        }).catch(toastError);
+      }
+    });
+    p.catch(function () { /* already shown */ });
+    return p;
+  }
+
+  // ------------------------------------------------------- toast and modals
+  var toastTimer = null;
+  function closeToast() { clear($('#toast-host')); clearTimeout(toastTimer); }
+  function toast(msg, opts) {
+    opts = opts || {};
+    var host = clear($('#toast-host'));
+    var btn = null;
+    if (opts.undo) btn = h('button', { text: 'Undo', onclick: function () { closeToast(); opts.undo(); } });
+    else if (opts.action) btn = h('button', { text: opts.actionText || 'Open', onclick: function () { closeToast(); opts.action(); } });
+    host.appendChild(h('div', { class: 'toast' + (opts.error ? ' err' : ''), role: 'status' }, h('span', { text: msg }), btn));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(closeToast, opts.undo ? 10000 : opts.error ? 7000 : opts.action ? 15000 : 3000);
+  }
+  function toastError(e) { toast((e && e.message) || 'Something went wrong.', { error: true }); }
+
+  function modal(build) {
+    var host = $('#modal-host');
+    var close = function () { clear(host); };
+    var box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' });
+    var back = h('div', { class: 'modal-back', onclick: function (e) { if (e.target === back) close(); } }, box);
+    add(box, build(close));
+    clear(host).appendChild(back);
+    var first = box.querySelector('input, textarea, select');
+    if (first) setTimeout(function () { first.focus(); }, 50);
+    return close;
+  }
+  function confirmBox(message, okText, danger) {
+    return new Promise(function (resolve) {
+      modal(function (close) {
+        return [
+          h('p', { class: 'lead', text: message }),
+          h('div', { class: 'btn-row' },
+            h('button', { class: 'btn', text: 'Cancel', onclick: function () { close(); resolve(false); } }),
+            h('button', { class: 'btn ' + (danger ? 'danger' : 'primary'), text: okText || 'OK', onclick: function () { close(); resolve(true); } }))
+        ];
+      });
+    });
+  }
+  function promptBox(title, label, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      modal(function (close) {
+        var inp = h('input', { type: 'text', value: opts.value || '', placeholder: opts.placeholder || '', inputmode: opts.inputmode || null, autocomplete: 'off' });
+        if (opts.value) inp.addEventListener('focus', function () { inp.select(); });
+        var done = function () { var v = inp.value.trim(); if (!v) { inp.focus(); return; } close(); resolve(v); };
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') done(); });
+        return [
+          h('h2', { text: title }), field(label, inp),
+          h('div', { class: 'btn-row' },
+            h('button', { class: 'btn', text: 'Cancel', onclick: function () { close(); resolve(null); } }),
+            h('button', { class: 'btn ' + (opts.danger ? 'danger' : 'primary'), text: opts.okText || 'OK', onclick: done }))
+        ];
+      });
+    });
+  }
+
+  // ------------------------------------------------------------- downloads
+  function downloadFile(file) {
+    var bin = atob(file.base64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var blob = new Blob([bytes], { type: file.mime });
+    var url = URL.createObjectURL(blob);
+    var open = function () { window.open(url, '_blank'); };
+    if (file.mime === 'text/html') { open(); toast('Preview opened in a new tab.'); return; }
+    var a = h('a', { href: url, download: file.name, style: 'display:none' });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast('Downloaded: ' + file.name, { action: open, actionText: 'Open' });
+    setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+  }
+
+  // ------------------------------------------------------------ form parts
+  var fieldSeq = 0;
+  function field(label, input, hint) {
+    var lab = null;
+    if (label) {
+      lab = h('label', { text: label });
+      if (input && input.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(input.tagName)) {
+        if (!input.id) input.id = 'f' + (++fieldSeq);
+        lab.htmlFor = input.id;
+      }
+    } else if (input && input.tagName && !input.getAttribute('aria-label') && input.placeholder) {
+      input.setAttribute('aria-label', input.placeholder);
+    }
+    return h('div', { class: 'field' }, lab, input, hint ? h('div', { class: 'hint', text: hint }) : null);
+  }
+  function parseNum(s) {
+    s = String(s === null || s === undefined ? '' : s).replace(/[,₹\s]/g, '');
+    if (s === '') return NaN;
+    var n = Number(s);
+    return isFinite(n) ? n : NaN;
+  }
+  function moneyInput(value, props) {
+    return h('input', Object.assign({
+      type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0',
+      value: value === undefined || value === null || value === '' ? '' : String(value)
+    }, props || {}));
+  }
+  function qtyInput(value, props) { return moneyInput(value, Object.assign({ inputmode: 'decimal' }, props || {})); }
+  function textInput(value, props) {
+    return h('input', Object.assign({ type: 'text', value: value || '', autocomplete: 'off', maxlength: 200 }, props || {}));
+  }
+  function dateInput(value) { return h('input', { type: 'date', value: value || today(), required: true }); }
+  function select(options, value, props) {
+    var s = h('select', props || {});
+    options.forEach(function (o) { s.appendChild(h('option', { value: o.value, text: o.label, selected: o.value === value })); });
+    return s;
+  }
+  function monthOptions(back, ahead) {
+    var cur = Calc.monthOf(today()), out = [];
+    for (var i = ahead; i >= -back; i--) { var m = Calc.addMonths(cur, i); out.push({ value: m, label: fmonth(m) }); }
+    return out;
+  }
+  function monthSelect(value, opts) {
+    opts = opts || {};
+    var list = monthOptions(opts.back || 24, opts.ahead || 0);
+    if (value && !list.some(function (o) { return o.value === value; })) list.push({ value: value, label: fmonth(value) });
+    if (opts.empty) list.unshift({ value: '', label: opts.empty });
+    return select(list, value === undefined ? Calc.monthOf(today()) : value, opts.props);
+  }
+  function paidBySelect(value) {
+    var opts = activeUsers().map(function (u) { return { value: u.id, label: u.name }; });
+    opts.push({ value: 'cash', label: 'Business cash (from the takings)' });
+    return select(opts, value === undefined ? S.me.id : value);
+  }
+  function chips(options, value, onChange) {
+    var wrap = h('div', { class: 'chips' });
+    var cur = value;
+    function draw() {
+      clear(wrap);
+      options.forEach(function (o) {
+        wrap.appendChild(h('button', {
+          type: 'button', class: 'chip' + (o.value === cur ? ' on' : ''), text: o.label, 'aria-pressed': o.value === cur ? 'true' : 'false',
+          onclick: function () { cur = o.value; draw(); onChange(cur); }
+        }));
+      });
+    }
+    draw();
+    return wrap;
+  }
+  function seg(options, value, onChange) {
+    var box = h('div', { class: 'seg', role: 'tablist' }, options.map(function (o) {
+      return h('button', { type: 'button', role: 'tab', 'aria-selected': o.value === value ? 'true' : 'false', class: o.value === value ? 'on' : '', text: o.label, onclick: function () { onChange(o.value); } });
+    }));
+    // On a narrow phone the tabs scroll sideways: keep the chosen one in view.
+    requestAnimationFrame(function () {
+      var on = box.querySelector('.on');
+      if (on && box.scrollWidth > box.clientWidth) box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
+    });
+    return box;
+  }
+  function empty(ico, text, button) {
+    return h('div', { class: 'empty' }, icon(ico), h('p', { text: text }), button || null);
+  }
+  function kv(label, value, cls) {
+    return h('div', { class: 'kv' + (cls ? ' ' + cls : '') }, h('span', { text: label }), h('span', { class: 'num', text: value }));
+  }
+  /**
+   * A form (or main part) with its summary or preview beside it on a laptop, below it on a phone.
+   * opts.even: two equal halves (reports). The whole screen then uses the wide layout.
+   */
+  function split(main, side, opts) {
+    opts = opts || {};
+    return h('div', { class: 'wide split' + (opts.even ? ' even' : '') + (opts.cls ? ' ' + opts.cls : '') },
+      h('div', { class: 'split-main' }, main), h('aside', { class: 'split-side', 'aria-label': opts.label || 'Summary' }, side));
+  }
+  /** Column names over a list that reads as a table on wider screens. */
+  function listHead(a, b, c) { return h('div', { class: 'list-head', 'aria-hidden': 'true' }, h('span', { text: a }), h('span', { text: b }), h('span', { text: c })); }
+  function listItem(title, meta, right, onclick, extra) {
+    return h(onclick ? 'button' : 'div', { class: 'item' + (onclick ? '' : ' static'), type: onclick ? 'button' : null, onclick: onclick || null },
+      h('div', { class: 'grow' }, h('div', { class: 'title', text: title }), meta ? h('div', { class: 'meta', text: meta }) : null, extra || null),
+      right !== null && right !== undefined ? (right instanceof Node ? right : h('div', { class: 'num right', text: right })) : null);
+  }
+  function busy(btn, on, text) {
+    if (on) {
+      if (!btn._kids) btn._kids = Array.prototype.slice.call(btn.childNodes);
+      btn.textContent = text || 'Please wait…'; btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    } else {
+      if (btn._kids) { clear(btn); btn._kids.forEach(function (n) { btn.appendChild(n); }); btn._kids = null; }
+      btn.disabled = false; btn.removeAttribute('aria-busy');
+    }
+  }
+
+  // ------------------------------------------------------------- navigation
+  var routes = {};
+  var TABS = [
+    { name: 'home', label: 'Home', ico: 'home' }, { name: 'sales', label: 'Sales', ico: 'sales' },
+    { name: 'expenses', label: 'Expenses', ico: 'wallet' }, { name: 'stock', label: 'Stock', ico: 'box' },
+    { name: 'reports', label: 'Reports', ico: 'chart' }, { name: 'more', label: 'More', ico: 'menu' }
+  ];
+  function route(name, def) { routes[name] = def; }
+  function go(name, params, opts) {
+    opts = opts || {};
+    S.route = { name: name, params: params || {} };
+    try {
+      var hist = google.script.history;
+      if (opts.replace) hist.replace(S.route, null, name); else hist.push(S.route, null, name);
+    } catch (e) { /* history not available */ }
+    render();
+    window.scrollTo(0, 0);
+  }
+  /** Where Back goes: the screen this one was opened from (params.from), else the route's own back. */
+  function back() {
+    var p = S.route.params || {};
+    if (p.from && routes[p.from.name]) { go(p.from.name, p.from.params || {}); return; }
+    var def = routes[S.route.name] || {};
+    if (typeof def.back === 'function') { var b = def.back(p); go(b[0], b[1] || {}); return; }
+    go(def.back || tabOf(def, p) || 'home', def.backParams ? def.backParams(p) : {});
+  }
+  /**
+   * After saving or deleting on a form: go back to the screen it was opened from
+   * (a log, say), or to the given screen. After a delete, skip the deleted entry's own page.
+   */
+  function leave(name, params, opts) {
+    var f = (S.route.params || {}).from;
+    if (f && opts && opts.deleted && f.name === 'entry.view') f = (f.params || {}).from;
+    if (f && routes[f.name]) go(f.name, f.params || {}); else go(name, params || {});
+  }
+  /** This screen, to pass as "from" when opening another one. */
+  function here() { return { name: S.route.name, params: S.route.params || {} }; }
+  function tabOf(def, p) { return typeof def.tab === 'function' ? def.tab(p || {}) : def.tab; }
+  function initHistory() {
+    try {
+      google.script.history.setChangeHandler(function (e) {
+        if (e && e.state && e.state.name && routes[e.state.name] && S.me) { S.route = e.state; render(); }
+      });
+    } catch (e) { /* ignore */ }
+  }
+  function isLive() {
+    var def = routes[S.route.name];
+    if (!def) return false;
+    return typeof def.live === 'function' ? def.live(S.route.params || {}) : !!def.live;
+  }
+  function refreshIfLive() {
+    if (isLive() && !$('#modal-host').firstChild) render();
+  }
+
+  function render() {
+    if (!S.me) return;
+    var r = S.route;
+    var def = routes[r.name] || routes.home;
+    var title = typeof def.title === 'function' ? def.title(r.params) : def.title;
+    var content;
+    try { content = def.render(r.params || {}); }
+    catch (e) { console.error(e); content = h('div', { class: 'error-box', text: 'This screen could not be shown: ' + e.message }); }
+    var tab = tabOf(def, r.params) || r.name;
+    var app = clear($('#app'));
+    var nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
+      h('div', { class: 'brand-side' }, logoMark({ home: true, cls: 'on-rail' })),
+      TABS.map(function (t) {
+        return h('button', { type: 'button', class: 'nav-btn' + (t.name === tab ? ' on' : ''), onclick: function () { go(t.name); }, 'aria-current': t.name === tab ? 'page' : null },
+          icon(t.ico), h('span', { text: t.label }));
+      }),
+      h('div', { class: 'nav-foot', text: 'Made with love, shared with family.' }));
+    var top = h('header', { class: 'topbar' + (def.head ? ' has-head' : '') },
+      logoMark({ home: true, cls: 'in-top' }),
+      def.back || def.tab ? h('button', { class: 'back', type: 'button', 'aria-label': 'Back', onclick: back }, icon('left')) : null,
+      def.head ? def.head(r.params || {}) : h('h1', { text: title || '' }),
+      h('span', { id: 'saving', class: 'saving', role: 'status', 'aria-live': 'polite' }));
+    app.appendChild(h('div', { class: 'shell' }, nav, h('div', { class: 'main-col' }, top, h('main', { class: 'view', id: 'view' }, content))));
+    updateSaving();
+    document.title = 'PotLuck' + (title ? ': ' + title : '');
+  }
+
+  // ------------------------------------------------------------ the logo
+  // The logo is kept on this device (localStorage), so it shows straight away. The page only
+  // knows its version; when that changes, the new picture is asked for after the page has loaded.
+  var LOGO_KEY = 'potluck.logo';
+  var logoCache = (function () { try { var x = JSON.parse(load(LOGO_KEY) || 'null'); return x && x.v && /^data:image\/(png|jpeg);base64,/.test(x.data || '') ? x : null; } catch (e) { return null; } })();
+  var logoInfo = logoCache ? { v: logoCache.v, w: logoCache.w, h: logoCache.h } : null; // what the server says
+  var logoAsked = '';
+
+  /** "Sunrise Kitchen" -> "SK"; one word -> its first two letters. */
+  function businessInitials(name) {
+    var words = String(name || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return 'PL';
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  function businessName() { return (S.settings && S.settings.business && S.settings.business.name) || S.businessName || ''; }
+  function fillLogo(el) {
+    clear(el);
+    var show = logoInfo && logoCache && logoCache.v === logoInfo.v;
+    el.classList.toggle('has-pic', !!show);
+    el.classList.toggle('wide-pic', !!(show && logoCache.w > logoCache.h * 1.35));
+    if (show) el.appendChild(h('img', { src: logoCache.data, alt: '' }));
+    else el.appendChild(h('span', { class: 'logo-initials', 'aria-hidden': 'true', text: businessInitials(businessName()) }));
+  }
+  /** The logo, or the business initials in a badge. With `home`, tapping it goes to Home. */
+  function logoMark(opts) {
+    opts = opts || {};
+    var label = (businessName() || 'PotLuck') + (opts.home ? ': go to Home' : '');
+    var el = opts.home
+      ? h('button', { type: 'button', class: 'logo-mark ' + (opts.cls || ''), 'aria-label': label, title: label, onclick: function () { go('home'); } })
+      : h('span', { class: 'logo-mark ' + (opts.cls || ''), role: 'img', 'aria-label': businessName() || 'PotLuck' });
+    fillLogo(el);
+    return el;
+  }
+  function refreshLogos() { Array.prototype.forEach.call(document.querySelectorAll('.logo-mark'), fillLogo); }
+  /** The server says which logo is current: fetch it if this device does not have it yet. */
+  function syncLogo(info) {
+    logoInfo = info && info.v ? info : null;
+    if (!logoInfo) { logoCache = null; store(LOGO_KEY, null); refreshLogos(); return; }
+    if (logoCache && logoCache.v === logoInfo.v) { refreshLogos(); return; }
+    refreshLogos(); // initials until the picture arrives
+    if (logoAsked === logoInfo.v) return;
+    logoAsked = logoInfo.v;
+    call('logo.get', { have: logoCache ? logoCache.v : '' }).then(function (d) {
+      if (!d.logo || !d.data) { logoAsked = ''; return; }
+      logoCache = { v: d.logo.v, w: d.logo.w, h: d.logo.h, data: d.data };
+      logoInfo = d.logo;
+      store(LOGO_KEY, JSON.stringify(logoCache));
+      refreshLogos();
+    }).catch(function () { logoAsked = ''; });
+  }
+  /** Use a logo the Admin just chose, without asking the server for it again. */
+  function setLogoLocal(info, data) {
+    logoInfo = info;
+    logoCache = info ? { v: info.v, w: info.w, h: info.h, data: data } : null;
+    store(LOGO_KEY, logoCache ? JSON.stringify(logoCache) : null);
+    refreshLogos();
+  }
+
+  /**
+   * Shrink a picture on the phone without cropping or stretching: the longest side becomes
+   * at most `max` px. PNG, WebP and GIF stay PNG (keeps see-through parts); photos become JPEG.
+   * Resolves {data, w, h}.
+   */
+  function fitImage(file, max) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type || '')) { reject(new Error('Please choose a picture.')); return; }
+      if (file.size > 25 * 1024 * 1024) { reject(new Error('That picture is very large. Please choose a smaller one.')); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w0 = img.naturalWidth, h0 = img.naturalHeight;
+        URL.revokeObjectURL(url);
+        if (!w0 || !h0) { reject(new Error('That picture could not be opened. Please try another one.')); return; }
+        var k = Math.min(1, max / Math.max(w0, h0));
+        var w = Math.max(1, Math.round(w0 * k)), hh = Math.max(1, Math.round(h0 * k));
+        var c = document.createElement('canvas'); c.width = w; c.height = hh;
+        var g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        var keepClear = /png|webp|gif|svg/.test(file.type);
+        if (!keepClear) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, hh); }
+        g.drawImage(img, 0, 0, w, hh);
+        var data = keepClear ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86);
+        if (data.length > 2.6e6) data = c.toDataURL('image/jpeg', 0.75); // still too big: give up the see-through parts
+        if (data.length > 2.7e6) { reject(new Error('That picture is too big. Please choose one under 2 MB.')); return; }
+        resolve({ data: data, w: w, h: hh });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('That picture could not be opened. Please try another one.')); };
+      img.src = url;
+    });
+  }
+
+  /** A picture chooser: a big button that opens the gallery or file picker. */
+  function pictureButton(label, onFile) {
+    var input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', class: 'visually-hidden', tabindex: '-1' });
+    input.addEventListener('change', function () { var f = input.files && input.files[0]; input.value = ''; if (f) onFile(f); });
+    var btn = h('button', { type: 'button', class: 'btn' }, icon('plus'), h('span', { text: label }));
+    btn.addEventListener('click', function () { input.click(); });
+    return h('span', { class: 'pic-btn' }, btn, input);
+  }
+
+  // ------------------------------------------------------------ boot/login
+  function start() {
+    initHistory();
+    S.token = load(TOKEN_KEY);
+    if (S.token) {
+      loadSnapshot(true).catch(function (e) {
+        if (e.code === 'auth') return;
+        showFatal(e);
+      });
+    } else showEntry();
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && S.me && !S.pending && Date.now() - S.lastLoad > 120000) {
+        refreshData(true);
+      }
+    });
+  }
+  function applySnapshot(d) {
+    S.me = d.me; S.users = d.users; S.settings = d.settings; S.tables = d.tables; S.today = d.today; S.appVersion = d.version;
+    S.version++; S.lastLoad = Date.now();
+    syncLogo(d.settings.logo);
+  }
+  function loadSnapshot(first) {
+    return call('snapshot').then(function (d) {
+      applySnapshot(d);
+      go(first ? 'home' : S.route.name, first ? {} : S.route.params, { replace: true });
+    });
+  }
+  function refreshData(quiet) {
+    return track(call('snapshot'), 'load').then(function (d) {
+      applySnapshot(d);
+      if (!$('#modal-host').firstChild && isLive()) render();
+      if (!quiet) toast('Up to date');
+    }).catch(function (e) { if (!quiet) toastError(e); });
+  }
+  function authLost(msg) {
+    S.token = null; S.me = null; store(TOKEN_KEY, null);
+    showEntry(msg);
+  }
+  function showFatal(e) {
+    var app = clear($('#app'));
+    app.appendChild(h('div', { class: 'auth' },
+      h('div', { class: 'brand', text: 'PotLuck' }),
+      h('div', { class: 'error-box', text: e.message }),
+      h('button', { class: 'btn primary block', text: 'Try again', onclick: function () { location.reload(); } })));
+  }
+  function showLoading() {
+    clear($('#app')).appendChild(h('div', { class: 'boot' }, h('div', { class: 'brand', text: 'PotLuck' }),
+      h('div', { class: 'brand-sub', text: 'Made with love, shared with family.' }), h('div', { class: 'spinner' })));
+  }
+  function showEntry(msg) {
+    showLoading();
+    call('setupStatus').then(function (st) {
+      S.businessName = st.businessName || '';
+      syncLogo(st.logo);
+      if (st.needsSetup) Setup.show();
+      else showLogin(msg);
+    }).catch(showFatal);
+  }
+
+  function showLogin(msg) {
+    showLoading();
+    call('loginOptions').then(function (d) {
+      var app = clear($('#app'));
+      S.businessName = d.businessName || '';
+      syncLogo(d.logo);
+      var wrap = h('div', { class: 'auth' },
+        logoMark({ cls: 'on-auth' }),
+        h('div', { class: 'brand', text: d.businessName || 'PotLuck' }),
+        h('div', { class: 'brand-sub', text: d.businessName ? 'PotLuck. Made with love, shared with family.' : 'Made with love, shared with family.' }),
+        msg ? h('div', { class: 'error-box mt', text: msg }) : null,
+        h('h2', { text: 'Who is this?' }),
+        h('div', { class: 'people' }, d.users.map(function (u) {
+          return h('button', { class: 'person', type: 'button', onclick: function () { showPin(u, d.businessName); } }, avatar(u), h('span', { text: u.name }));
+        })));
+      app.appendChild(wrap);
+    }).catch(showFatal);
+  }
+
+  function showPin(user, businessName) {
+    var app = clear($('#app'));
+    var err = h('div', { class: 'error-box hidden' });
+    var pin = h('input', { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: 6, autocomplete: 'current-password', class: 'pin-input', 'aria-label': 'PIN' });
+    var btn = h('button', { class: 'btn primary block big', text: 'Log in' });
+    function submit() {
+      var v = pin.value.trim();
+      if (!/^\d{4,6}$/.test(v)) { err.textContent = 'Your PIN is 4 to 6 digits.'; err.classList.remove('hidden'); return; }
+      busy(btn, true, 'Checking…');
+      call('login', { userId: user.id, pin: v }).then(function (d) {
+        S.token = d.token; store(TOKEN_KEY, d.token);
+        showLoading();
+        return loadSnapshot(true);
+      }).catch(function (e) {
+        busy(btn, false);
+        pin.value = '';
+        err.textContent = e.message; err.classList.remove('hidden');
+        pin.focus();
+      });
+    }
+    pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+    pin.addEventListener('input', function () { pin.value = pin.value.replace(/\D/g, '').slice(0, 6); });
+    btn.addEventListener('click', submit);
+    app.appendChild(h('div', { class: 'auth' },
+      logoMark({ cls: 'on-auth' }),
+      h('div', { class: 'brand', text: businessName || 'PotLuck' }),
+      h('h2', { text: 'Hello, ' + user.name }),
+      h('p', { class: 'muted', text: 'Enter your PIN.' }),
+      err, field('', pin), btn,
+      h('button', { class: 'btn ghost block mt', text: 'Not ' + user.name + '? Go back', onclick: function () { showLogin(); } })));
+    setTimeout(function () { pin.focus(); }, 50);
+  }
+
+  function logout() {
+    confirmBox('Log out of PotLuck on this device?', 'Log out').then(function (yes) {
+      if (!yes) return;
+      call('logout').catch(function () { /* ignore */ });
+      S.token = null; S.me = null; store(TOKEN_KEY, null);
+      showEntry();
+    });
+  }
+
+  // ------------------------------------------------------------------ Home
+  function greeting() {
+    var hr = new Date(Date.now() + 330 * 60000).getUTCHours();
+    return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  }
+
+  function lowStock() {
+    var led = ledger();
+    return stockItems().map(function (s) { return { item: s, st: led.items[s.id] }; }).filter(function (x) {
+      return x.st && (x.st.belowZero || (x.item.alertLevel > 0 && x.st.onHand <= x.item.alertLevel));
+    });
+  }
+
+  function recentEntries(n) {
+    var out = [];
+    var groups = {};
+    rows('Sales').forEach(function (l) {
+      if (l.receiptId) return;
+      var k = l.date + '|' + l.createdBy + '|' + (l.createdAt || '').slice(0, 16);
+      var g = groups[k] = groups[k] || { at: l.createdAt, by: l.createdBy, date: l.date, qty: 0, go: ['sales', { view: 'day', date: l.date }] };
+      g.qty += Number(l.qty) || 0;
+    });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      out.push({ kind: 'sales', tone: 'blue', ico: 'sales', at: g.at, by: g.by, date: g.date, title: 'Day sales for ' + fdate(g.date), right: qty(g.qty) + ' sold', go: g.go });
+    });
+    rows('Expenses').forEach(function (e) {
+      out.push({ kind: 'expense', tone: 'peach', ico: 'wallet', at: e.createdAt, by: e.createdBy, date: e.date, title: e.description, right: money(e.amount), go: ['entry.view', { table: 'Expenses', id: e.id }] });
+    });
+    rows('OtherIncome').forEach(function (o) { out.push({ kind: 'income', tone: 'lilac', ico: 'coins', at: o.createdAt, by: o.createdBy, title: 'Income: ' + o.description, right: money(o.amount), go: ['entry.view', { table: 'OtherIncome', id: o.id }] }); });
+    rows('StockPurchases').forEach(function (p) {
+      var s = byId('StockItems', p.stockItemId);
+      out.push({ kind: 'stock', tone: 'green', ico: 'box', at: p.createdAt, by: p.createdBy, title: 'Bought ' + qty(p.qty) + ' ' + (s ? s.name : ''), right: money(p.totalCost), go: ['entry.view', { table: 'StockPurchases', id: p.id }] });
+    });
+    rows('Payouts').forEach(function (p) {
+      var c = byId('Channels', p.channelId);
+      out.push({ kind: 'payout', tone: 'lilac', ico: 'coins', at: p.createdAt, by: p.createdBy, title: (c ? c.name : 'App') + ' payout, ' + fdate(p.fromDate) + ' to ' + fdate(p.toDate),
+        right: money(Calc.payoutBreakdown(p).net), go: ['entry.view', { table: 'Payouts', id: p.id }] });
+    });
+    rows('Receipts').forEach(function (r) { out.push({ kind: 'receipt', tone: 'yellow', ico: 'receipt', at: r.createdAt, by: r.createdBy, title: 'Receipt ' + r.number + (r.status === 'void' ? ' (void)' : ''), right: money(r.total), go: ['receipt.view', { id: r.id }] }); });
+    out.sort(function (a, b) { return (b.at || '') < (a.at || '') ? -1 : (b.at || '') > (a.at || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.date || '') > (a.date || '') ? 1 : 0; });
+    return out.slice(0, n);
+  }
+
+  // ------------------------------------------------------------- avatars
+  var AVATAR_TONES = ['blue', 'peach', 'yellow', 'green', 'lilac'];
+  var PHOTO_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+  function initials(name) {
+    var w = String(name || '?').trim().split(/\s+/);
+    return ((w[0] || '?').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')).toUpperCase();
+  }
+  /** A person's photo, or their initials in a coloured circle. */
+  function avatar(u, cls) {
+    u = u || {};
+    if (u.photo && PHOTO_RE.test(u.photo)) {
+      return h('img', { class: 'avatar' + (cls ? ' ' + cls : ''), src: u.photo, alt: '', width: 48, height: 48 });
+    }
+    var k = 0, id = String(u.id || u.name || '');
+    for (var i = 0; i < id.length; i++) k = (k * 31 + id.charCodeAt(i)) % 997;
+    return h('span', { class: 'avatar initials tone-' + AVATAR_TONES[k % AVATAR_TONES.length] + (cls ? ' ' + cls : ''), 'aria-hidden': 'true', text: initials(u.name) });
+  }
+  function userById(id) { return S.users.filter(function (x) { return x.id === id; })[0] || null; }
+
+  // ------------------------------------------------------------- SVG drawing
+  function svg(tag, attrs, kids) {
+    var el = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { if (c) el.appendChild(c); });
+    return el;
+  }
+  /** Our own line drawing: a cook tasting from a ladle, pans on a rail, a pot steaming. */
+  function cookDrawing() {
+    var P = function (d, c) { return svg('path', { d: d, class: c || 'ln' }); };
+    var C = function (x, y, r, c) { return svg('circle', { cx: x, cy: y, r: r, class: c || 'ln' }); };
+    return svg('svg', { viewBox: '0 0 260 210', class: 'art cook', role: 'img', 'aria-label': 'A drawing of a cook tasting from a ladle in a kitchen' }, [
+      // the rail and two hanging pans
+      P('M150 16h104', 'ln thick'),
+      P('M176 16v26'), C(176, 64, 22, 'ln y'), C(176, 64, 15, 'ln'),
+      P('M224 16v34'), C(224, 70, 19, 'ln w'), C(224, 70, 12, 'ln'),
+      // the pot
+      P('M150 160h76v32a10 10 0 0 1-10 10h-56a10 10 0 0 1-10-10z', 'ln p'),
+      P('M144 160h88', 'ln thick'), P('M150 172h-8a6 6 0 0 0 0 12h8'), P('M226 172h8a6 6 0 0 1 0 12h-8'),
+      P('M172 150c-6-8 6-12 0-22', 'ln soft'), P('M190 148c-6-8 6-12 0-22', 'ln soft'), P('M208 150c-6-8 6-12 0-22', 'ln soft'),
+      // the coat
+      P('M50 208c0-56 10-92 40-98 30 6 40 42 40 98z', 'ln y'),
+      P('M90 112v96', 'ln'),
+      C(80, 134, 2.6, 'dot'), C(80, 156, 2.6, 'dot'), C(80, 178, 2.6, 'dot'),
+      C(100, 134, 2.6, 'dot'), C(100, 156, 2.6, 'dot'), C(100, 178, 2.6, 'dot'),
+      // the scarf
+      P('M76 106l14 14 14-14', 'ln k'),
+      // the far arm on the hip
+      P('M124 128c16 12 16 30 2 40', 'ln arm'), P('M124 128c16 12 16 30 2 40', 'ln armfill'),
+      // the head
+      C(90, 82, 23, 'ln w'),
+      P('M80 84q4 3 8 0'), P('M94 84q4 3 8 0'), P('M85 95q6 5 12 0'),
+      // the hat
+      P('M66 64c-10-22 10-34 22-24 4-16 30-14 30 4 16-4 22 18 2 22z', 'ln w'),
+      P('M70 58h40v10h-40z', 'ln w'),
+      // the near arm and the ladle
+      P('M58 124c-18 6-22-14-10-26', 'ln arm'), P('M58 124c-18 6-22-14-10-26', 'ln armfill'),
+      P('M50 100 36 44', 'ln thick'),
+      P('M24 44a12 9 0 0 0 24 0z', 'ln p'),
+      P('M30 34c-4-6 4-8 0-14', 'ln soft'), P('M40 32c-4-6 4-8 0-14', 'ln soft')
+    ]);
+  }
+
+  /** Our own line drawings for the Home card. Same pen, same few colours. */
+  function artPen() {
+    return {
+      P: function (d, c) { return svg('path', { d: d, class: c || 'ln' }); },
+      C: function (x, y, r, c) { return svg('circle', { cx: x, cy: y, r: r, class: c || 'ln' }); }
+    };
+  }
+  /** A small shop: a striped awning, a window with jars, a door, a bag and a receipt on the counter. */
+  function shopDrawing() {
+    var p = artPen(), P = p.P, C = p.C, kids = [];
+    // the sign board
+    kids.push(P('M78 18h104a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H78a6 6 0 0 1-6-6V24a6 6 0 0 1 6-6z', 'ln w'), P('M104 33h52', 'ln soft'), P('M96 48v12M164 48v12'));
+    // the walls
+    kids.push(P('M44 200V74h172v126', 'ln w'));
+    // the awning: six stripes with round ends
+    for (var i = 0; i < 6; i++) {
+      var x = 34 + i * 32;
+      kids.push(P('M' + x + ' 60h32v22a16 12 0 0 1-32 0z', 'ln ' + (i % 2 ? 'w' : 'y')));
+    }
+    kids.push(P('M30 60h200', 'ln thick'));
+    // the window with a shelf of jars
+    kids.push(P('M56 110h62v52H56z', 'ln b'), P('M56 140h62', 'ln'),
+      P('M64 140v-12a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v12', 'ln y'), P('M84 140v-16a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v16', 'ln p'), P('M104 140v-10a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v10', 'ln g'));
+    // the door
+    kids.push(P('M156 110h44v90h-44z', 'ln p'), P('M164 120h28v34h-28z', 'ln w'), C(192, 170, 2.6, 'dot'));
+    // the counter, a bag and a receipt
+    kids.push(P('M40 168h96', 'ln thick'), P('M48 168v32M128 168v32'));
+    kids.push(P('M62 168v-24h30v24', 'ln g'), P('M70 144c0-12 14-12 14 0'));
+    kids.push(P('M100 168v-26h20v26l-3.3-3-3.3 3-3.4-3-3.3 3-3.4-3z', 'ln w'), P('M104 150h12M104 156h8', 'ln soft'));
+    // a plant by the door
+    kids.push(P('M210 200v-12h14v12', 'ln p'), P('M217 188c-2-10-10-14-14-12 2 6 6 10 14 12zM217 188c2-12 10-16 14-14-2 7-6 12-14 14z', 'ln g'));
+    kids.push(P('M10 200h240', 'ln thick'));
+    return svg('svg', { viewBox: '0 0 260 210', class: 'art', role: 'img', 'aria-label': 'A drawing of a small shop with a striped awning' }, kids);
+  }
+  /** Handmade things: bunting, a stack of cloth, a ball of yarn with needles, a jar of brushes. */
+  function craftsDrawing() {
+    var p = artPen(), P = p.P, C = p.C, kids = [];
+    kids.push(P('M8 18q122 40 244 0', 'ln'));
+    [[30, 'y'], [70, 'p'], [110, 'b'], [150, 'g'], [190, 'p'], [230, 'y']].forEach(function (f) {
+      var x = f[0], y = 18 + 40 * (1 - Math.pow((x - 130) / 122, 2)) * 0.5;
+      kids.push(P('M' + (x - 12) + ' ' + (y - 2).toFixed(1) + 'h24l-12 22z', 'ln ' + f[1]));
+    });
+    // the table
+    kids.push(P('M12 176h236', 'ln thick'), P('M28 176v26M232 176v26'));
+    // a stack of cloth
+    kids.push(P('M28 156h70a6 6 0 0 1 6 6v8a6 6 0 0 1-6 6H28a6 6 0 0 1-6-6v-8a6 6 0 0 1 6-6z', 'ln b'),
+      P('M32 138h62a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6v-6a6 6 0 0 1 6-6z', 'ln p'),
+      P('M36 122h54a6 6 0 0 1 6 6v4a6 6 0 0 1-6 6H36a6 6 0 0 1-6-6v-4a6 6 0 0 1 6-6z', 'ln y'),
+      P('M44 128h20', 'ln soft'));
+    // a ball of yarn and two needles
+    kids.push(P('M112 104 150 168', 'ln thick'), P('M160 100 122 166', 'ln thick'), C(110, 101, 4, 'ln w'), C(162, 97, 4, 'ln w'));
+    kids.push(C(136, 150, 25, 'ln l'), P('M115 138c12 4 30 4 42-2M113 152c14 6 32 6 46-2M120 168c10-8 24-30 22-42', 'ln soft'));
+    // a thread running off the ball
+    kids.push(P('M160 160c14 4 16 16 28 16', 'ln soft'));
+    // a jar of brushes
+    kids.push(P('M190 132 184 90', 'ln'), P('M200 132V84', 'ln'), P('M210 132l6-40', 'ln'),
+      P('M184 90c-3-8 0-14 0-14s4 6 0 14z', 'ln y'), P('M200 84c-3-8 0-14 0-14s4 6 0 14z', 'ln p'), P('M216 92c-3-8 0-14 0-14s4 6 0 14z', 'ln b'),
+      P('M182 132h38v38a6 6 0 0 1-6 6h-26a6 6 0 0 1-6-6z', 'ln w'));
+    return svg('svg', { viewBox: '0 0 260 210', class: 'art', role: 'img', 'aria-label': 'A drawing of handmade things: cloth, yarn and brushes' }, kids);
+  }
+  /** On the way: a delivery bag, a parcel and a phone with a map pin. */
+  function bagDrawing() {
+    var p = artPen(), P = p.P, C = p.C, kids = [];
+    kids.push(P('M14 112h30M22 130h22M10 148h34', 'ln soft'));
+    // the delivery bag
+    kids.push(P('M60 72l22-18h90l-22 18z', 'ln w'), P('M150 72l22-18v118l-22 18z', 'ln p'), P('M60 72h90v118H60z', 'ln y'));
+    kids.push(P('M76 63l22-18M108 63l22-18', 'ln soft'));
+    kids.push(P('M80 108h50a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H80a6 6 0 0 1-6-6v-22a6 6 0 0 1 6-6z', 'ln w'), P('M92 125l8 7 14-14', 'ln'));
+    kids.push(P('M72 158h66', 'ln soft'));
+    // a parcel
+    kids.push(P('M186 150h52v44h-52z', 'ln p'), P('M186 150l8-12h36l8 12', 'ln w'), P('M212 150v44', 'ln'), P('M204 138v12h16v-12', 'ln w'));
+    // a phone with a pin
+    kids.push(P('M196 30h32a6 6 0 0 1 6 6v68a6 6 0 0 1-6 6h-32a6 6 0 0 1-6-6V36a6 6 0 0 1 6-6z', 'ln w'), P('M206 38h12', 'ln soft'),
+      P('M212 52c-8 0-13 6-13 12 0 9 13 20 13 20s13-11 13-20c0-6-5-12-13-12z', 'ln b'), C(212, 64, 4, 'ln w'));
+    kids.push(P('M16 196h228', 'ln thick'));
+    return svg('svg', { viewBox: '0 0 260 210', class: 'art', role: 'img', 'aria-label': 'A drawing of a delivery bag, a parcel and a phone' }, kids);
+  }
+  var HOME_ART = {
+    shop: { label: 'Shop front', draw: shopDrawing },
+    crafts: { label: 'Handmade and crafts', draw: craftsDrawing },
+    bag: { label: 'Delivery bag', draw: bagDrawing },
+    kitchen: { label: 'Home kitchen', draw: cookDrawing }
+  };
+
+  // The Admin's own Home picture, kept on this device like the logo.
+  var HOMEPIC_KEY = 'potluck.homepic';
+  var homePicCache = (function () { try { var x = JSON.parse(load(HOMEPIC_KEY) || 'null'); return x && x.v && /^data:image\/(png|jpeg);base64,/.test(x.data || '') ? x : null; } catch (e) { return null; } })();
+  var homePicAsked = '';
+  /** The Home picture as chosen in Business details (a drawing, your picture, or nothing). */
+  function homeArt() {
+    var hp = (S.settings && S.settings.homePicture) || { choice: 'shop' };
+    if (hp.choice === 'none') return null;
+    if (hp.choice === 'custom' && hp.picture) {
+      var v = hp.picture.v;
+      if (homePicCache && homePicCache.v === v) return h('img', { class: 'home-pic', src: homePicCache.data, alt: 'Our picture' });
+      fetchHomePic(v);
+      return h('div', { class: 'home-pic loading', 'aria-hidden': 'true' });
+    }
+    return (HOME_ART[hp.choice] || HOME_ART.shop).draw();
+  }
+  function fetchHomePic(v) {
+    if (homePicAsked === v) return;
+    homePicAsked = v;
+    call('homePicture.get', { have: homePicCache ? homePicCache.v : '' }).then(function (d) {
+      if (!d.picture || !d.data) return;
+      setHomePicLocal(d.picture, d.data);
+      if (!$('#modal-host').firstChild) render();
+    }).catch(function () { homePicAsked = ''; });
+  }
+  /** A small copy of your own Home picture for the chooser (if this device has it). */
+  function homePicThumb() {
+    var hp = (S.settings && S.settings.homePicture) || {};
+    if (hp.picture && homePicCache && homePicCache.v === hp.picture.v) return h('img', { class: 'home-pic', src: homePicCache.data, alt: '' });
+    if (hp.picture) fetchHomePic(hp.picture.v);
+    return null;
+  }
+  function setHomePicLocal(info, data) {
+    homePicCache = info && data ? { v: info.v, w: info.w, h: info.h, data: data } : null;
+    store(HOMEPIC_KEY, homePicCache ? JSON.stringify(homePicCache) : null);
+  }
+
+  /** A smooth line through the points (x, y), as an SVG path. */
+  function smoothPath(pts) {
+    if (!pts.length) return '';
+    var d = 'M' + pts[0][0].toFixed(1) + ' ' + pts[0][1].toFixed(1);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      var c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      var c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      d += ' C' + [c1x, c1y, c2x, c2y, p2[0], p2[1]].map(function (n) { return n.toFixed(1); }).join(' ');
+    }
+    return d;
+  }
+  /** Net sales per day as a line chart. */
+  function trendChart(series) {
+    var W = 600, H = 150, pad = 10;
+    var max = Math.max.apply(null, series.map(function (s) { return s.v; }).concat([1]));
+    var pts = series.map(function (s, i) {
+      return [pad + (W - pad * 2) * (series.length > 1 ? i / (series.length - 1) : 0.5), H - pad - (H - pad * 2) * (s.v / max)];
+    });
+    var line = smoothPath(pts);
+    var area = line + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + (H - pad) + ' L' + pts[0][0].toFixed(1) + ' ' + (H - pad) + ' Z';
+    var best = series.reduce(function (a, s) { return s.v > a.v ? s : a; }, series[0]);
+    var bi = series.indexOf(best);
+    return svg('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', class: 'trend-svg', role: 'img',
+      'aria-label': 'Money from sales each day, ' + fdate(series[0].d) + ' to ' + fdate(series[series.length - 1].d) + '. Best day ' + fdate(best.d) + ', ' + money(best.v) + '.' }, [
+      svg('path', { d: 'M0 ' + pad + 'H' + W, class: 'grid' }),
+      svg('path', { d: 'M0 ' + (H / 2) + 'H' + W, class: 'grid' }),
+      svg('path', { d: 'M0 ' + (H - pad) + 'H' + W, class: 'grid base' }),
+      svg('path', { d: area, class: 'area' }),
+      svg('path', { d: line, class: 'line' }),
+      best.v > 0 ? svg('circle', { cx: pts[bi][0], cy: pts[bi][1], r: 5, class: 'peak' }) : null
+    ]);
+  }
+
+  // ------------------------------------------------------------- the numbers
+  var DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  function weekdayIdx(iso) { return (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7; }
+  /** Today, this week (Monday to today) or this month (1st to today). */
+  function periodRange(kind, d) {
+    if (kind === 'week') return { from: Calc.addDays(d, -weekdayIdx(d)), to: d };
+    if (kind === 'month') return { from: Calc.monthOf(d) + '-01', to: d };
+    return { from: d, to: d };
+  }
+  /** Sales money, expenses and profit for a period. A month includes its bills and one-time costs. */
+  function overview(kind) {
+    var d = today(), r = periodRange(kind, d), data = calcData(), led = ledger();
+    var o = { kind: kind, from: r.from, to: r.to, plates: 0, sales: 0, other: 0, spent: 0, profit: 0, monthly: kind === 'month', channels: [] };
+    var chans = {};
+    function addCh(list) {
+      list.forEach(function (c) {
+        var x = chans[c.channelId] = chans[c.channelId] || { channelId: c.channelId, name: c.name, order: c.order, qty: 0, money: 0, status: c.status || '' };
+        x.qty += c.qty; x.money = Calc.round2(x.money + c.money);
+        if (c.status && x.status && c.status !== x.status) x.status = 'mixed'; else if (c.status) x.status = c.status;
+      });
+    }
+    if (kind === 'month') {
+      var m = Calc.monthReport(data, Calc.monthOf(d), partners(), S.settings.shareMode, led);
+      o.plates = m.plates; o.sales = m.salesMoney; o.other = m.otherTotal;
+      o.spent = Calc.round2(m.everydayTotal + m.packing.total + m.billsTotal + m.oneTimeTotal);
+      o.profit = m.profit; o.shares = m.shares; addCh(m.channelMoney);
+    } else {
+      for (var x = r.from; x <= r.to; x = Calc.addDays(x, 1)) {
+        var dr = Calc.dayReport(data, x, led);
+        o.plates += dr.plates; o.sales = Calc.round2(o.sales + dr.salesMoney); o.other = Calc.round2(o.other + dr.otherTotal);
+        o.spent = Calc.round2(o.spent + dr.everydayTotal + dr.packing.total); o.profit = Calc.round2(o.profit + dr.earning);
+        addCh(dr.channelMoney);
+      }
+    }
+    o.channels = Object.keys(chans).map(function (k) { return chans[k]; }).sort(function (a, b) { return a.order - b.order; });
+    return o;
+  }
+  /** Money from sales on each day, for the trend line. */
+  function dailySales(days) {
+    var d = today(), data = calcData(), led = ledger(), out = [];
+    for (var i = days - 1; i >= 0; i--) {
+      var x = Calc.addDays(d, -i);
+      out.push({ d: x, v: Calc.dayReport(data, x, led).salesMoney });
+    }
+    return out;
+  }
+  /** Number sold on each day of the week, per channel, over the last 7 or 30 days. */
+  function busiest(days) {
+    var to = today(), from = Calc.addDays(to, -(days - 1));
+    var chs = channels(), grid = {};
+    rows('Sales').forEach(function (l) {
+      if (l.date < from || l.date > to) return;
+      var k = weekdayIdx(l.date) + '|' + l.channelId;
+      grid[k] = (grid[k] || 0) + (Number(l.qty) || 0);
+    });
+    return { chs: chs, grid: grid, from: from, to: to };
+  }
+
+  // ------------------------------------------------------------- search
+  var SCREENS = [
+    ['Day Sales', 'sales sale today plates grid add', 'sales', { view: 'day' }],
+    ['Other income', 'income catering advance', 'sales', { view: 'income' }],
+    ['Past days', 'sales history days', 'sales', { view: 'days' }],
+    ['App payouts', 'payout payouts swiggy zomato amazon app platform statement bank settlement', 'sales', { view: 'payouts' }],
+    ['Add a payout', 'payout add statement swiggy zomato', 'payout.edit', {}],
+    ['Add an expense', 'expense expenses spend spent bill add', 'expenses', {}],
+    ['Everyday expense', 'expense vegetables gas milk groceries', 'expense.everyday', {}],
+    ['Monthly bills', 'bill bills rent electricity salary', 'bills', {}],
+    ['One-time purchase', 'stove utensils deposit purchase', 'expense.onetime', {}],
+    ['All expense entries', 'all entries log history expenses', 'expenses.all', {}],
+    ['Stock', 'stock packing boxes covers bags', 'stock', {}],
+    ['Add a stock purchase', 'stock purchase buy boxes', 'stock.purchase', {}],
+    ['Usage rules', 'usage rules packing per item stock', 'stock.rules', {}],
+    ['Make a receipt', 'receipt bill invoice pdf customer', 'receipt.new', {}],
+    ['Receipts', 'receipts history pdf void', 'receipts', {}],
+    ['Day report', 'report today earning day', 'reports', { view: 'day' }],
+    ['Month report', 'report profit month partners shares', 'reports', { view: 'month' }],
+    ['Every entry', 'latest recent entries log all', 'entries', {}],
+    ['Menu items', 'menu items prices swiggy zomato', 'menu', {}],
+    ['My photo', 'photo picture avatar profile', 'me', {}],
+    ['Download everything (Excel)', 'download excel export', 'download', {}],
+    ['More and settings', 'more settings', 'more', {}]
+  ];
+  var ADMIN_SCREENS = [
+    ['People', 'people partners users pin', 'people', {}],
+    ['Partner shares', 'shares partners split percent', 'shares', {}],
+    ['Sales channels', 'channels swiggy zomato commission', 'channels', {}],
+    ['Business details', 'business address fssai gst', 'settings.business', {}],
+    ['Receipt settings', 'receipt settings pdf method paper', 'settings.receipt', {}],
+    ['Backup', 'backup drive weekly', 'backup', {}],
+    ['Deleted items', 'deleted restore undo', 'deleted', {}],
+    ['Activity log', 'audit activity log who', 'audit', {}],
+    ['Sample data', 'sample practice test', 'sample', {}]
+  ];
+  function searchAll(q) {
+    q = String(q || '').trim().toLowerCase();
+    if (!q) return [];
+    var out = [], seen = {};
+    function hit(text) { text = String(text || '').toLowerCase(); var i = text.indexOf(q); return i < 0 ? -1 : (i === 0 || text.charAt(i - 1) === ' ') ? 2 : 1; }
+    function push(score, kind, title, sub, name, params) {
+      var k = name + JSON.stringify(params) + title;
+      if (score > 0 && !seen[k] && routes[name]) { seen[k] = 1; out.push({ score: score, kind: kind, title: title, sub: sub, name: name, params: params }); }
+    }
+    SCREENS.concat(isAdmin() ? ADMIN_SCREENS : []).forEach(function (s) { push(hit(s[0]) > 0 ? hit(s[0]) + 1 : hit(s[1]) > 0 ? 1 : 0, 'Screen', s[0], '', s[2], s[3]); });
+    var groups = {};
+    rows('Expenses').forEach(function (e) {
+      var w = String(e.description || '').trim(), k = e.kind + '|' + w.toLowerCase();
+      if (!groups[k]) { groups[k] = 1; push(hit(w), e.kind === 'onetime' ? 'One-time purchase' : 'Expense', w, 'See every entry', 'log.group', { kind: e.kind, what: w }); }
+    });
+    rows('OtherIncome').forEach(function (e) {
+      var w = String(e.description || '').trim(), k = 'inc|' + w.toLowerCase();
+      if (!groups[k]) { groups[k] = 1; push(hit(w), 'Income', w, 'See every entry', 'log.group', { kind: 'income', what: w }); }
+    });
+    rows('BillTemplates').forEach(function (t) { push(hit(t.name), 'Monthly bill', t.name, 'See every month', 'bill.log', { id: t.id }); });
+    stockItems(true).forEach(function (s) { push(hit(s.name), 'Stock', s.name, 'History and purchases', 'stock.item', { id: s.id }); });
+    menuItems(true).forEach(function (m) { push(hit(m.name), 'Menu item', m.name, 'Prices', 'menu.edit', { id: m.id }); });
+    rows('Receipts').forEach(function (r) {
+      push(Math.max(hit(r.number), hit(r.customerName)), 'Receipt', r.number + (r.customerName ? ', ' + r.customerName : ''), fdate(r.date) + ', ' + money(r.total), 'receipt.view', { id: r.id });
+    });
+    activeUsers().forEach(function (u) {
+      if (isAdmin()) push(hit(u.name), 'Person', u.name, 'Name, PIN and photo', 'person', { id: u.id });
+      push(hit(u.name), 'Person', u.name, 'What ' + u.name + ' paid for or entered', 'expenses.all', { person: u.id, month: '' });
+    });
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out.slice(0, 12);
+  }
+  function searchBox() {
+    var input = h('input', { type: 'search', class: 'search-input', placeholder: 'Search: gas, receipt, stock…', 'aria-label': 'Search screens and entries', autocomplete: 'off', enterkeyhint: 'search' });
+    var panel = h('div', { class: 'search-panel hidden', role: 'listbox', 'aria-label': 'Search results' });
+    var found = [];
+    function open(r) { go(r.name, Object.assign({}, r.params)); }
+    function draw() {
+      found = searchAll(input.value);
+      clear(panel);
+      if (!input.value.trim()) { panel.classList.add('hidden'); return; }
+      panel.classList.remove('hidden');
+      if (!found.length) { panel.appendChild(h('p', { class: 'search-none', text: 'Nothing found for "' + input.value.trim() + '".' })); return; }
+      found.forEach(function (r) {
+        panel.appendChild(h('button', { type: 'button', class: 'search-hit', role: 'option', onclick: function () { open(r); } },
+          h('span', { class: 'search-kind', text: r.kind }), h('span', { class: 'search-title', text: r.title }), r.sub ? h('span', { class: 'search-sub', text: r.sub }) : null));
+      });
+    }
+    input.addEventListener('input', draw);
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && found.length) open(found[0]);
+      if (e.key === 'Escape') { input.value = ''; draw(); }
+    });
+    return h('div', { class: 'search' }, icon('search'), input, panel);
+  }
+
+  // ------------------------------------------------------------- home cards
+  var HOME = { period: 'today', trend: 7, heat: 7 };
+  function cardHead(title, extra) {
+    return h('div', { class: 'card-head dash-head' }, h('h2', { text: title }), extra || null);
+  }
+  function viewAll(label, onclick) { return h('button', { type: 'button', class: 'view-all', text: label || 'View all', onclick: onclick }); }
+  function miniSeg(options, value, onChange, label) {
+    return h('div', { class: 'mini-seg', role: 'group', 'aria-label': label }, options.map(function (o) {
+      return h('button', { type: 'button', class: o.value === value ? 'on' : '', 'aria-pressed': o.value === value ? 'true' : 'false', text: o.label, onclick: function () { onChange(o.value); } });
+    }));
+  }
+  function tile(tone, ico, label, value, sub, cls) {
+    return h('div', { class: 'tile tone-' + tone },
+      h('span', { class: 'tile-ico' }, icon(ico)),
+      h('span', { class: 'tile-label', text: label }),
+      h('span', { class: 'tile-value num' + (cls ? ' ' + cls : ''), text: value }),
+      sub ? h('span', { class: 'tile-sub', text: sub }) : null);
+  }
+  var PERIOD_WORDS = { today: 'today', week: 'this week', month: 'this month' };
+  function overviewCard(o) {
+    var loss = o.profit < 0;
+    return h('section', { class: 'dash-overview', 'aria-labelledby': 'ov-h' },
+      h('div', { class: 'card-head dash-head' }, h('h2', { id: 'ov-h', text: 'Overview' }),
+        miniSeg([{ value: 'today', label: 'Today' }, { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }], o.kind,
+          function (v) { HOME.period = v; render(); }, 'Show the overview for')),
+      h('div', { class: 'tiles' },
+        tile('blue', 'sales', 'Sales', money(o.sales), qty(o.plates) + ' sold'),
+        tile('peach', 'wallet', 'Expenses', money(o.spent), o.monthly ? 'With bills and one-time costs' : 'Everyday costs and packing'),
+        tile('yellow', 'chart', loss ? 'Loss' : 'Profit', money(o.profit), (o.other ? 'With ' + money(o.other) + ' other income. ' : '') + (o.monthly ? 'So far this month' : 'Before monthly bills'), loss ? 'bad' : '')),
+      h('p', { class: 'card-note', text: o.kind === 'today' ? 'Today, ' + fdate(o.from) + '.' : fdate(o.from) + ' to ' + fdate(o.to) + '.' }));
+  }
+  function trendCard() {
+    var series = dailySales(HOME.trend);
+    var total = series.reduce(function (a, s) { return a + Calc.toPaise(s.v); }, 0) / 100;
+    var mid = series[Math.floor((series.length - 1) / 2)];
+    return h('section', { class: 'card dash-card trend' },
+      cardHead('Sales trend', miniSeg([{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }], HOME.trend, function (v) { HOME.trend = v; render(); }, 'Show the last')),
+      h('div', { class: 'trend-body' },
+        h('div', { class: 'trend-total' },
+          h('span', { class: 'tile-ico tone-green' }, icon('coins')),
+          h('div', null, h('div', { class: 'trend-figure num', text: money(total) }), h('div', { class: 'muted small', text: 'from sales, last ' + HOME.trend + ' days' }))),
+        h('div', { class: 'trend-chart' }, trendChart(series),
+          h('div', { class: 'trend-axis', 'aria-hidden': 'true' }, h('span', { text: fdate(series[0].d).slice(0, 5) }), h('span', { text: fdate(mid.d).slice(0, 5) }), h('span', { text: 'Today' })))));
+  }
+  function channelsCard(o) {
+    var max = Math.max.apply(null, o.channels.map(function (c) { return c.money; }).concat([1]));
+    return h('section', { class: 'card dash-card' },
+      cardHead('Sales by channel', viewAll('Report', function () { go('reports', { view: o.kind === 'month' ? 'month' : 'day' }); })),
+      o.channels.length ? o.channels.map(function (c, i) {
+        var tag = c.status === 'confirmed' ? h('span', { class: 'pill good', text: 'Confirmed' })
+          : c.status === 'estimated' ? h('span', { class: 'pill warn', text: 'Estimate' })
+          : c.status === 'mixed' ? h('span', { class: 'pill warn', text: 'Part estimate' }) : null;
+        return h('div', { class: 'ch-row' },
+          h('div', { class: 'ch-top' }, h('b', { text: c.name }), tag, h('span', { class: 'num ch-money', text: money(c.money) })),
+          h('div', { class: 'ch-bar tone-' + ['blue', 'peach', 'yellow', 'green', 'lilac'][i % 5] }, h('span', { style: 'width:' + Math.max(2, Math.round(c.money / max * 100)) + '%' })),
+          h('div', { class: 'muted small', text: qty(c.qty) + ' sold, money we get ' + PERIOD_WORDS[o.kind] }));
+      }) : empty('sales', 'No sales ' + PERIOD_WORDS[o.kind] + ' yet.'));
+  }
+  function partnersCard() {
+    var m = Calc.monthReport(calcData(), Calc.monthOf(today()), partners(), S.settings.shareMode, ledger());
+    return h('section', { class: 'card dash-card' },
+      cardHead('Partners', viewAll('Shares', function () { go('reports', { view: 'month' }); })),
+      m.shares.length ? m.shares.map(function (s) {
+        return h('div', { class: 'person-row' }, avatar(userById(s.userId) || { id: s.userId, name: s.name }),
+          h('div', { class: 'grow' }, h('div', { class: 'title', text: s.name }), h('div', { class: 'muted small', text: qty(s.pct) + '% share' })),
+          h('div', { class: 'right' }, h('div', { class: 'num strong ' + (s.amount < 0 ? 'bad' : ''), text: money(s.amount) }), h('div', { class: 'muted small', text: 'this month' })));
+      }) : empty('people', 'No partners yet. The Admin adds them under More › People.'));
+  }
+  function recentCard() {
+    var list = recentEntries(6);
+    return h('section', { class: 'card dash-card recent' },
+      cardHead('Recent entries', viewAll('View all', function () { go('entries'); })),
+      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dash-table' },
+        h('thead', null, h('tr', null, h('th', { text: 'What' }), h('th', { class: 'num', text: 'Amount' }), h('th', { text: 'Who' }), h('th', { text: 'When' }))),
+        h('tbody', null, list.map(function (e) {
+          var openIt = function () { go(e.go[0], Object.assign({ from: here() }, e.go[1])); };
+          return h('tr', null,
+            h('td', null, h('button', { type: 'button', class: 'row-link', onclick: openIt }, h('span', { class: 'kind-dot tone-' + e.tone }, icon(e.ico)), h('span', { text: e.title }))),
+            h('td', { class: 'num strong', text: e.right }),
+            h('td', null, h('span', { class: 'who-cell' }, avatar(userById(e.by) || { id: e.by, name: userName(e.by) }, 'sm'), h('span', { text: userName(e.by) }))),
+            h('td', { class: 'muted', text: timeAgo(e.at) }));
+        })))) : empty('note', 'Nothing entered yet. Tap Add Sales to start.'));
+  }
+  function promoCard() {
+    var art = homeArt();
+    return h('section', { class: 'card dash-card promo' + (art ? '' : ' no-art') },
+      art ? h('div', { class: 'promo-art' }, art) : null,
+      h('button', { type: 'button', class: 'promo-cta', onclick: function () { go('receipt.new'); } },
+        h('span', { class: 'grow' }, h('b', { text: 'Make a receipt' }), h('span', { text: 'A neat PDF for a customer, in a few taps.' })),
+        h('span', { class: 'promo-arrow' }, icon('right'))));
+  }
+  function quickCard() {
+    var acts = [
+      ['blue', 'sales', 'Add Sales', function () { go('sales', { view: 'day', date: today() }); }],
+      ['peach', 'wallet', 'Add Expense', function () { go('expenses'); }],
+      ['green', 'box', 'Add Stock Purchase', function () { go('stock.purchase', {}); }]
+    ].concat(QUICK_EXTRA);
+    return h('section', { class: 'dash-quick', 'aria-labelledby': 'qa-h' },
+      h('h2', { id: 'qa-h', class: 'dash-title', text: 'Quick actions' }),
+      h('div', { class: 'quick-row' }, acts.map(function (a) {
+        return h('button', { type: 'button', class: 'quick tone-' + a[0], onclick: a[3] }, h('span', { class: 'tile-ico' }, icon(a[1])), h('span', { text: a[2] }));
+      })));
+  }
+  var QUICK_EXTRA = [['lilac', 'coins', 'Add Payout', function () { go('payout.edit', { from: here() }); }]];
+  function heatCard() {
+    var b = busiest(HOME.heat), max = 0;
+    Object.keys(b.grid).forEach(function (k) { if (b.grid[k] > max) max = b.grid[k]; });
+    var level = function (v) { return !v ? 0 : Math.min(4, 1 + Math.floor((v / max) * 3.999)); };
+    var bestKey = Object.keys(b.grid).sort(function (x, y) { return b.grid[y] - b.grid[x]; })[0];
+    return h('section', { class: 'card dash-card heat' },
+      cardHead('Busiest days', miniSeg([{ value: 7, label: 'Weekly' }, { value: 30, label: 'Monthly' }], HOME.heat, function (v) { HOME.heat = v; render(); }, 'Busiest days over')),
+      max ? h('div', { class: 'table-wrap' }, h('table', { class: 'heat-table' },
+        h('caption', { class: 'muted small', text: 'Number sold on each day of the week, ' + fdate(b.from) + ' to ' + fdate(b.to) + '.' }),
+        h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Day' }), b.chs.map(function (c) { return h('th', { scope: 'col', title: c.name, text: c.name.replace(/\s*\(sample\)$/i, '') }); }))),
+        h('tbody', null, DAY_NAMES.map(function (dn, di) {
+          return h('tr', null, h('th', { scope: 'row', text: dn }), b.chs.map(function (c) {
+            var k = di + '|' + c.id, v = b.grid[k] || 0;
+            return h('td', { class: 'heat-' + level(v) + (k === bestKey ? ' best' : ''), text: v ? qty(v) : '' });
+          }));
+        })))) : empty('calendar', 'No sales in the last ' + HOME.heat + ' days yet.'));
+  }
+
+  route('home', {
+    title: 'Home', live: true,
+    head: function () {
+      var d = today();
+      return [h('div', { class: 'hello' }, h('h1', { text: greeting() + ', ' + S.me.name }), h('div', { class: 'muted small', text: dayName(d) + ', ' + fdate(d) })), searchBox()];
+    },
+    render: function () {
+      var o = overview(HOME.period);
+      var low = lowStock();
+      var lowCard = low.length ? h('section', { class: 'card warn dash-alert' },
+        h('div', { class: 'card-head' }, icon('warning'), h('h2', { text: 'Running low' })),
+        low.map(function (x) {
+          return listItem(x.item.name, x.st.belowZero ? 'Below zero. Add your purchase.' : 'Warns at ' + qty(x.item.alertLevel),
+            h('div', { class: 'item-tags' }, h('span', { class: 'num' + (x.st.belowZero ? ' bad' : ''), text: qty(x.st.onHand) + ' ' + (x.item.unit || '') }),
+              x.st.belowZero ? h('span', { class: 'pill bad', text: 'Below zero' }) : h('span', { class: 'pill warn', text: 'Low' })),
+            function () { go('stock.purchase', { stockItemId: x.item.id }); });
+        })) : null;
+      return h('div', { class: 'wide dash' + (channels().length > 4 ? ' many-ch' : '') },
+        lowCard ? h('div', { class: 'a-alert' }, lowCard) : null,
+        h('div', { class: 'a-over' }, overviewCard(o)),
+        h('div', { class: 'a-quick' }, quickCard()),
+        h('div', { class: 'a-promo' }, promoCard()),
+        h('div', { class: 'a-trend' }, trendCard()),
+        h('div', { class: 'a-chan' }, channelsCard(o)),
+        h('div', { class: 'a-recent' }, recentCard()),
+        h('div', { class: 'a-partners' }, partnersCard()),
+        h('div', { class: 'a-heat' }, heatCard()));
+    }
+  });
+  function dayName(iso) { return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekdayIdx(iso)]; }
+
+  // ------------------------------------------------------------- every entry
+  var KIND_LABELS = { sales: 'Sales', payout: 'Payouts', expense: 'Expenses', stock: 'Stock', receipt: 'Receipts', income: 'Income' };
+  route('entries', {
+    title: 'Every entry', back: 'home', live: true,
+    render: function (p) {
+      var kind = p.kind || '', person = p.person || '';
+      var kinds = [{ value: '', label: 'Everything' }].concat(Object.keys(KIND_LABELS).map(function (k) { return { value: k, label: KIND_LABELS[k] }; }));
+      var people = [{ value: '', label: 'Everyone' }].concat(activeUsers().map(function (u) { return { value: u.id, label: u.name }; }));
+      var ks = select(kinds, kind), ps = select(people, person);
+      function refilter() { go('entries', { kind: ks.value, person: ps.value }, { replace: true }); }
+      ks.addEventListener('change', refilter); ps.addEventListener('change', refilter);
+      var list = recentEntries(100000).filter(function (e) { return (!kind || e.kind === kind) && (!person || e.by === person); });
+      var shown = list.slice(0, 200);
+      return h('div', { class: 'wide mid' },
+        h('p', { class: 'muted', text: 'Everything typed in, newest first, with who entered it.' }),
+        h('div', { class: 'filters' }, field('What', ks), field('Who entered it', ps)),
+        h('section', { class: 'card as-table' }, shown.length ? [listHead('What', 'Who and when', 'Amount')].concat(shown.map(function (e) {
+          return listItem(e.title, KIND_LABELS[e.kind] + '. ' + userName(e.by) + ', ' + (e.at ? whenText(e.at) : ''), e.right,
+            function () { go(e.go[0], Object.assign({ from: here() }, e.go[1])); });
+        })) : empty('note', 'Nothing matches. Try Everything or Everyone.'),
+          list.length > shown.length ? h('p', { class: 'card-note', text: 'Showing the newest 200.' }) : null));
+    }
+  });
+
+  return {
+    S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
+    timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
+    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,
+    activeUsers: activeUsers, partners: partners, userName: userName, channels: channels, menuItems: menuItems,
+    stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
+    modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, field: field, parseNum: parseNum,
+    split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
+    monthSelect: monthSelect, paidBySelect: paidBySelect, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
+    avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
+    busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
+    applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, TOKEN_KEY: TOKEN_KEY,
+    loadSnapshot: loadSnapshot, logoMark: logoMark, fitImage: fitImage, pictureButton: pictureButton, setLogoLocal: setLogoLocal,
+    syncLogo: syncLogo, businessInitials: businessInitials, HOME_ART: HOME_ART, setHomePicLocal: setHomePicLocal, homePicThumb: homePicThumb
+  };
+})();
+
+/**
+ * First-run setup wizard (shown only when there are no users yet).
+ */
+var Setup = (function () {
+  var A = App, h = A.h;
+  var W = {
+    step: 1,
+    business: { name: '', address: '', extra: '', prefix: 'R', footer: 'Thank you! Visit again.' },
+    logo: null, // {data, w, h}, shrunk on this phone
+    admin: { name: '', pin: '', pin2: '', isPartner: true },
+    partners: [{ name: '', pin: '' }],
+    channels: [{ name: 'Shop', commissionPct: 0, kind: 'direct' }],
+    menu: [{ name: '', prices: [] }],
+    stock: [{ name: '', alertLevel: '' }]
+  };
+  var TITLES = ['Your business', 'You (the Admin)', 'Partners', 'Where you sell', 'Menu and stock (optional)'];
+
+  function bind(obj, key, input) {
+    input.addEventListener('input', function () { obj[key] = input.type === 'checkbox' ? input.checked : input.value; });
+    input.addEventListener('change', function () { obj[key] = input.type === 'checkbox' ? input.checked : input.value; });
+    return input;
+  }
+
+  function show(errMsg) {
+    var app = A.clear(A.$('#app'));
+    var body = h('div');
+    var err = h('div', { class: 'error-box' + (errMsg ? '' : ' hidden'), text: errMsg || '' });
+    var b = W.business, ad = W.admin;
+    if (W.step === 1) {
+      A.add(body, [
+        h('p', { class: 'muted', text: 'Welcome to PotLuck! This takes about 3 minutes. You can change everything later in More › Settings.' }),
+        A.field('Business name *', bind(b, 'name', A.textInput(b.name, { maxlength: 120 }))),
+        logoPicker(),
+        A.field('Address *', bind(b, 'address', h('textarea', { value: b.address, rows: 3, maxlength: 400 }))),
+        A.field('Extra details for receipts', bind(b, 'extra', h('textarea', { value: b.extra, rows: 3, maxlength: 600, placeholder: 'For example: FSSAI No. …, GST No. …, Phone …' })),
+          'Printed on every receipt. Type anything you like, one item per line.'),
+        A.field('Receipt number starts with', bind(b, 'prefix', A.textInput(b.prefix, { maxlength: 10 })), 'Example: R-0001'),
+        A.field('Receipt footer', bind(b, 'footer', A.textInput(b.footer, { maxlength: 200 })))
+      ]);
+    } else if (W.step === 2) {
+      A.add(body, [
+        h('p', { class: 'muted', text: 'The Admin can add people, change PINs, settings and partner shares.' }),
+        A.field('Your name *', bind(ad, 'name', A.textInput(ad.name, { maxlength: 60 }))),
+        A.field('Choose a PIN (4 to 6 digits) *', bind(ad, 'pin', h('input', { type: 'password', inputmode: 'numeric', maxlength: 6, value: ad.pin, autocomplete: 'new-password' }))),
+        A.field('Type the PIN again *', bind(ad, 'pin2', h('input', { type: 'password', inputmode: 'numeric', maxlength: 6, value: ad.pin2, autocomplete: 'new-password' }))),
+        h('label', { class: 'check' }, bind(ad, 'isPartner', h('input', { type: 'checkbox', checked: ad.isPartner })),
+          h('span', null, h('b', { text: 'I am also a partner' }), h('br'), h('span', { class: 'muted small', text: 'I get a share of the profit.' })))
+      ]);
+    } else if (W.step === 3) {
+      A.add(body, [
+        h('p', { class: 'muted', text: 'Add the other partners. Each one gets their own name and PIN to log in. Profit is shared equally by default (you can change this later).' }),
+        W.partners.map(function (p, i) {
+          return h('div', { class: 'partner-box' },
+            h('div', { class: 'between' }, h('b', { text: 'Partner ' + (i + 1) }),
+              h('button', { class: 'btn ghost', type: 'button', text: 'Remove', onclick: function () { W.partners.splice(i, 1); show(); } })),
+            A.field('Name', bind(p, 'name', A.textInput(p.name, { maxlength: 60 }))),
+            A.field('PIN (4 to 6 digits)', bind(p, 'pin', h('input', { type: 'text', inputmode: 'numeric', maxlength: 6, value: p.pin, autocomplete: 'off' })),
+              'Tell them their PIN privately. They can be changed later.'));
+        }),
+        h('button', { class: 'btn block', type: 'button', text: '+ Add a partner', onclick: function () { W.partners.push({ name: '', pin: '' }); show(); } })
+      ]);
+    } else if (W.step === 4) {
+      A.add(body, [
+        h('p', { class: 'muted', text: 'Where do you sell? The first one is your own shop or counter; receipts are recorded there. Add the others with the buttons below. You can change all of this later.' }),
+        h('p', { class: 'muted small', text: 'Direct: the money comes straight to you. App: an app that pays you later with a statement, and keeps a commission.' }),
+        W.channels.map(function (c, i) {
+          var kindSel = A.select([{ value: 'direct', label: 'Direct' }, { value: 'platform', label: 'App' }], c.kind || 'direct', { 'aria-label': 'Type of ' + (c.name || 'channel ' + (i + 1)) });
+          kindSel.addEventListener('change', function () {
+            c.kind = kindSel.value;
+            if (c.kind === 'platform' && !Number(c.commissionPct)) c.commissionPct = 30;
+            if (c.kind === 'direct' && Number(c.commissionPct) === 30) c.commissionPct = 0;
+            show();
+          });
+          if (i === 0) kindSel.disabled = true;
+          return h('div', { class: 'partner-box chan-setup' },
+            h('div', { class: 'chan-setup-row' },
+              A.field(i === 0 ? 'Name (receipts go here)' : 'Name', bind(c, 'name', A.textInput(c.name, { maxlength: 60, placeholder: 'e.g. Instagram orders' }))),
+              i > 0 ? h('button', { class: 'x-btn', type: 'button', 'aria-label': 'Remove ' + (c.name || 'channel ' + (i + 1)), onclick: function () { W.channels.splice(i, 1); show(); } }, A.icon('x')) : null),
+            h('div', { class: 'inline-fields' },
+              A.field('Type', kindSel),
+              A.field(c.kind === 'platform' ? 'Commission %' : 'Fee % (optional)', bind(c, 'commissionPct', A.moneyInput(c.commissionPct)))));
+        }),
+        W.channels.length < 10 ? h('div', { class: 'quick-add' },
+          h('div', { class: 'label', text: 'Add' }),
+          h('div', { class: 'chip-row' }, [['Swiggy', 'platform', 30], ['Zomato', 'platform', 30], ['Instagram', 'direct', 0], ['WhatsApp', 'direct', 0], ['Phone orders', 'direct', 0]]
+            .filter(function (q) { return !W.channels.some(function (c) { return String(c.name).trim().toLowerCase() === q[0].toLowerCase(); }); })
+            .map(function (q) {
+              return h('button', { type: 'button', class: 'chip', onclick: function () { W.channels.push({ name: q[0], kind: q[1], commissionPct: q[2] }); show(); } }, A.icon('plus'), h('span', { text: q[0] }));
+            })
+            .concat([h('button', { type: 'button', class: 'chip', onclick: function () {
+              W.channels.push({ name: '', kind: 'direct', commissionPct: 0 }); show();
+              var ins = A.$('#app').querySelectorAll('.chan-setup input[type=text]'); if (ins.length) ins[ins.length - 1].focus();
+            } }, A.icon('plus'), h('span', { text: 'Other (type a name)' }))])))
+          : h('p', { class: 'muted small', text: 'That is 10 channels, the most PotLuck can show.' })
+      ]);
+    } else {
+      var chs = W.channels.filter(function (c) { return String(c.name).trim(); });
+      A.add(body, [
+        h('p', { class: 'muted', text: 'You can skip this and add them later in More › Menu items.' }),
+        h('h3', { text: 'Menu items and their prices' }),
+        h('p', { class: 'muted small', text: 'Type the price customers pay on each channel. Leave a box empty to use the ' + (chs[0] ? chs[0].name : 'shop') + ' price.' }),
+        W.menu.map(function (m, i) {
+          m.prices = m.prices || [];
+          return h('div', { class: 'partner-box' },
+            h('div', { class: 'inline-fields end' },
+              A.field('Item ' + (i + 1), bind(m, 'name', A.textInput(m.name, { placeholder: 'e.g. Idli plate', maxlength: 80 }))),
+              W.menu.length > 1 ? h('div', { class: 'field x-col' }, h('button', { class: 'x-btn', type: 'button', 'aria-label': 'Remove item ' + (i + 1), onclick: function () { W.menu.splice(i, 1); show(); } }, A.icon('x'))) : null),
+            h('div', { class: 'price-boxes' }, chs.map(function (c, ci) {
+              var inp = A.moneyInput(m.prices[ci] === undefined ? '' : m.prices[ci], { placeholder: ci ? 'Same' : '₹', 'aria-label': (m.name || 'Item ' + (i + 1)) + ' price on ' + c.name });
+              inp.addEventListener('input', function () { m.prices[ci] = inp.value; });
+              return A.field(c.name + ' ₹', inp);
+            })));
+        }),
+        h('button', { class: 'btn block', type: 'button', text: '+ Another menu item', onclick: function () { W.menu.push({ name: '', prices: [] }); show(); } }),
+        h('h3', { class: 'mt-lg', text: 'Packing stock (name and low-stock alert)' }),
+        W.stock.map(function (s) {
+          return h('div', { class: 'inline-fields' },
+            A.field('', bind(s, 'name', A.textInput(s.name, { placeholder: 'e.g. Parcel box' }))),
+            h('div', { class: 'fixed-col' }, A.field('', bind(s, 'alertLevel', A.qtyInput(s.alertLevel, { placeholder: 'Warn at' })))));
+        }),
+        h('button', { class: 'btn block', type: 'button', text: '+ Another stock item', onclick: function () { W.stock.push({ name: '', alertLevel: '' }); show(); } })
+      ]);
+    }
+
+    var next = h('button', { class: 'btn primary', type: 'button', text: W.step === 5 ? 'Finish setup' : 'Next' });
+    next.addEventListener('click', function () {
+      var problem = check(W.step);
+      if (problem) { err.textContent = problem; err.classList.remove('hidden'); window.scrollTo(0, 0); return; }
+      if (W.step < 5) { W.step++; show(); window.scrollTo(0, 0); return; }
+      finish(next, err);
+    });
+    app.appendChild(h('div', { class: 'auth' },
+      h('div', { class: 'brand', text: 'PotLuck' }),
+      h('div', { class: 'steps' }, [1, 2, 3, 4, 5].map(function (i) { return h('span', { class: i <= W.step ? 'on' : '' }); })),
+      h('h1', { text: 'Step ' + W.step + ' of 5: ' + TITLES[W.step - 1] }),
+      err, body,
+      h('div', { class: 'btn-row mt-lg' },
+        W.step > 1 ? h('button', { class: 'btn', type: 'button', text: 'Back', onclick: function () { W.step--; show(); } }) : null,
+        next)));
+  }
+
+  /** Step 1: an optional logo, shown as it will look. */
+  function logoPicker() {
+    var box = h('div', { class: 'field logo-field' });
+    function draw(msg) {
+      A.clear(box);
+      A.add(box, [
+        h('span', { class: 'field-label', text: 'Your logo (optional)' }),
+        h('div', { class: 'logo-pick' },
+          h('div', { class: 'logo-preview' + (W.logo ? '' : ' empty') },
+            W.logo ? h('img', { src: W.logo.data, alt: 'Your logo' }) : h('span', { class: 'logo-initials', text: A.businessInitials(W.business.name) })),
+          h('div', { class: 'logo-actions' },
+            A.pictureButton(W.logo ? 'Change logo' : 'Upload your logo', function (f) {
+              draw('Getting it ready…');
+              A.fitImage(f, 400).then(function (x) { W.logo = x; draw(); }).catch(function (e) { draw(e.message); });
+            }),
+            W.logo ? h('button', { type: 'button', class: 'btn ghost', text: 'Remove', onclick: function () { W.logo = null; draw(); } }) : null)),
+        h('span', { class: 'hint', text: msg || 'A photo from your gallery or a file. Any shape. Without one, your initials are shown.' })
+      ]);
+    }
+    draw();
+    return box;
+  }
+
+  function check(step) {
+    var pinOk = function (p) { return /^\d{4,6}$/.test(String(p || '')); };
+    if (step === 1) {
+      if (!W.business.name.trim()) return 'Please enter the business name.';
+      if (!W.business.address.trim()) return 'Please enter the address.';
+    }
+    if (step === 2) {
+      if (!W.admin.name.trim()) return 'Please enter your name.';
+      if (!pinOk(W.admin.pin)) return 'Your PIN must be 4 to 6 digits.';
+      if (W.admin.pin !== W.admin.pin2) return 'The two PINs are not the same.';
+    }
+    if (step === 3) {
+      var names = {}; names[W.admin.name.trim().toLowerCase()] = true;
+      for (var i = 0; i < W.partners.length; i++) {
+        var p = W.partners[i];
+        if (!p.name.trim() && !p.pin) continue;
+        if (!p.name.trim()) return 'Please enter a name for partner ' + (i + 1) + '.';
+        if (!pinOk(p.pin)) return 'The PIN for ' + p.name + ' must be 4 to 6 digits.';
+        var k = p.name.trim().toLowerCase();
+        if (names[k]) return 'Two people have the name ' + p.name + '. Please make them different.';
+        names[k] = true;
+      }
+    }
+    if (step === 4) {
+      var any = W.channels.filter(function (c) { return String(c.name).trim(); });
+      if (!any.length) return 'Please add at least one place where you sell.';
+      if (any.length > 10) return 'Please keep it to 10 channels.';
+      var seen = {};
+      for (var d = 0; d < any.length; d++) {
+        var key = String(any[d].name).trim().toLowerCase();
+        if (seen[key]) return 'Two channels are called ' + any[d].name + '. Please make them different.';
+        seen[key] = true;
+      }
+      for (var j = 0; j < any.length; j++) {
+        var pct = A.parseNum(any[j].commissionPct === '' ? 0 : any[j].commissionPct);
+        if (isNaN(pct) || pct < 0 || pct > 100) return 'The % for ' + any[j].name + ' must be between 0 and 100.';
+      }
+    }
+    if (step === 5) {
+      for (var k2 = 0; k2 < W.menu.length; k2++) {
+        var m = W.menu[k2];
+        if (!m.name.trim()) continue;
+        var ps = m.prices || [];
+        if (isNaN(A.parseNum(ps[0]))) return 'Please enter the ' + (W.channels[0] ? W.channels[0].name : 'shop') + ' price for ' + m.name + '.';
+        for (var pi = 1; pi < ps.length; pi++) if (String(ps[pi] || '').trim() !== '' && isNaN(A.parseNum(ps[pi]))) return 'Please check the prices for ' + m.name + '.';
+      }
+    }
+    return '';
+  }
+
+  function finish(btn, err) {
+    A.busy(btn, true, 'Setting up…');
+    var payload = {
+      business: W.business,
+      admin: { name: W.admin.name, pin: W.admin.pin, isPartner: W.admin.isPartner },
+      partners: W.partners.filter(function (p) { return p.name.trim(); }),
+      channels: W.channels.filter(function (c) { return String(c.name).trim(); }).map(function (c) { return { name: c.name, kind: c.kind === 'platform' ? 'platform' : 'direct', commissionPct: A.parseNum(c.commissionPct === '' ? 0 : c.commissionPct) }; }),
+      menu: W.menu.filter(function (m) { return m.name.trim(); }).map(function (m) {
+        var named = W.channels.filter(function (c) { return String(c.name).trim(); });
+        var prices = named.map(function (c, ci) { var v = (m.prices || [])[ci]; return v === undefined || String(v).trim() === '' ? null : A.parseNum(v); });
+        return { name: m.name, shopPrice: prices[0], prices: prices };
+      }),
+      stock: W.stock.filter(function (s) { return s.name.trim(); }).map(function (s) { return { name: s.name, alertLevel: A.parseNum(s.alertLevel) || 0, unit: 'pcs' }; }),
+      logo: W.logo ? { image: W.logo.data, w: W.logo.w, h: W.logo.h } : null
+    };
+    A.call('setup', payload).then(function (d) {
+      A.S.token = d.token; A.store(A.TOKEN_KEY, d.token);
+      A.S.businessName = W.business.name;
+      A.setLogoLocal(d.logo || null, d.logo && W.logo ? W.logo.data : '');
+      done();
+    }).catch(function (e) {
+      A.busy(btn, false);
+      err.textContent = e.message; err.classList.remove('hidden');
+      window.scrollTo(0, 0);
+    });
+  }
+
+  /** The finish screen: the business as it will look, then Home. */
+  function done() {
+    var app = A.clear(A.$('#app'));
+    var go = h('button', { class: 'btn primary block big', type: 'button', text: 'Open Home' });
+    go.addEventListener('click', function () {
+      A.busy(go, true, 'Opening…');
+      A.loadSnapshot(true).then(function () { A.toast('Welcome to PotLuck.'); }).catch(function (e) { A.busy(go, false); A.toastError(e); });
+    });
+    app.appendChild(h('div', { class: 'auth done' },
+      A.logoMark({ cls: 'on-auth' }),
+      h('div', { class: 'brand', text: W.business.name }),
+      h('h1', { text: 'All set!' }),
+      h('p', { class: 'muted', text: 'Everyone can now log in with their name and PIN. Tip: load practice data from More › Sample data to try things out first.' }),
+      go));
+    go.focus();
+  }
+
+  return { show: show };
+})();
+</script>

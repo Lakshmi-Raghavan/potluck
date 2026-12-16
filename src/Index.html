@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="theme-color" content="#FBF6EF">
+  <title>PotLuck</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <!-- No business data is placed in this page. Everything is fetched after login. -->
+  <div id="app">
+    <div class="boot">
+      <div class="brand">PotLuck</div>
+      <div class="brand-sub">Made with love, shared with family.</div>
+      <div class="spinner" aria-label="Loading"></div>
+    </div>
+  </div>
+  <div id="toast-host" aria-live="polite"></div>
+  <div id="modal-host"></div>
+  <script><?!= calcSource(); ?></script>
+  <?!= include('AppCore'); ?>
+  <?!= include('AppEntry'); ?>
+  <?!= include('AppReports'); ?>
+  <?!= include('AppMore'); ?>
+  <script>App.start();</script>
+</body>
+</html>

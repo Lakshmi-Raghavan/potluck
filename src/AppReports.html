@@ -1,0 +1,436 @@
+<script>
+/**
+ * AppReports — Day and Month reports, and receipts.
+ * Reports are worked out on the phone from the data already loaded (fast),
+ * using the same Calc module the server uses.
+ */
+(function (A) {
+  'use strict';
+  var h = A.h, go = A.go, money = A.money, qty = A.qty, fdate = A.fdate, fmonth = A.fmonth, kv = A.kv;
+
+  function section(title, children, aside) {
+    return h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: title }), aside ? h('span', { class: 'num', text: aside }) : null), children);
+  }
+  function amountClass(v) { return v < 0 ? 'bad' : 'good'; }
+  function totalRow(label, v) {
+    return h('div', { class: 'kv total big' }, h('span', { text: label }), h('span', { class: 'num ' + amountClass(v), text: money(v) }));
+  }
+  /** The headline of a report: three pastel tiles, as on Home (money from sales, money spent, profit). */
+  function figureTiles(r, spent, spentSub, label, note) {
+    var loss = r.profit !== undefined ? r.profit < 0 : r.earning < 0, v = r.profit !== undefined ? r.profit : r.earning;
+    return h('section', { class: 'report-tiles', 'aria-label': label },
+      h('div', { class: 'tiles' },
+        A.tile('blue', 'sales', 'Sales', money(r.salesMoney), qty(r.plates) + ' sold'),
+        A.tile('peach', 'wallet', 'Expenses', money(spent), spentSub),
+        A.tile('yellow', 'chart', (loss ? 'Loss' : label), money(v), note, loss ? 'bad' : '')));
+  }
+
+  /** "Parcel box: 40 used with sales, 2 packing used (receipt R-0007), 1 damaged/wasted" */
+  function packingRows(packing) {
+    if (!packing.items.length) return h('p', { class: 'muted small', text: 'No packing used.' });
+    return packing.items.map(function (p) {
+      var bits = [];
+      if (p.salesQty) bits.push(qty(p.salesQty) + ' used with sales');
+      if (p.extraQty) bits.push(qty(p.extraQty) + ' extra packing used');
+      (p.receiptList || []).forEach(function (r) { bits.push(qty(r.qty) + ' packing used (receipt ' + r.number + ')'); });
+      if (p.adjustQty) bits.push(p.adjustQty < 0 ? qty(-p.adjustQty) + ' damaged/wasted' : qty(p.adjustQty) + ' found in recount');
+      return kv(p.item.name + ': ' + bits.join(', '), money(p.cost), 'sub');
+    });
+  }
+
+  A.route('reports', {
+    title: 'Reports', live: true,
+    render: function (p) {
+      var view = p.view || 'day';
+      var tabs = A.seg([{ value: 'day', label: 'Day' }, { value: 'month', label: 'Month' }], view, function (v) { go('reports', { view: v, date: p.date, month: p.month }, { replace: true }); });
+      return h('div', null, tabs, view === 'month' ? monthView(p.month || Calc.monthOf(A.today())) : dayView(p.date || A.today()));
+    }
+  });
+
+  /** Direct sales, then each app or platform (confirmed by a payout, or estimated), as report sections. */
+  function salesBlocks(m, opts) {
+    opts = opts || {};
+    var out = [];
+    var counter = m.counter;
+    out.push(section('Direct sales', counter.channels.length ? [
+      counter.channels.map(function (c) { return A.listItem(c.name, qty(c.qty) + ' sold' + (c.commission ? ', less ' + money(c.commission) + ' fees' : ''), money(c.net)); }),
+      kv('Direct sales', money(counter.net), 'total')
+    ] : h('p', { class: 'muted', text: 'No counter sales.' })));
+    if (m.delivery.length) {
+      out.push(section('Apps and platforms', [
+        m.delivery.map(function (d) {
+          var bits = [qty(d.plates) + ' sold.'];
+          if (d.payouts) bits.push('Confirmed by payouts: ' + money(d.confirmed.net) + '.');
+          if (d.estimatedPlates) bits.push('Estimate for ' + qty(d.estimatedPlates) + ' sold with no payout yet: ' + money(d.estimated.net) + '.');
+          return h('div', { class: 'item static' },
+            h('div', { class: 'grow' }, h('div', { class: 'title block-head' }, h('span', { text: d.name }), A.ui.statusPill(d.status)), h('div', { class: 'meta', text: bits.join(' ') })),
+            h('div', { class: 'num right', text: money(d.net) }));
+        }),
+        kv('Apps and platforms, after fees and taxes', money(m.deliveryTotal.net), 'total'),
+        h('p', { class: 'card-note', text: 'Confirmed means a payout statement was entered for those days. Estimate means PotLuck worked it out from Day Sales and the usual rates (More › Sales channels). Enter payouts under Sales › Payouts.' })
+      ]));
+      if (opts.full) {
+        out.push(section('App statements, A to F', [
+          A.ui.statementRows(m.deliveryTotal, { netLabel: 'Net from apps and platforms' }),
+          h('p', { class: 'card-note', text: 'All apps and platforms together, confirmed and estimated. Estimates have no C, E or F; those come only from real statements.' })
+        ]));
+        var t = m.deliveryTotal;
+        out.push(section('Taxes held back (may be claimable — ask your accountant)', [
+          kv('TDS', money(Math.abs(t.tds))),
+          kv('GST deduction', money(Math.abs(t.gstDeduct))),
+          kv('GST @18% on fees', money(Math.abs(t.gst18))),
+          h('p', { class: 'card-note', text: 'These are what the apps held back, as typed from the statements (estimated where no payout is entered yet). PotLuck does not work out tax.' })
+        ]));
+      }
+    }
+    return out;
+  }
+  function salesMoneyLines(m) {
+    return [kv('Direct sales', money(m.counter.net)),
+      m.delivery.length ? kv('+ Apps and platforms, after fees and taxes', money(m.deliveryTotal.net)) : null];
+  }
+
+  function dayView(date) {
+    var dateIn = A.dateInput(date);
+    dateIn.addEventListener('change', function () { if (dateIn.value) go('reports', { view: 'day', date: dateIn.value }, { replace: true }); });
+    var r = Calc.dayReport(A.calcData(), date, A.ledger());
+    var nav = h('div', { class: 'grid2' },
+      A.iconBtn('btn', 'left', 'Previous day', function () { go('reports', { view: 'day', date: Calc.addDays(date, -1) }, { replace: true }); }),
+      h('button', { class: 'btn', type: 'button', onclick: function () { go('reports', { view: 'day', date: Calc.addDays(date, 1) }, { replace: true }); } }, h('span', { text: 'Next day' }), A.icon('right')));
+    return h('div', { class: 'wide' }, h('div', { class: 'cols' },
+      h('div', null,
+      A.field('Date', dateIn), nav,
+      h('div', { class: 'mt' }, figureTiles(r, Calc.round2(r.everydayTotal + r.packing.total), 'Everyday costs and packing', 'Earning', 'Before rent and other monthly costs.')),
+      section('Summary', [
+        salesMoneyLines(r.money),
+        r.otherTotal ? kv('+ Other income', money(r.otherTotal)) : null,
+        kv('− Everyday expenses', money(r.everydayTotal)),
+        kv('− Packing used', money(r.packing.total)),
+        totalRow("Today's earning", r.earning),
+        h('details', { class: 'how' }, h('summary', { text: 'How was this calculated?' }),
+          h('ol', null,
+            h('li', { text: 'Direct sales: number sold × price, less any fee (' + money(r.money.counter.net) + ').' }),
+            r.money.delivery.length ? h('li', { text: 'Apps and platforms: if a payout covers today, its share for one day; if not, an estimate from today\'s sales less commission, fees and taxes at the usual rates (' + money(r.money.deliveryTotal.net) + ').' }) : null,
+            r.otherTotal ? h('li', { text: 'Add other income: ' + money(r.otherTotal) + '.' }) : null,
+            h('li', { text: 'Take away everyday expenses entered for this date: ' + money(r.everydayTotal) + '.' }),
+            h('li', { text: 'Take away the cost of packing used today. Each piece is costed at the average price you paid for it: ' + money(r.packing.total) + '.' }),
+            h('li', { text: 'Rent, electricity and other monthly bills, and one-time purchases, are NOT taken away here. They are in the Month report.' })))
+      ])),
+      h('div', null,
+      salesBlocks(r.money),
+      r.items.length ? section('What sold', r.items.map(function (i) { return kv(i.name + ' × ' + qty(i.qty), money(i.net), 'sub'); })) : null,
+      r.otherIncome.length ? section('Other income', [r.otherIncome.map(function (o) { return kv(o.description, money(o.amount), 'sub'); }), kv('Total', money(r.otherTotal))]) : null,
+      section('Everyday expenses', r.everyday.length ? [r.everyday.map(function (e) { return kv(e.description + ' (' + A.userName(e.paidBy) + ')', money(e.amount), 'sub'); }), kv('Total', money(r.everydayTotal))] : h('p', { class: 'muted small', text: 'None.' })),
+      section('Packing used', [packingRows(r.packing), r.packing.items.length ? kv('Total', money(r.packing.total)) : null]))));
+  }
+
+  function whoPaid(month) {
+    var by = {};
+    function addp(id, amt) { by[id || 'cash'] = (by[id || 'cash'] || 0) + Calc.toPaise(amt); }
+    A.rows('Expenses').forEach(function (e) { if (Calc.monthOf(e.date) === month) addp(e.paidBy, e.amount); });
+    A.rows('Bills').forEach(function (b) { if (b.month === month) addp(b.paidBy, b.amount); });
+    A.rows('StockPurchases').forEach(function (s) { if (Calc.monthOf(s.date) === month) addp(s.paidBy, s.totalCost); });
+    return Object.keys(by).map(function (k) { return { id: k, amount: by[k] / 100 }; }).sort(function (a, b) { return b.amount - a.amount; });
+  }
+
+  function monthView(month) {
+    var ms = A.monthSelect(month, { back: 36 });
+    ms.addEventListener('change', function () { go('reports', { view: 'month', month: ms.value }, { replace: true }); });
+    var r = Calc.monthReport(A.calcData(), month, A.partners(), A.S.settings.shareMode, A.ledger());
+    var paid = whoPaid(month);
+    return h('div', { class: 'wide' },
+      h('div', { class: 'cols' },
+      h('div', null,
+      A.field('Month', ms),
+      figureTiles(r, Calc.round2(r.everydayTotal + r.packing.total + r.billsTotal + r.oneTimeTotal), 'With bills and one-time costs', 'Profit', 'After all costs, including monthly bills.'),
+      section('Money in and out', [
+        salesMoneyLines(r.money),
+        r.otherTotal ? kv('+ Other income', money(r.otherTotal)) : null,
+        kv('− Everyday expenses (' + r.everyday.length + ')', money(r.everydayTotal)),
+        kv('− Packing used', money(r.packing.total)),
+        packingRows(r.packing),
+        kv('− Monthly bills', money(r.billsTotal)),
+        r.bills.map(function (b) { return kv(b.name, money(b.amount), 'sub'); }),
+        kv('− One-time purchases (this month\'s part)', money(r.oneTimeTotal)),
+        r.oneTime.map(function (c) { return kv(c.expense.description + ' (part ' + c.part + ' of ' + c.of + ')', money(c.amount), 'sub'); }),
+        totalRow(r.profit < 0 ? 'Loss' : 'Profit', r.profit),
+        h('details', { class: 'how' }, h('summary', { text: 'How was this calculated?' }),
+          h('ol', null,
+            h('li', { text: 'Start with money from sales: direct sales (' + money(r.money.counter.net) + ')' + (r.money.delivery.length ? ' plus the apps and platforms after their fees and taxes (' + money(r.money.deliveryTotal.net) + '). For each app, days covered by an entered payout use the payout (shared out by days when it crosses two months); other days are estimated from Day Sales.' : '.') + (r.otherTotal ? ' Add other income (' + money(r.otherTotal) + ').' : '') }),
+            h('li', { text: 'Take away everyday expenses for the month (' + money(r.everydayTotal) + ').' }),
+            h('li', { text: 'Take away packing used (' + money(r.packing.total) + '). Packing bought but not yet used is not an expense; it is stock still on the shelf.' }),
+            h('li', { text: 'Take away this month\'s bills (' + money(r.billsTotal) + ').' }),
+            h('li', { text: 'Take away this month\'s part of one-time purchases (' + money(r.oneTimeTotal) + '). A big purchase spread over several months is counted a little each month.' }),
+            h('li', { text: 'What is left is the ' + (r.profit < 0 ? 'loss' : 'profit') + ': ' + money(r.profit) + '. It is shared between the partners' + (A.S.settings.shareMode === 'custom' ? ' by their agreed %.' : ' equally.') + ' Any paisa left over from rounding goes to the last partner, so the shares add up exactly.' })))
+      ]),
+      section('Partner shares', r.shares.length ? [
+        r.shares.map(function (s) { return h('div', { class: 'kv' }, h('span', { text: s.name + ' (' + s.pct + '%)' }), h('span', { class: 'num ' + amountClass(s.amount), text: money(s.amount) })); }),
+        h('p', { class: 'card-note', text: r.profit < 0 ? 'This month is a loss, so each share is a loss too.' : 'Each partner\'s share of this month\'s profit.' })
+      ] : h('p', { class: 'muted', text: 'No partners are set. The Admin can mark people as partners in More › People.' }))),
+      h('div', null,
+      salesBlocks(r.money, { full: true }),
+      section('Who paid for things this month', paid.length ? [
+        paid.map(function (x) { return kv(A.userName(x.id), money(x.amount)); }),
+        h('p', { class: 'card-note', text: 'Everyday expenses, bills, one-time purchases (full amount) and stock bought, by who paid. Kept for a future "return money first" rule; it does not change the shares.' })
+      ] : h('p', { class: 'muted small', text: 'Nothing paid this month.' })),
+      section('Closing stock (information only)', [
+        r.closingStock.filter(function (s) { return s.onHand || s.value; }).map(function (s) {
+          return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub');
+        }),
+        kv('Value on ' + fdate(r.to), money(r.closingValue)),
+        h('p', { class: 'card-note', text: 'Stock on the shelf is not an expense until it is used.' })
+      ]),
+      r.days.length ? section('Day by day (before monthly costs)', [
+        r.days.map(function (d) {
+          return A.listItem(fdate(d.date), 'In ' + money(d.net) + ', spent ' + money(d.spent),
+            h('span', { class: 'num ' + amountClass(d.earning), text: money(d.earning) }),
+            function () { go('reports', { view: 'day', date: d.date }); });
+        }),
+        h('p', { class: 'card-note', text: 'Tap a day to see its full report.' })
+      ]) : null)));
+  }
+
+  // ================================================================== RECEIPTS
+  /** The channel receipts are recorded in (the one marked in Sales channels). */
+  function receiptChannelName() {
+    var c = A.channels(true).filter(function (x) { return x.isShop; })[0] || A.channels()[0];
+    return c ? c.name : 'Shop';
+  }
+
+  A.route('receipt.new', {
+    title: 'Make receipt', tab: 'more', back: 'receipts',
+    render: function () {
+      var B = A.S.settings.business || {};
+      var menu = A.menuItems();
+      var listId = 'menu-names';
+      var datalist = h('datalist', { id: listId }, menu.map(function (m) { return h('option', { value: m.name }); }));
+      var lines = [{ description: '', qty: 1, rate: '', menuItemId: '' }];
+      var linesBox = h('div');
+      var totalBox = h('div', { class: 'card receipt-preview' });
+      // The offer: a label (editable), Flat ₹ or Percent %, and the number.
+      var offer = { type: 'flat', label: 'Offer at' };
+      var offerLabel = A.textInput(offer.label, { maxlength: 40, 'aria-label': 'Offer label' });
+      var offerValue = A.moneyInput('', { placeholder: 'None', 'aria-label': 'Offer amount' });
+      var offerUnit = h('span', { class: 'offer-unit', 'aria-hidden': 'true', text: '₹' });
+      var offerSeg = h('div', { class: 'mini-seg', role: 'group', 'aria-label': 'Offer type' });
+      var offerHint = h('span', { class: 'hint' });
+      function drawOfferSeg() {
+        A.clear(offerSeg);
+        [['flat', 'Flat ₹'], ['percent', 'Percent %']].forEach(function (o) {
+          offerSeg.appendChild(h('button', { type: 'button', class: offer.type === o[0] ? 'on' : '', 'aria-pressed': offer.type === o[0] ? 'true' : 'false', text: o[1],
+            onclick: function () { offer.type = o[0]; drawOfferSeg(); drawTotal(); offerValue.focus(); } }));
+        });
+        offerUnit.textContent = offer.type === 'percent' ? '%' : '₹';
+        offerValue.classList.toggle('pct', offer.type === 'percent');
+      }
+      function offerNow() { return { type: offer.type, value: A.parseNum(offerValue.value) || 0, label: offerLabel.value }; }
+      var mode = '';
+      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }], '', function (v) { mode = v; });
+      var cname = A.textInput('', { placeholder: 'Optional', maxlength: 80 });
+      var cphone = h('input', { type: 'tel', placeholder: 'Optional', maxlength: 20, autocomplete: 'off' });
+      var extra = h('textarea', { rows: 3, maxlength: 600, value: B.extra || '' });
+      var size = A.select([{ value: 'A5', label: 'A5 (half page)' }, { value: 'A4', label: 'A4 (full page)' }, { value: '80mm', label: '80 mm roll (thermal printer)' }], A.S.settings.pageSize || 'A5');
+      var record = h('input', { type: 'checkbox' });
+
+      // Packing used: only for us, never printed. Filled in from the usage rules until someone changes it.
+      var packing = [];
+      var packTouched = false;
+      var packNote = h('p', { class: 'muted small' });
+      var refill = h('button', { class: 'btn ghost hidden', type: 'button', text: 'Fill in from the usage rules again' });
+      var packEditor = A.ui.packingEditor(packing, function () { packTouched = true; drawPackNote(); });
+      function drawPackNote() {
+        packNote.textContent = packTouched ? 'Changed by hand. Only this is taken from stock for this receipt.'
+          : packing.length ? 'Filled in from the usage rules. Change it if you used something else.'
+          : 'Choose the boxes and covers you used. They are taken from stock when you make the receipt.';
+        refill.classList.toggle('hidden', !packTouched);
+      }
+      function autoPack(force) {
+        if (packTouched && !force) return;
+        var fromRules = Calc.packingFromRules(lines.map(function (l) { return { menuItemId: l.menuItemId, qty: A.parseNum(l.qty) || 0 }; }), A.rows('UsageRules'))
+          .filter(function (p) { return A.byId('StockItems', p.stockItemId); });
+        packing.length = 0;
+        fromRules.forEach(function (p) { packing.push(p); });
+        if (force) packTouched = false;
+        packEditor.redraw(); drawPackNote();
+      }
+      refill.addEventListener('click', function () { autoPack(true); });
+      drawPackNote();
+
+      function drawTotal() {
+        var o = offerNow();
+        var t = Calc.receiptTotals(lines.map(function (l) { return { qty: A.parseNum(l.qty) || 0, rate: A.parseNum(l.rate) || 0 }; }), o);
+        var raw = A.parseNum(offerValue.value);
+        offerHint.textContent = offerValue.value.trim() && (isNaN(raw) || raw < 0) ? 'Please type a number.'
+          : o.type === 'percent' && raw > 100 ? 'A percent offer can be up to 100%.'
+          : o.value && t.discount < (o.type === 'percent' ? Calc.round2(t.subtotal * o.value / 100) : o.value) ? 'Only ' + money(t.discount) + ' can be taken off: the total cannot go below ₹0.'
+          : !o.value ? 'No offer. Type an amount to give one.'
+          : 'Printed as: ' + Calc.offerText(o.label, o.type, o.value);
+        offerHint.classList.toggle('warn-text', /^(Please|A percent|Only)/.test(offerHint.textContent));
+        A.clear(totalBox);
+        // On a laptop this card is a small picture of the receipt; on a phone only the totals show.
+        var shown = lines.filter(function (l) { return String(l.description).trim() || A.parseNum(l.rate); });
+        A.add(totalBox, [
+          h('div', { class: 'rp-head pv-wide', 'aria-hidden': 'true' },
+            A.S.settings.receiptLogo !== false ? A.logoMark({}) : null,
+            h('b', { text: B.name || '' }),
+            B.address ? h('span', { class: 'muted small', text: B.address }) : null,
+            cname.value.trim() ? h('span', { class: 'small', text: 'To: ' + cname.value.trim() }) : null),
+          h('div', { class: 'rp-lines pv-wide', 'aria-hidden': 'true' }, shown.length ? shown.map(function (l) {
+            var q = A.parseNum(l.qty) || 0, r = A.parseNum(l.rate) || 0;
+            return h('div', { class: 'rp-line' }, h('span', { text: (String(l.description).trim() || 'Item') + ' × ' + qty(q) }), h('span', { class: 'num', text: money(Calc.round2(q * r)) }));
+          }) : h('span', { class: 'muted small', text: 'Your lines show here as you type.' })),
+          kv('Subtotal', money(t.subtotal)),
+          t.discount ? kv(Calc.offerText(o.label, o.type, t.offerValue), '−' + money(t.discount), 'offer-line') : null,
+          h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
+          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })
+        ]);
+      }
+      function drawLines() {
+        A.clear(linesBox);
+        lines.forEach(function (l, i) {
+          var d = A.textInput(l.description, { list: listId, placeholder: 'Item', maxlength: 120, 'aria-label': 'Description line ' + (i + 1) });
+          var q = A.qtyInput(l.qty, { 'aria-label': 'Quantity line ' + (i + 1) });
+          var r = A.moneyInput(l.rate, { 'aria-label': 'Rate line ' + (i + 1) });
+          d.addEventListener('input', function () {
+            l.description = d.value;
+            var m = menu.filter(function (x) { return x.name.toLowerCase() === d.value.trim().toLowerCase(); })[0];
+            l.menuItemId = m ? m.id : '';
+            if (m && !r.value) { r.value = String(m.shopPrice); l.rate = r.value; drawTotal(); }
+            autoPack();
+          });
+          var amt = h('span', { class: 'num rl-amt' });
+          function drawAmt() { var v = (A.parseNum(l.qty) || 0) * (A.parseNum(l.rate) || 0); amt.textContent = v ? money(Calc.round2(v)) : ''; }
+          q.addEventListener('input', function () { l.qty = q.value; drawAmt(); drawTotal(); autoPack(); });
+          r.addEventListener('input', function () { l.rate = r.value; drawAmt(); drawTotal(); });
+          d.addEventListener('input', drawAmt);
+          d.addEventListener('input', drawTotal);
+          drawAmt();
+          linesBox.appendChild(h('div', { class: 'rline' },
+            h('label', { class: 'rl-d' }, h('span', { text: 'Item ' + (i + 1) }), d),
+            h('label', { class: 'rl-q' }, h('span', { text: 'Qty' }), q),
+            h('label', { class: 'rl-r' }, h('span', { text: 'Rate (₹)' }), r),
+            amt,
+            h('button', { class: 'x-btn rl-x', type: 'button', 'aria-label': 'Remove line ' + (i + 1), onclick: function () { lines.splice(i, 1); if (!lines.length) lines.push({ description: '', qty: 1, rate: '', menuItemId: '' }); drawLines(); drawTotal(); autoPack(); } }, A.icon('x'))));
+        });
+      }
+      offerValue.addEventListener('input', drawTotal);
+      offerLabel.addEventListener('input', drawTotal);
+      cname.addEventListener('input', drawTotal);
+      drawOfferSeg(); drawLines(); drawTotal();
+
+      var makeBtn = A.iconBtn('btn primary block big', 'receipt', 'Make receipt (PDF)');
+      makeBtn.addEventListener('click', function () {
+        var clean = lines.filter(function (l) { return String(l.description).trim(); });
+        if (!clean.length) return A.ui.fail('Please add at least one line.');
+        var ov = A.parseNum(offerValue.value);
+        if (offerValue.value.trim() && (isNaN(ov) || ov < 0)) return A.ui.fail('Please check the offer.');
+        if (offer.type === 'percent' && ov > 100) return A.ui.fail('A percent offer can be from 0 to 100%.');
+        for (var i = 0; i < clean.length; i++) {
+          if (!(A.parseNum(clean[i].qty) > 0)) return A.ui.fail('Please check the quantity for ' + clean[i].description + '.');
+          if (isNaN(A.parseNum(clean[i].rate)) || A.parseNum(clean[i].rate) < 0) return A.ui.fail('Please enter the rate for ' + clean[i].description + '.');
+        }
+        A.busy(makeBtn, true, 'Making the PDF… (a few seconds)');
+        A.track(A.call('receipt.make', {
+          lines: clean.map(function (l) { return { description: l.description, qty: A.parseNum(l.qty), rate: A.parseNum(l.rate), menuItemId: l.menuItemId }; }),
+          offer: offerNow(), paymentMode: mode, customerName: cname.value, customerPhone: cphone.value,
+          extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
+          packing: packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
+        })).then(function (d) {
+          A.applyChanges(d.changes);
+          if (d.file) A.downloadFile(d.file);
+          else if (d.pdfError) A.toast(d.pdfError, { error: true });
+          go('receipt.view', { id: d.receipt.id }, { replace: true });
+        }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
+      });
+
+      return A.split([datalist,
+        h('p', { class: 'muted', text: 'This is a simple receipt, not a GST tax invoice.' }),
+        linesBox,
+        A.iconBtn('btn block', 'plus', 'Add line', function () { lines.push({ description: '', qty: 1, rate: '', menuItemId: '' }); drawLines(); }),
+        h('section', { class: 'card offer-card mt' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'Offer' }), offerSeg),
+          h('div', { class: 'offer-row' },
+            h('label', { class: 'field offer-label' }, h('span', { class: 'field-label', text: 'Label' }), offerLabel),
+            h('label', { class: 'field offer-amount' }, h('span', { class: 'field-label', text: 'Amount' }), h('span', { class: 'offer-input' }, offerUnit, offerValue))),
+          offerHint),
+        h('section', { class: 'card pack-card' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
+          packNote, packEditor, refill),
+        h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips),
+        h('div', { class: 'inline-fields' }, A.field('Customer name', cname), A.field('Phone', cphone)),
+        A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
+        A.field('Paper size', size),
+        h('label', { class: 'check' }, record, h('span', null, h('b', { text: 'Also record these items in sales' }), h('br'),
+          h('span', { class: 'muted small', text: 'Adds them as ' + receiptChannelName() + ' sales and reduces stock. Leave this off if you also enter these in Day Sales, or they will be counted twice.' })))],
+        [totalBox, h('div', { class: 'actions-bar' }, makeBtn)], { label: 'Receipt preview' });
+    }
+  });
+
+  A.route('receipts', {
+    title: 'Receipts', tab: 'more', back: 'more', live: true,
+    render: function () {
+      var list = A.rows('Receipts').slice().sort(function (a, b) { return b.seq - a.seq; });
+      return h('div', { class: 'wide mid' },
+        h('div', { class: 'top-actions' }, A.iconBtn('btn primary block big', 'receipt', 'Make a new receipt', function () { go('receipt.new'); })),
+        h('div', { class: 'card mt as-table' }, list.length ? [A.listHead('Receipt', 'When', 'Total')].concat(list.slice(0, 200).map(function (r) {
+          var isVoid = r.status === 'void';
+          return A.listItem(r.number + (r.customerName ? ' for ' + r.customerName : ''), fdate(r.date) + ' ' + r.time + ', made by ' + A.userName(r.createdBy),
+            h('div', { class: 'item-tags' }, h('span', { class: 'num' + (isVoid ? ' muted' : ''), style: isVoid ? 'text-decoration:line-through' : null, text: money(r.total) }), isVoid ? h('span', { class: 'pill bad', text: 'Void' }) : null),
+            function () { go('receipt.view', { id: r.id }); });
+        })) : A.empty('receipt', 'No receipts yet.')));
+    }
+  });
+
+  A.route('receipt.view', {
+    title: function (p) { var r = A.byId('Receipts', p.id); return r ? 'Receipt ' + r.number : 'Receipt'; }, tab: 'more', back: 'receipts', live: true,
+    render: function (p) {
+      var r = A.byId('Receipts', p.id);
+      if (!r) return A.empty('search', 'This receipt was not found.');
+      var t = Calc.receiptTotals(r.lines, r.offerType ? { type: r.offerType, value: r.offerValue } : r.discount);
+      var offerWords = r.offerType ? Calc.offerText(r.offerLabel, r.offerType, r.offerValue) : 'Discount';
+      var dl = A.iconBtn('btn primary block big', 'download', 'Download PDF');
+      dl.addEventListener('click', function () {
+        A.busy(dl, true, 'Making the PDF…');
+        A.call('receipt.pdf', { id: r.id }).then(function (d) { A.busy(dl, false); A.downloadFile(d.file); })
+          .catch(function (e) { A.busy(dl, false); A.toastError(e); });
+      });
+      return h('div', { class: r.status === 'void' ? 'is-void' : null },
+        r.status === 'void' ? h('div', { class: 'card bad void-stamp', role: 'note' }, A.icon('x'), h('div', null, h('b', { text: 'This receipt is void.' }), h('div', { text: 'Reason: ' + r.voidReason }))) : null,
+        h('div', { class: 'card' },
+          kv('Receipt No.', r.number), kv('Date and time', fdate(r.date) + ' ' + r.time),
+          r.customerName ? kv('Customer', r.customerName) : null, r.customerPhone ? kv('Phone', r.customerPhone) : null,
+          kv('Made by', A.userName(r.createdBy)), r.paymentMode ? kv('Payment mode', r.paymentMode) : null,
+          kv('Recorded in sales', r.recordSales ? 'Yes' : 'No')),
+        h('div', { class: 'card' },
+          r.lines.map(function (l, i) {
+            return h('div', { class: 'kv rc-line' },
+              h('span', null, h('span', { class: 'rc-desc', text: (i + 1) + '. ' + l.description }), h('span', { class: 'rc-calc num', text: qty(l.qty) + ' × ' + money(l.rate) })),
+              h('span', { class: 'num', text: money(t.lineAmounts[i]) }));
+          }),
+          t.discount ? kv('Subtotal', money(t.subtotal)) : null,
+          t.discount ? kv(offerWords, '−' + money(t.discount), 'offer-line') : null,
+          h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
+          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })),
+        h('section', { class: 'card' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
+          Array.isArray(r.packing)
+            ? (r.packing.length ? r.packing.map(function (p) { var s = A.byId('StockItems', p.stockItemId); return kv(s ? s.name : '(removed item)', qty(p.qty)); })
+              : h('p', { class: 'muted small', text: 'No packing was taken from stock for this receipt.' }))
+            : h('p', { class: 'muted small', text: r.recordSales ? 'Worked out from the usage rules (this receipt was made before packing could be chosen).' : 'None recorded.' }),
+          r.status === 'void' && Array.isArray(r.packing) && r.packing.length ? h('p', { class: 'card-note', text: 'This receipt is void, so its packing is back in stock.' }) : null),
+        dl,
+        r.status !== 'void' ? h('button', { class: 'btn danger block mt', type: 'button', text: 'Void this receipt', onclick: function () {
+          A.promptBox('Void receipt ' + r.number, 'Why is it being cancelled?', { okText: 'Void receipt', danger: true, placeholder: 'e.g. Customer cancelled' }).then(function (reason) {
+            if (!reason) return;
+            A.track(A.call('receipt.void', { id: r.id, reason: reason })).then(function (d) {
+              A.applyChanges(d.changes); A.render();
+              A.toast('Receipt voided.' + (r.recordSales ? ' Its sales were removed.' : '') + (r.packing && r.packing.length ? ' Its packing is back in stock.' : ''));
+            }).catch(A.toastError);
+          });
+        } }) : null,
+        h('p', { class: 'muted small mt', text: 'Receipts are never deleted, so the numbers always run in order. A voided receipt keeps its number.' }));
+    }
+  });
+})(App);
+</script>
