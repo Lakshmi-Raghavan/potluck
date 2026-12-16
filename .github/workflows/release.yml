@@ -50,7 +50,7 @@ jobs:
           gradle -p apps/android assembleRelease --no-daemon -PversionName="$VERSION" -PversionCode="${{ github.run_number }}"
           ls -l apps/android/app/build/outputs/apk/release/
           cp apps/android/app/build/outputs/apk/release/app-release*.apk PotLuck.apk
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: android
           path: PotLuck.apk
@@ -66,7 +66,7 @@ jobs:
           dotnet build apps/windows/PotLuck.csproj -c Release -p:Version=$version -o out
           Copy-Item out/PotLuck.exe PotLuck.exe
           Get-Item PotLuck.exe | Format-List Name, Length
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: windows
           path: PotLuck.exe
@@ -80,7 +80,7 @@ jobs:
           node-version: 22
       - run: npm test
       - run: node tools/bundle-script.js potluck-script.json
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: script
           path: potluck-script.json
