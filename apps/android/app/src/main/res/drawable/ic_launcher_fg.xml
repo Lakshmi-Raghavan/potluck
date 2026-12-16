@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PotLuck pot with a heart of steam. Same drawing as apps/shared/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F2896B" android:pathData="M54,31 L48.3,25.3 A3.6,3.6 0 1,1 54,20.6 A3.6,3.6 0 1,1 59.7,25.3 Z" />
+    <path android:fillColor="#E6C64E" android:pathData="M34,47 H74 C74,42 66,38 54,38 C42,38 34,42 34,47 Z" />
+    <path android:fillColor="#E6C64E" android:pathData="M53,34 H55 A2,2 0 0,1 57,36 V39 H51 V36 A2,2 0 0,1 53,34 Z" />
+    <path android:fillColor="#F4DA6C" android:pathData="M30,50 H78 V58 C78,72 68,80 54,80 C40,80 30,72 30,58 Z" />
+    <path android:fillColor="#F4DA6C" android:pathData="M24.5,52 H32 V57 H24.5 A2.5,2.5 0 0,1 24.5,52 Z" />
+    <path android:fillColor="#F4DA6C" android:pathData="M76,52 H83.5 A2.5,2.5 0 0,1 83.5,57 H76 Z" />
+</vector>

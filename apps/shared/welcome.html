@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>PotLuck</title>
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <!--
+    The first screen of the PotLuck apps (Android and Windows). It lives inside
+    the app, so it works before any business is connected. It never holds data:
+    it only checks a link and hands it to the app, which then opens that
+    business's own PotLuck.
+  -->
+  <main id="screen" class="screen" tabindex="-1">
+
+    <section data-view="home" class="view">
+      <div class="hero">
+        <img class="mark" src="icon.svg" alt="" width="88" height="88">
+        <h1>PotLuck</h1>
+        <p class="tag">Made with love, shared with family.</p>
+      </div>
+      <div class="choices">
+        <button class="choice" data-go="owner">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 20 L12 9 H36 L40 20" /><path d="M8 20 H40 V22 A5 5 0 0 1 30 22 A5 5 0 0 1 18 22 A5 5 0 0 1 8 22 Z" /><path d="M11 26 V40 H37 V26" /><path d="M20 40 V31 H28 V40" /></svg>
+          <span><strong>Start a new business</strong><small>I am the owner (Admin)</small></span>
+        </button>
+        <button class="choice" data-go="join">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="17" cy="16" r="6" /><circle cx="33" cy="18" r="5" /><path d="M6 38 C6 30 11 26 17 26 C23 26 28 30 28 38 Z" /><path d="M27 29 C29 27 31 26 33 26 C38 26 42 30 42 37 H30" /></svg>
+          <span><strong>Join a business</strong><small>I have an invite from WhatsApp</small></span>
+        </button>
+      </div>
+      <button class="link-btn" data-go="relink">My business is already set up</button>
+    </section>
+
+    <section data-view="owner" class="view" hidden>
+      <button class="back" data-back>Back</button>
+      <h1>Set up your business</h1>
+      <p class="lead">Once, about 10 minutes. Use the Google account that should keep the data. Your data stays in that account's Google Drive.</p>
+
+      <ol class="steps">
+        <li class="step">
+          <h2><span class="num">1</span>Copy the PotLuck template</h2>
+          <p>Open the template and click <b>Make a copy</b>. Google opens your own copy of the Sheet.</p>
+          <figure class="pic" aria-hidden="true">
+            <svg viewBox="0 0 320 120"><rect x="40" y="10" width="240" height="100" rx="10" class="paper"/><text x="60" y="38" class="t">Copy document</text><rect x="60" y="50" width="200" height="12" rx="3" class="line"/><rect x="176" y="76" width="88" height="24" rx="12" class="hot"/><text x="220" y="92" class="b" text-anchor="middle">Make a copy</text></svg>
+          </figure>
+          <button class="btn" id="open-template">Open the template</button>
+        </li>
+        <li class="step">
+          <h2><span class="num">2</span>Make your app link</h2>
+          <p>In your copy, click the menu <b>PotLuck</b>, then <b>Make my app link</b>. (It appears a few seconds after the Sheet opens.)</p>
+          <figure class="pic" aria-hidden="true">
+            <svg viewBox="0 0 320 120"><text x="20" y="28" class="m">File</text><text x="62" y="28" class="m">Edit</text><text x="104" y="28" class="m">View</text><rect x="146" y="12" width="74" height="24" rx="6" class="hot"/><text x="183" y="29" class="b" text-anchor="middle">PotLuck</text><rect x="146" y="40" width="170" height="70" rx="8" class="paper"/><rect x="150" y="46" width="162" height="26" rx="5" class="soft"/><text x="160" y="64" class="t">Make my app link</text><text x="160" y="96" class="m">Update PotLuck</text></svg>
+          </figure>
+        </li>
+        <li class="step">
+          <h2><span class="num">3</span>Say yes to Google</h2>
+          <p>Google asks for permission, because PotLuck will keep your data in your Drive. Choose your account. If it says <b>Google hasn't verified this app</b>, click <b>Advanced</b>, then <b>Go to PotLuck</b>, then <b>Allow</b>. This is your own copy, so you are giving permission to yourself.</p>
+          <figure class="pic" aria-hidden="true">
+            <svg viewBox="0 0 320 120"><rect x="40" y="10" width="240" height="100" rx="10" class="paper"/><text x="60" y="36" class="t">Google hasn't verified this app</text><text x="60" y="64" class="u">Advanced</text><text x="60" y="92" class="u">Go to PotLuck (unsafe)</text><rect x="200" y="76" width="64" height="24" rx="12" class="hot"/><text x="232" y="92" class="b" text-anchor="middle">Allow</text></svg>
+          </figure>
+        </li>
+        <li class="step">
+          <h2><span class="num">4</span>First time only: switch on one setting</h2>
+          <p>If PotLuck says the <b>Apps Script API</b> is off, open the settings page, switch on <b>Google Apps Script API</b>, then do step 2 again.</p>
+          <figure class="pic" aria-hidden="true">
+            <svg viewBox="0 0 320 120"><rect x="20" y="30" width="280" height="60" rx="10" class="paper"/><text x="40" y="66" class="t">Google Apps Script API</text><rect x="232" y="48" width="48" height="24" rx="12" class="hot"/><circle cx="268" cy="60" r="9" class="knob"/></svg>
+          </figure>
+          <button class="btn quiet" id="open-api">Open the settings page</button>
+        </li>
+        <li class="step">
+          <h2><span class="num">5</span>Copy your link</h2>
+          <p>PotLuck shows your link. Click <b>Copy</b>, come back here and paste it below. Keep this link for the family; never share the Sheet itself.</p>
+          <figure class="pic" aria-hidden="true">
+            <svg viewBox="0 0 320 120"><rect x="20" y="10" width="280" height="100" rx="10" class="paper"/><text x="40" y="38" class="t">Your PotLuck link</text><rect x="40" y="52" width="170" height="30" rx="6" class="soft"/><text x="50" y="72" class="m">https://script.google.com/…/exec</text><rect x="220" y="52" width="60" height="30" rx="15" class="hot"/><text x="250" y="72" class="b" text-anchor="middle">Copy</text></svg>
+          </figure>
+        </li>
+      </ol>
+
+      <details class="byhand">
+        <summary>The menu didn't work? Do it by hand</summary>
+        <ol>
+          <li>In your copy of the Sheet, click <b>Extensions › Apps Script</b>.</li>
+          <li>Click <b>Deploy › New deployment</b>.</li>
+          <li>Click the gear next to "Select type" and choose <b>Web app</b>.</li>
+          <li>Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>.</li>
+          <li>Click <b>Deploy</b>, allow the permissions (as in step 3), and copy the <b>Web app URL</b>. It ends in <b>/exec</b>.</li>
+        </ol>
+      </details>
+
+      <form class="paste card" data-form="owner" novalidate>
+        <label for="owner-link">Paste your PotLuck link here</label>
+        <textarea id="owner-link" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></textarea>
+        <p class="msg" role="alert" hidden></p>
+        <button class="btn big" type="submit">Continue</button>
+      </form>
+    </section>
+
+    <section data-view="relink" class="view" hidden>
+      <button class="back" data-back>Back</button>
+      <h1>Open your business</h1>
+      <p class="lead">Paste your business's PotLuck link. It ends in <b>/exec</b>. The owner can find it in PotLuck under More › Invite people.</p>
+      <form class="paste card" data-form="relink" novalidate>
+        <label for="relink-link">Your PotLuck link</label>
+        <textarea id="relink-link" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></textarea>
+        <p class="msg" role="alert" hidden></p>
+        <button class="btn big" type="submit">Open</button>
+      </form>
+    </section>
+
+    <section data-view="confirm" class="view" hidden>
+      <button class="back" data-back>Back</button>
+      <h1>Is this the right Google account?</h1>
+      <div class="card center">
+        <p>Your data will be saved privately in the Google Drive of:</p>
+        <p class="email" id="owner-email"></p>
+        <p class="hint">Nobody else gets the Sheet. The family only uses the app.</p>
+      </div>
+      <button class="btn big" id="confirm-yes">Yes, set up my business</button>
+      <button class="btn quiet" data-back>No, use another link</button>
+    </section>
+
+    <section data-view="ready" class="view" hidden>
+      <button class="back" data-back>Back</button>
+      <div class="card center">
+        <img class="biz-logo" id="ready-logo" alt="" hidden>
+        <h1 id="ready-name"></h1>
+        <p id="ready-text">This business is already set up. Open it and log in with your name and PIN.</p>
+      </div>
+      <button class="btn big" id="ready-open">Open</button>
+    </section>
+
+    <section data-view="join" class="view" hidden>
+      <button class="back" data-back>Back</button>
+      <h1>Join a business</h1>
+      <p class="lead">The easiest way: tap the link in the WhatsApp invite, or scan the QR code with your phone's camera.</p>
+      <form class="paste card" data-form="join" novalidate>
+        <label for="join-text">Or paste the whole invite message here</label>
+        <textarea id="join-text" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Join Sunrise Kitchen on PotLuck: https://script.google.com/…"></textarea>
+        <p class="msg" role="alert" hidden></p>
+        <button class="btn big" type="submit">Continue</button>
+      </form>
+    </section>
+
+    <section data-view="join-confirm" class="view" hidden>
+      <button class="back" data-back>Back</button>
+      <div class="card center">
+        <img class="biz-logo" id="join-logo" alt="" hidden>
+        <h1 id="join-title"></h1>
+        <p>Next you type your name and choose your own 4-digit PIN. Nobody else ever sees your PIN.</p>
+      </div>
+      <button class="btn big" id="join-yes">Yes, join</button>
+    </section>
+
+    <section data-view="offline" class="view" hidden>
+      <div class="hero">
+        <img class="mark" src="icon.svg" alt="" width="72" height="72">
+        <h1>No internet</h1>
+        <p class="lead">PotLuck needs the internet to open your business. Check Wi-Fi or mobile data, then try again.</p>
+      </div>
+      <button class="btn big" id="retry">Try again</button>
+      <button class="link-btn" data-go="home">Connect a different business</button>
+    </section>
+
+    <p class="busy" id="busy" hidden><span class="spinner" aria-hidden="true"></span>Checking the link…</p>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="welcome.js"></script>
+</body>
+</html>

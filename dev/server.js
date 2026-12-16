@@ -48,6 +48,8 @@ const SHIM = `
       var t = setInterval(function () { if (window.App && App.S.me) { clearInterval(t); App.go(route, params, { replace: true }); } }, 30);
     }
   }
+  // Preview only: pages opened from the preview "app" (/app/) behave as if inside the PotLuck app.
+  if (/(^|; )potluck_app=1/.test(document.cookie)) window.__POTLUCK_DEV_APP = true;
   var handler = null;
   window.addEventListener('popstate', function (e) { if (handler) handler({ state: e.state }); });
   window.google = { script: {
@@ -68,7 +70,38 @@ function renderPage() {
   return html.replace('<head>', '<head>' + SHIM);
 }
 
+const APP_DIR = path.join(__dirname, '..', 'apps', 'shared');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
 http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  // What the link answers when the app checks it (doGet with ?potluck=info).
+  if (req.method === 'GET' && url.pathname === '/' && url.searchParams.get('potluck') === 'info') {
+    server.save();
+    server = createServer(DATA);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify(server.ctx.publicInfo_()));
+    return;
+  }
+  // The app's own welcome screen (in the real apps it is inside the app).  /app/
+  if (req.method === 'GET' && url.pathname.startsWith('/app/')) {
+    const name = url.pathname.slice(5) || 'welcome.html';
+    const file = path.join(APP_DIR, path.basename(name));
+    if (!fs.existsSync(file)) { res.writeHead(404); res.end('Not found'); return; }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(fs.readFileSync(file));
+    return;
+  }
+  // What the real apps catch at https://potluck.invalid/<command>. The preview "app" is a cookie.
+  if (req.method === 'GET' && url.pathname.startsWith('/__app/')) {
+    const cmd = url.pathname.slice(7);
+    const h = url.searchParams.get('h');
+    const to = cmd === 'connect' ? '/' + (h ? '#' + h : '') : cmd === 'reload' ? '/' : '/app/welcome.html';
+    const cookie = cmd === 'disconnect' ? 'potluck_app=; Path=/; Max-Age=0' : 'potluck_app=1; Path=/';
+    res.writeHead(302, { Location: to, 'Set-Cookie': cookie });
+    res.end();
+    return;
+  }
   if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?') || req.url.startsWith('/#'))) {
     // Reload server code on every page load so edits show up without a restart.
     server.save();

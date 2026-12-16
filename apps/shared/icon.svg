@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="PotLuck">
+  <rect width="108" height="108" rx="24" fill="#23272E"/>
+  <path d="M54 31 L48.3 25.3 A3.6 3.6 0 1 1 54 20.6 A3.6 3.6 0 1 1 59.7 25.3 Z" fill="#F2896B"/>
+  <path d="M34 47 H74 C74 42 66 38 54 38 C42 38 34 42 34 47 Z" fill="#E6C64E"/>
+  <rect x="51" y="34" width="6" height="5" rx="2" fill="#E6C64E"/>
+  <path d="M30 50 H78 V58 C78 72 68 80 54 80 C40 80 30 72 30 58 Z" fill="#F4DA6C"/>
+  <rect x="22" y="52" width="10" height="5" rx="2.5" fill="#F4DA6C"/>
+  <rect x="76" y="52" width="10" height="5" rx="2.5" fill="#F4DA6C"/>
+</svg>

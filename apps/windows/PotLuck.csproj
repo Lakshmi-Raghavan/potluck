@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    PotLuck for Windows: one window that shows the business's own PotLuck.
+    It uses WebView2, the Edge engine that is already part of Windows 10 and 11,
+    and .NET Framework 4.8, which is also already part of Windows. The result is
+    one small PotLuck.exe (no installer). Built by GitHub Actions.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>PotLuck</AssemblyName>
+    <RootNamespace>PotLuck</RootNamespace>
+    <ApplicationIcon>potluck.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Version>1.0.0</Version>
+    <Product>PotLuck</Product>
+    <Company>PotLuck</Company>
+    <Copyright>MIT licence</Copyright>
+    <Description>PotLuck: made with love, shared with family.</Description>
+    <WebView2Version>1.0.2903.40</WebView2Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(WebView2Version)" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The welcome screen, shared with the Android app. -->
+    <EmbeddedResource Include="..\shared\*.*" LogicalName="welcome/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!--
+    One file: the WebView2 parts are packed inside PotLuck.exe and unpacked to
+    %LOCALAPPDATA%\PotLuck the first time it runs.
+  -->
+  <Target Name="PackWebView2" AfterTargets="ResolveReferences">
+    <ItemGroup>
+      <_Wv2Managed Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll' And $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Web.WebView2'))" />
+      <EmbeddedResource Include="@(_Wv2Managed)" LogicalName="lib/%(Filename)%(Extension)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_Wv2Root>$(NuGetPackageRoot)microsoft.web.webview2\$(WebView2Version)\</_Wv2Root>
+    </PropertyGroup>
+    <ItemGroup>
+      <EmbeddedResource Include="$(_Wv2Root)runtimes\win-x64\native\WebView2Loader.dll" LogicalName="native/x64/WebView2Loader.dll" />
+      <EmbeddedResource Include="$(_Wv2Root)runtimes\win-x86\native\WebView2Loader.dll" LogicalName="native/x86/WebView2Loader.dll" />
+      <EmbeddedResource Include="$(_Wv2Root)runtimes\win-arm64\native\WebView2Loader.dll" LogicalName="native/arm64/WebView2Loader.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_Wv2Managed)' == ''" Text="WebView2 DLLs were not found to pack." />
+    <Error Condition="!Exists('$(_Wv2Root)runtimes\win-x64\native\WebView2Loader.dll')" Text="WebView2Loader.dll not found under $(_Wv2Root)" />
+  </Target>
+</Project>

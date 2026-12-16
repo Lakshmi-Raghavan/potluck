@@ -362,8 +362,51 @@ var App = (function () {
     });
   }
 
+  // ------------------------------------------------- inside the PotLuck app
+  /** {platform: 'android' | 'windows', version} when PotLuck runs in its own app; null in a browser. */
+  var inApp = (function () {
+    var m = /PotLuckApp\/([\d.]+) \((android|windows)\)/.exec(navigator.userAgent || '');
+    if (m) return { platform: m[2], version: m[1] };
+    return window.__POTLUCK_DEV_APP ? { platform: 'preview', version: 'dev' } : null;
+  })();
+
+  /** Ask the app to do something. The app catches these addresses; they never reach the internet. */
+  function appCommand(name, params) {
+    var q = Object.keys(params || {}).filter(function (k) { return params[k]; })
+      .map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    var base = window.__POTLUCK_DEV_APP ? '/__app/' : 'https://potluck.invalid/';
+    var a = h('a', { href: base + name + (q ? '?' + q : ''), target: '_top', style: 'display:none' });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  /** Settings › Disconnect this device: log out and make the app forget this business. */
+  function disconnect() {
+    confirmBox('Disconnect this device from ' + (businessName() || 'this business') + '? You will be logged out here and the app will forget this business. Nothing in the business is deleted, and you can join again later.', 'Disconnect').then(function (yes) {
+      if (!yes) return;
+      var gone = false;
+      var leave = function () {
+        if (gone) return;
+        gone = true;
+        S.token = null; S.me = null; store(TOKEN_KEY, null);
+        appCommand('disconnect');
+      };
+      call('logout').then(leave, leave);
+      setTimeout(leave, 1500); // the app must be asked soon after the tap
+    });
+  }
+
   // ------------------------------------------------------------- downloads
   function downloadFile(file) {
+    // In the Android app the file goes to Downloads, with Open and Share.
+    if (window.PotLuckAndroid && typeof window.PotLuckAndroid.saveFile !== 'undefined') {
+      try {
+        window.PotLuckAndroid.saveFile(file.name, file.mime, file.base64);
+        toast('Saving ' + file.name + '…');
+        return;
+      } catch (e) { /* fall back to the browser way below */ }
+    }
     var bin = atob(file.base64);
     var bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -1387,7 +1430,7 @@ var App = (function () {
     removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,
     activeUsers: activeUsers, partners: partners, userName: userName, channels: channels, menuItems: menuItems,
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
-    modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, field: field, parseNum: parseNum,
+    modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
     split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
     monthSelect: monthSelect, paidBySelect: paidBySelect, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,

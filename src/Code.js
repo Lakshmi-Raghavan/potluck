@@ -8,11 +8,37 @@
  */
 var APP_VERSION = '1.3.0';
 
-function doGet() {
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  // The PotLuck apps ask a pasted link "who are you?" before connecting to it.
+  if (p.potluck === 'info') {
+    return ContentService.createTextOutput(JSON.stringify(publicInfo_())).setMimeType(ContentService.MimeType.JSON);
+  }
   return HtmlService.createTemplateFromFile('Index').evaluate()
     .setTitle('PotLuck')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/**
+ * What anyone with the link may know: that it is PotLuck, the business name
+ * and logo (both are on the login screen anyway) and whether joining is on.
+ * Before setup is finished it also says which Google account owns the data,
+ * so the owner can check it. After setup that is never shown.
+ */
+function publicInfo_() {
+  var hasTabs = !!SpreadsheetApp.getActive().getSheetByName('Users');
+  var ready = hasTabs && Db.rows('Users').some(function (u) { return u.role === 'Admin' && u.active; });
+  var out = { app: 'PotLuck', version: APP_VERSION, ready: ready };
+  if (ready) {
+    var b = getSetting_('business', {});
+    out.name = b.name || '';
+    out.logo = readImage_(logoMeta_());
+    out.joining = joiningOn_();
+  } else {
+    try { out.ownerEmail = Session.getEffectiveUser().getEmail() || ''; } catch (err) { out.ownerEmail = ''; }
+  }
+  return out;
 }
 
 /** Used by Index.html to pull in the other HTML files. */

@@ -1,0 +1,52 @@
+// The PotLuck Android app: one screen that opens the business's own PotLuck.
+// Built by GitHub Actions (see .github/workflows/release.yml); no Android Studio needed.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.potluck'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.potluck'
+        minSdk 26
+        targetSdk 35
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+        versionName(project.findProperty('versionName') ?: '1.0.0')
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('POTLUCK_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storeType 'pkcs12'
+                storePassword System.getenv('POTLUCK_KEYSTORE_PASSWORD')
+                keyAlias 'potluck'
+                keyPassword System.getenv('POTLUCK_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv('POTLUCK_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+
+    // The welcome screen is shared with the Windows app.
+    sourceSets {
+        main { assets.srcDirs += ['../../shared'] }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+    lint { abortOnError false }
+}

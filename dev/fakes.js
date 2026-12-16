@@ -160,7 +160,11 @@ function createGlobals(book) {
       formatDate,
       sleep: () => {}
     },
-    Session: { getScriptTimeZone: () => 'Asia/Kolkata' },
+    Session: { getScriptTimeZone: () => 'Asia/Kolkata', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (text) => { const o = { text, mime: 'text/plain', setMimeType: (m) => { o.mime = m; return o; }, getContent: () => text }; return o; }
+    },
     DriveApp: fakeDrive(book),
     ScriptApp: {
       getOAuthToken: () => 'fake-token',
