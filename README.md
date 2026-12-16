@@ -1,6 +1,6 @@
 # PotLuck
 
-**Made with love, shared with family.**
+<img src="assets/brand/potluck-wordmark.svg" alt="PotLuck. Made with love, shared with family." width="360">
 
 PotLuck is a free, simple bookkeeping app for small family-run businesses. It
 was first made for a takeaway kitchen, and works the same for a craft stall, a
@@ -57,6 +57,26 @@ API keys and no tracking.
 - **No app?** PotLuck also works in any browser from the business's own link.
 - **The code** is here on GitHub, free to use under the MIT licence. It holds no
   business data: each business's data stays in its owner's own Google Sheet.
+
+### The opening screen and the new logo
+
+When you open PotLuck, the new logo plays a short opening (about 3 seconds)
+while your data loads in the background, so it adds no waiting time:
+
+1. The ring of coins fades in in the middle of the screen and turns once.
+2. It glides into its place as the "o" of PotLuck, while "P" and "tLuck" slide in.
+3. "Made with love, shared with family" appears, and PotLuck opens.
+
+- **Tap anywhere** to skip to the end.
+- If your data takes longer than the opening, the logo stays with a calm
+  "Loading…" line and the coins gently glowing, until it is ready.
+- It plays once each time you open PotLuck, never when moving between screens.
+- If your phone has **Reduce motion** (or "Remove animations") switched on, the
+  logo simply fades in.
+- The same opening is in the Android and Windows apps. The ring is the app icon
+  on Android and Windows and the icon on the browser tab.
+- Your business's own logo still shows inside the app as before. The PotLuck
+  logo is only the app's own name and picture.
 
 ### What's new in version 2.0
 
@@ -376,7 +396,7 @@ account that should own the data (the "owner"). You only do this once.
 
 ### Step 3: Copy in the files
 
-You will copy 21 files from the `src` folder of this project into the editor.
+You will copy 22 files from the `src` folder of this project into the editor.
 To open each file on GitHub, click it, then click **Raw**. Select all
 (Ctrl+A), copy (Ctrl+C), and paste (Ctrl+V) into the editor.
 
@@ -418,6 +438,7 @@ file, then paste in the matching file:
 | `AppMore` | `src/AppMore.html` |
 | `AppQr` | `src/AppQr.html` |
 | `AppJoin` | `src/AppJoin.html` |
+| `Splash` | `src/Splash.html` |
 
 Press **Ctrl+S** to save everything.
 
@@ -746,6 +767,27 @@ be changed.
     new business does not start with "Running low" alerts.
 43. **Words** (Menu items / Products / Courses…) change on screens only. The
     Excel download and the Sheet keep their usual column names.
+44. **The logo is drawn inside the page** (not loaded as a picture file), so the
+    opening starts with the very first frame and works with no internet delay.
+    The shapes are copied exactly from `assets/brand` by `tools/brand.js`; the
+    letters path is only split into "P" and "tLuck" so they can slide in from
+    each side (no shape changes).
+45. **Only movement and fading are animated** (CSS transform and opacity), the
+    cheapest kind for a phone. The last frame is simply the real logo; a test
+    checks the maths, and screenshots of the last frame matched the original
+    logo file to within the smoothing of a few edge pixels.
+46. **The opening plays once per opening of PotLuck** (a browser tab, or the
+    app), not again after a reload in the same tab or when moving between
+    screens.
+47. **The app icon has the ring on a white rounded tile**, so the dark green
+    stays visible on a dark Windows taskbar, a dark browser tab bar or a dark
+    Android wallpaper.
+48. **The browser tab icon comes from the PotLuck project on GitHub.** Google's
+    web-app page only accepts a tab icon as a web address, so it points to
+    `assets/brand/icon-64.png` in this public project. It is a picture only:
+    nothing about you or your business is sent. If GitHub cannot be reached, the
+    tab simply has no icon. Inside the Android and Windows apps there is no tab,
+    so this does not apply.
 
 ---
 
@@ -811,6 +853,10 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `src/Menu.js` | The PotLuck menu in the Sheet: Make my app link, Update PotLuck. |
 | `src/AppJoin.html` | Welcome, setup, joining, waiting for approval, Invite and Home cards. |
 | `src/AppQr.html` | The QR code maker (written for PotLuck, no outside code). |
+| `src/Splash.html` | PotLuck's own logo and its opening animation (also copied into `apps/shared/welcome.html`). |
+| `assets/brand/` | The logo files (`potluck-wordmark.svg`, `potluck-symbol.svg`) and the icon pictures made from them. |
+| `tools/brand.js` | Copies the logo shapes into `src/Splash.html`, the apps' welcome page and the Android icon. |
+| `tools/make-icons.js` | Draws the Windows icon and the tab icon from the ring (needs Edge or Chrome). |
 | `apps/` | The Android app (`apps/android`, Java), the Windows app (`apps/windows`, C#) and their shared welcome screen (`apps/shared`). Built free by GitHub Actions. |
 | `tools/bundle-script.js` | Packs `src/` into `potluck-script.json` for *Update PotLuck*. |
 | `src/Index.html`, `Styles.html` | The page and its look. |
@@ -821,6 +867,15 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `tests/` | `calc.test.js` (money rules), `payouts.test.js` (app payouts), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change). |
 | `dev/` | Local preview server and Google stand-ins (never deployed). |
 | `docs/TESTING.md` | Manual test checklist for phones and laptops. |
+
+### Changing the logo
+
+1. Replace `assets/brand/potluck-wordmark.svg` and/or `potluck-symbol.svg`
+   (keep the ring as a `<g transform="translate(115.82 84.16) scale(0.45)">`
+   inside the wordmark, as now).
+2. Run `node tools/brand.js` (the shapes in the page, the apps and the Android icon).
+3. Run `node tools/make-icons.js` (the Windows icon and the tab icon).
+4. Run `npm test`: it fails if any copy is out of date.
 
 ### Making a release
 

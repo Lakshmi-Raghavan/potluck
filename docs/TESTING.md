@@ -349,3 +349,28 @@ Screen sizes:
       same % and method. The Month report shows the same shares as before.
 - [ ] Reload the Sheet: the **PotLuck** menu appears. *Update PotLuck* says it is
       up to date.
+
+## S. The opening animation and the new logo (phone and laptop)
+
+- [ ] Open PotLuck fresh (close the tab or the app first). The ring fades in in
+      the middle, turns once, glides into the "o", "P" and "tLuck" slide in, then
+      the tagline. About 3 seconds, smooth, no jumps. Then the login screen,
+      setup screen or Home.
+- [ ] Look closely at the last moment: the ring must not jump or shift when the
+      opening ends. It is the same picture as the logo on the login screen.
+- [ ] Tap during the opening: it jumps to the end and PotLuck opens.
+- [ ] Move between screens, or pull down to reload: no opening again.
+- [ ] Slow internet (or turn on flight mode just after tapping the icon, then
+      off again): after the opening the logo stays with "Loading…" and the
+      coins glow softly. The ring does not spin again.
+- [ ] Phone Settings › Accessibility › **Remove animations** (Android) or
+      Windows Settings › Accessibility › Visual effects › **Animation effects**
+      off: the logo just fades in.
+- [ ] Turn the phone sideways: still centred, still fits.
+- [ ] The new logo is on the login screen, the setup welcome screen and the
+      apps' first screen. A business's own logo still shows next to its name.
+- [ ] App icon: the ring on a white rounded tile, on the Android home screen,
+      in the app list, on the Windows taskbar and desktop. On Android 12 and
+      newer the ring also shows for a moment when the app starts.
+- [ ] Browser tab: the ring shows as the tab icon (after the code is on GitHub).
+- [ ] Developers: `node tools/brand.js --check` says everything is up to date.

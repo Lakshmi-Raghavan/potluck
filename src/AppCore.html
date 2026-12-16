@@ -793,16 +793,25 @@ var App = (function () {
     S.token = null; S.me = null; store(TOKEN_KEY, null);
     showEntry(msg);
   }
+  /** PotLuck's own logo (the app's branding, never a business's logo). Drawn from the shapes in Splash.html. */
+  function wordmark(cls) {
+    return svg('svg', { viewBox: '0 0 638.47 320', class: 'pl-wordmark' + (cls ? ' ' + cls : ''), role: 'img', 'aria-label': 'PotLuck. Made with love, shared with family.' },
+      [svg('use', { href: '#pl-wordmark' })]);
+  }
+  /** The PotLuck ring on its own, where a small PotLuck mark is needed. */
+  function ringMark(cls) {
+    return svg('svg', { viewBox: '0 0 256 256', class: 'pl-symbol' + (cls ? ' ' + cls : ''), role: 'img', 'aria-label': 'PotLuck' },
+      [svg('use', { href: '#pl-symbol' })]);
+  }
   function showFatal(e) {
     var app = clear($('#app'));
     app.appendChild(h('div', { class: 'auth' },
-      h('div', { class: 'brand', text: 'PotLuck' }),
+      wordmark('on-auth'),
       h('div', { class: 'error-box', text: e.message }),
       h('button', { class: 'btn primary block', text: 'Try again', onclick: function () { location.reload(); } })));
   }
   function showLoading() {
-    clear($('#app')).appendChild(h('div', { class: 'boot' }, h('div', { class: 'brand', text: 'PotLuck' }),
-      h('div', { class: 'brand-sub', text: 'Made with love, shared with family.' }), h('div', { class: 'spinner' })));
+    clear($('#app')).appendChild(h('div', { class: 'boot' }, wordmark(), h('div', { class: 'spinner', 'aria-label': 'Loading' })));
   }
   function showEntry(msg) {
     showLoading();
@@ -821,9 +830,8 @@ var App = (function () {
       S.businessName = d.businessName || '';
       syncLogo(d.logo);
       var wrap = h('div', { class: 'auth' },
-        logoMark({ cls: 'on-auth' }),
-        h('div', { class: 'brand', text: d.businessName || 'PotLuck' }),
-        h('div', { class: 'brand-sub', text: d.businessName ? 'PotLuck. Made with love, shared with family.' : 'Made with love, shared with family.' }),
+        wordmark('on-auth'),
+        d.businessName ? h('div', { class: 'biz-head' }, logoMark({ cls: 'on-auth' }), h('div', { class: 'brand', text: d.businessName })) : null,
         msg ? h('div', { class: 'error-box mt', text: msg }) : null,
         h('h2', { text: 'Who is this?' }),
         h('div', { class: 'people' }, d.users.map(function (u) {
@@ -1479,7 +1487,7 @@ var App = (function () {
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
     applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, load: load, TOKEN_KEY: TOKEN_KEY,
     showEntry: showEntry, showLogin: showLogin, showFatal: showFatal, words: words, sold: sold, businessName: businessName,
-    loadSnapshot: loadSnapshot, logoMark: logoMark, fitImage: fitImage, pictureButton: pictureButton, setLogoLocal: setLogoLocal,
+    loadSnapshot: loadSnapshot, logoMark: logoMark, wordmark: wordmark, ringMark: ringMark, fitImage: fitImage, pictureButton: pictureButton, setLogoLocal: setLogoLocal,
     syncLogo: syncLogo, businessInitials: businessInitials, HOME_ART: HOME_ART, setHomePicLocal: setHomePicLocal, homePicThumb: homePicThumb
   };
 })();

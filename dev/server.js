@@ -68,7 +68,7 @@ function renderPage() {
   let html = fs.readFileSync(path.join(SRC, 'Index.html'), 'utf8');
   html = html.replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, name) => fs.readFileSync(path.join(SRC, name + '.html'), 'utf8'));
   html = html.replace(/<\?!=\s*calcSource\(\);?\s*\?>/g, () => server.ctx.calcSource());
-  return html.replace('<head>', '<head>' + SHIM);
+  return html.replace('<head>', '<head><link rel="icon" href="/brand/icon-64.png">' + SHIM);
 }
 
 const APP_DIR = path.join(__dirname, '..', 'apps', 'shared');
@@ -82,6 +82,12 @@ http.createServer((req, res) => {
     server = createServer(DATA);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
     res.end(JSON.stringify(server.ctx.publicInfo_()));
+    return;
+  }
+  // The browser tab icon (the real app gets it from GitHub; see FAVICON_URL_ in Code.js).
+  if (req.method === 'GET' && url.pathname === '/brand/icon-64.png') {
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end(fs.readFileSync(path.join(__dirname, '..', 'assets', 'brand', 'icon-64.png')));
     return;
   }
   // The app's own welcome screen (in the real apps it is inside the app).  /app/

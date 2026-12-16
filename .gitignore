@@ -42,3 +42,6 @@ apps/windows/obj/
 
 # Release bundle (made by tools/bundle-script.js)
 dist/
+
+# Temporary folder of tools/make-icons.js
+.icon-work/

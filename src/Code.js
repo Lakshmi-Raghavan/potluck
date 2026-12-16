@@ -14,11 +14,16 @@ function doGet(e) {
   if (p.potluck === 'info') {
     return ContentService.createTextOutput(JSON.stringify(publicInfo_())).setMimeType(ContentService.MimeType.JSON);
   }
-  return HtmlService.createTemplateFromFile('Index').evaluate()
+  var page = HtmlService.createTemplateFromFile('Index').evaluate()
     .setTitle('PotLuck')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+  // The browser tab icon. Google only takes it as a web address, so it is the PotLuck ring
+  // from the public PotLuck project on GitHub (a picture only: nothing is sent there).
+  try { page.setFaviconUrl(FAVICON_URL_); } catch (e) { /* no icon is fine */ }
+  return page;
 }
+var FAVICON_URL_ = 'https://raw.githubusercontent.com/Lakshmi-Raghavan/potluck/main/assets/brand/icon-64.png';
 
 /**
  * What anyone with the link may know: that it is PotLuck, the business name

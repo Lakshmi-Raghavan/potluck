@@ -48,7 +48,6 @@
   --color-warn-soft: oklch(96.5% 0.06 95);
   --color-warn-edge: oklch(84% 0.09 90);
   /* the PotLuck mark (same as the app icon) */
-  --color-mark-tile: oklch(27% 0.012 260); --color-mark-pot: oklch(89% 0.11 95); --color-mark-lid: oklch(83% 0.13 92); --color-mark-heart: oklch(73% 0.13 38);
   --color-scrim: oklch(21% 0.012 260 / 0.45);
   --color-shade: oklch(30% 0.02 260 / 0.10);
   --color-on-ink-edge: oklch(100% 0 0 / 0.55);
@@ -960,8 +959,18 @@ details.how li::marker { color: var(--color-accent-text); font-weight: 700; }
 .gs-list li.done .grow { color: var(--color-muted); text-decoration: line-through; }
 .getting-started .card-head { align-items: center; justify-content: flex-start; }
 .people-wait .wait-row + .wait-row { border-top: 1px solid var(--color-rule); }
-.pl-mark { width: 84px; height: 84px; display: block; margin-bottom: var(--space-md); }
-.pl-mark .t { fill: var(--color-mark-tile); } .pl-mark .p { fill: var(--color-mark-pot); } .pl-mark .l { fill: var(--color-mark-lid); } .pl-mark .h { fill: var(--color-mark-heart); }
+/* PotLuck's own logo (shapes and colours in Splash.html). The loading screen uses the
+   same size as the splash's last frame, so one turns into the other without a jump. */
+.boot .pl-wordmark { width: var(--splash-logo-w); max-width: none; }
+.boot .spinner { margin-top: var(--space-md); }
+/* The logo's picture has a little space left of the "P" (34.6 of 638.47): pull it back so the
+   "P" lines up with the text below it. */
+.pl-wordmark.on-auth { --wm-w: min(68vw, 280px); width: var(--wm-w); margin: 0 0 var(--space-lg) calc(var(--wm-w) * -0.0542); }
+.auth.done .pl-wordmark.on-auth { --wm-w: min(75vw, 340px); margin-left: auto; margin-right: auto; }
+.wordmark-head { margin: 0; }
+.pl-symbol.on-auth { width: 72px; height: 72px; margin-bottom: var(--space-md); }
+.biz-head { display: flex; align-items: center; gap: var(--space-sm); }
+.biz-head .logo-mark.on-auth { margin-bottom: 0; }
 .share-left { font-weight: 700; font-size: var(--text-lg); }
 .share-left.good-box { background: var(--color-good-soft); color: var(--color-good); border-color: transparent; box-shadow: none; }
 .share-left.warn { color: var(--color-warn); }

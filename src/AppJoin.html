@@ -39,24 +39,10 @@ var Join = (function () {
     A.showLoading();
     A.loadSnapshot(true).then(function () { if (msg) A.toast(msg); }).catch(A.showFatal);
   }
-  /** The PotLuck pot and heart (the app icon), drawn with SVG elements. */
-  function potluckMark() {
-    var s = A.svg;
-    return s('svg', { viewBox: '0 0 108 108', class: 'pl-mark', role: 'img', 'aria-label': 'PotLuck' }, [
-      s('rect', { width: 108, height: 108, rx: 24, class: 't' }),
-      s('path', { d: 'M54 31 L48.3 25.3 A3.6 3.6 0 1 1 54 20.6 A3.6 3.6 0 1 1 59.7 25.3 Z', class: 'h' }),
-      s('path', { d: 'M34 47 H74 C74 42 66 38 54 38 C42 38 34 42 34 47 Z', class: 'l' }),
-      s('rect', { x: 51, y: 34, width: 6, height: 5, rx: 2, class: 'l' }),
-      s('path', { d: 'M30 50 H78 V58 C78 72 68 80 54 80 C40 80 30 72 30 58 Z', class: 'p' }),
-      s('rect', { x: 22, y: 52, width: 10, height: 5, rx: 2.5, class: 'p' }),
-      s('rect', { x: 76, y: 52, width: 10, height: 5, rx: 2.5, class: 'p' })
-    ]);
-  }
-
   function businessHead(name, logo) {
     if (logo !== undefined) A.syncLogo(logo);
     if (name) A.S.businessName = name;
-    return [name ? A.logoMark({ cls: 'on-auth' }) : potluckMark(), h('div', { class: 'brand', text: name || 'PotLuck' })];
+    return [name ? A.logoMark({ cls: 'on-auth' }) : A.ringMark('on-auth'), h('div', { class: 'brand', text: name || 'PotLuck' })];
   }
 
   // ------------------------------------------------------- join with a code
@@ -341,7 +327,7 @@ var Join = (function () {
   return {
     WAIT_KEY: WAIT_KEY, show: show, showWaiting: showWaiting, showReset: showReset,
     inviteCard: inviteCard, inviteSettings: inviteSettings, homeCards: homeCards, waitingRow: waitingRow,
-    answer: answer, copyText: copyText, pinProblem: pinProblem, errorBox: errorBox, potluckMark: potluckMark
+    answer: answer, copyText: copyText, pinProblem: pinProblem, errorBox: errorBox
   };
 })();
 
@@ -427,9 +413,7 @@ var Setup = (function () {
   function welcome() {
     var app = A.clear(A.$('#app'));
     app.appendChild(h('div', { class: 'auth welcome' },
-      Join.potluckMark(),
-      h('div', { class: 'brand', text: 'PotLuck' }),
-      h('div', { class: 'brand-sub', text: 'Made with love, shared with family.' }),
+      h('h1', { class: 'wordmark-head' }, A.wordmark('on-auth')),
       h('div', { class: 'start-list' },
         h('button', { type: 'button', class: 'start-choice', onclick: function () { W.step = 1; show(); } },
           h('span', { class: 'start-ico' }, A.icon('store')),
