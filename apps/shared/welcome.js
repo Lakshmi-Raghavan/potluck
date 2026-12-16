@@ -35,8 +35,8 @@
 
   var PASTE_MESSAGES = {
     empty: 'Please paste the link first.',
-    sheet: 'This is the link to the Google Sheet itself. PotLuck needs your app link instead, the one that ends in /exec. You get it in step 2 (PotLuck › Make my app link). Never send the Sheet link to the family: it would open your whole Sheet to them.',
-    editor: 'This is the link to the script editor. PotLuck needs your app link instead, the one that ends in /exec. You get it in step 2 (PotLuck › Make my app link).',
+    sheet: 'This is the link to the Google Sheet itself. PotLuck needs your app link instead, the one that ends in /exec. You get it in steps 2 to 5 (Extensions › Apps Script › Deploy). Never send the Sheet link to the family: it would open your whole Sheet to them.',
+    editor: 'This is the link to the script editor. PotLuck needs your app link instead, the one that ends in /exec. You get it in steps 2 to 5 (Extensions › Apps Script › Deploy).',
     dev: 'This is a test link (it ends in /dev), which only works for you. Use the app link that ends in /exec.',
     'code-only': 'That looks like a join code, but the app also needs the business\'s link. Please paste the whole WhatsApp invite, or tap the link inside it.',
     other: 'This link doesn\'t look like a PotLuck link — see step 1.'
@@ -156,7 +156,6 @@
   $('#join-yes').addEventListener('click', function () { if (pending) appCommand('connect', { u: pending.link, h: 'join=' + (pending.code || '') }); });
   $('#retry').addEventListener('click', function () { appCommand('reload'); });
   $('#open-template').addEventListener('click', function () { openOutside(cfg.templateCopyUrl || cfg.guideUrl); });
-  $('#open-api').addEventListener('click', function () { openOutside('https://script.google.com/home/usersettings'); });
 
   Array.prototype.forEach.call(doc.querySelectorAll('[data-go]'), function (b) {
     b.addEventListener('click', function () { show(b.getAttribute('data-go'), true); });

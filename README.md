@@ -177,15 +177,14 @@ should keep the data. About 10 minutes.
    Google Sheet in *your* Drive, with PotLuck inside it. Nobody else can see it.
    (No template link? Follow [section 1](#1-set-it-up-no-coding-needed) instead:
    it is the same, by hand.)
-2. **Switch on one Google setting**, once per Google account: open
-   https://script.google.com/home/usersettings and switch on **Google Apps
-   Script API**. This lets the PotLuck menu make your link and update itself.
-3. In your copy of the Sheet, wait a few seconds for the **PotLuck** menu to
-   appear, then click **PotLuck › Make my app link**. Google asks for
-   permission the first time (see Step 4 of section 1 for what the screens
-   look like and why it is safe). Then click it again.
-4. A box shows **your PotLuck link** (it starts with
-   `https://script.google.com/macros/s/` and ends in `/exec`). Click **Copy**.
+2. **Make your PotLuck link (the "Deploy").** In your copy of the Sheet, click
+   **Extensions › Apps Script**, then **Deploy › New deployment**. Click the
+   gear next to *Select type* and choose **Web app**. Set **Execute as: Me**
+   and **Who has access: Anyone**, then click **Deploy**.
+3. Google asks for permission the first time (see Step 4 of section 1 for what
+   the screens look like and why it is safe).
+4. Copy the **Web app URL** (it starts with
+   `https://script.google.com/macros/s/` and ends in `/exec`), then click **Done**.
 5. In the PotLuck app, paste the link into *Start a new business*. (In a browser,
    just open the link.) PotLuck checks it: a link to the Sheet itself, or to the
    script editor, gets a message telling you which step went wrong.
@@ -194,9 +193,10 @@ should keep the data. About 10 minutes.
    logo (optional), and your name with a 4-digit PIN typed twice.
 7. The **Invite your family** screen opens. See the next part.
 
-If *Make my app link* says the setting is off, do step 2 and try again. If it
-still does not work, use **Deploy › New deployment** by hand (section 1, Step 5);
-PotLuck works exactly the same.
+Lost the link later? In the Sheet, click **PotLuck › Make my app link**: it
+shows the same link again. (That menu can also try to make the link by itself,
+but on many Google accounts Google doesn't allow it, even with the "Google Apps
+Script API" setting switched on. When it can't, it shows the steps above.)
 
 ### Add your family with a join code
 
@@ -533,9 +533,11 @@ Without the app, on Android you can still open the link in **Chrome** and tap
 **The easy way (2.0 and later):** in your Sheet, click **PotLuck › Update
 PotLuck**. It fetches the newest version from GitHub's Releases page, shows the
 version numbers and asks first. Your data is not touched and the link stays the
-same. (It needs the *Google Apps Script API* setting from "Set up a new
-business", step 2.) If Google asks for permission again afterwards, allow it:
-a new version can need a new permission.
+same. It needs Google's Apps Script API, which many Google accounts can't use
+(even with the setting at https://script.google.com/home/usersettings switched
+on). If PotLuck says it can't update itself, nothing was changed: update by hand
+as below. If Google asks for permission again afterwards, allow it: a new
+version can need a new permission.
 
 **By hand** (or when updating from 1.3, which has no menu yet):
 

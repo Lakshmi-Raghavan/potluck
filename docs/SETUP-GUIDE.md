@@ -82,39 +82,35 @@ Android 8 or newer is needed.
 
 ### A4. Make your PotLuck link (the "Deploy", done once)
 
-The easy way:
+About 2 minutes, on a laptop.
 
-1. Click **PotLuck › Make my app link**.
-2. Google asks **"Authorisation required"**. Click **OK** (or **Continue**).
-3. Choose your Google account.
-4. If it says **"Google hasn't verified this app"**: click **Advanced**, then
-   **Go to PotLuck (unsafe)**. (It says this because PotLuck is your own copy,
-   not a store app. You are giving permission to yourself.)
-5. Click **Allow** (or **Select all**, then **Continue**).
-6. Click **PotLuck › Make my app link** again.
-7. If it says the **Apps Script API** is off:
-   open https://script.google.com/home/usersettings,
-   switch on **Google Apps Script API**, come back, and do step 6 again.
-8. A box shows **your PotLuck link**. It starts with
-   `https://script.google.com/macros/s/` and ends with `/exec`.
-   Click **Copy**.
-
-If the menu does not work, do it by hand. This is the same "Deploy":
-
-1. In your Sheet, click **Extensions › Apps Script**. A new tab opens.
+1. In your copy of the Sheet, click **Extensions › Apps Script**. A new tab opens.
 2. Top right, click the blue **Deploy** button, then **New deployment**.
 3. Next to **Select type**, click the **gear** icon. Choose **Web app**.
 4. **Description**: type `PotLuck`.
 5. **Execute as**: choose **Me** (your email).
    This means PotLuck saves everything into your Drive.
-6. **Who has access**: choose **Anyone**.
+6. **Who has access**: choose **Anyone** (not "Anyone with Google account").
    This means your family can open PotLuck with their PIN, without a Google
    account. They still cannot see your Sheet.
 7. Click **Deploy**.
-8. If Google asks for permission, click **Authorise access** and do steps 3 to
-   5 of "the easy way" above.
-9. Under **Web app**, click **Copy** next to the **URL**. It ends with `/exec`.
-10. Click **Done**.
+8. Google asks for permission. Click **Authorise access** and choose your
+   Google account.
+9. If it says **"Google hasn't verified this app"**: click **Advanced**, then
+   **Go to PotLuck (unsafe)**. (It says this because PotLuck is your own copy,
+   not a store app. You are giving permission to yourself.) Click **Allow**.
+10. Under **Web app**, click **Copy** next to the **URL**. It starts with
+    `https://script.google.com/macros/s/` and ends with `/exec`.
+11. Click **Done**.
+
+Lost the link later? In your Sheet, click **PotLuck › Make my app link**. It
+shows the same link again.
+
+> **Why not the PotLuck menu?** Earlier versions said to use
+> **PotLuck › Make my app link** and switch on the "Google Apps Script API"
+> setting. On many Google accounts that never works, even with the setting on,
+> because Google also wants a switch that a normal account can't reach. The
+> steps above always work and make exactly the same link.
 
 Do this only once. A **new** deployment makes a **new** link, and every phone
 would have to be connected again (see D4).

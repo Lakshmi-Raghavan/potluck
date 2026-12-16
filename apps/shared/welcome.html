@@ -239,46 +239,36 @@
           <button class="btn" id="open-template">Open the template</button>
         </li>
         <li class="step">
-          <h2><span class="num">2</span>Make your app link</h2>
-          <p>In your copy, click the menu <b>PotLuck</b>, then <b>Make my app link</b>. (It appears a few seconds after the Sheet opens.)</p>
+          <h2><span class="num">2</span>Open Apps Script</h2>
+          <p>In your copy of the Sheet, click <b>Extensions</b>, then <b>Apps Script</b>. A new tab opens.</p>
           <figure class="pic" aria-hidden="true">
-            <svg viewBox="0 0 320 120"><text x="20" y="28" class="m">File</text><text x="62" y="28" class="m">Edit</text><text x="104" y="28" class="m">View</text><rect x="146" y="12" width="74" height="24" rx="6" class="hot"/><text x="183" y="29" class="b" text-anchor="middle">PotLuck</text><rect x="146" y="40" width="170" height="70" rx="8" class="paper"/><rect x="150" y="46" width="162" height="26" rx="5" class="soft"/><text x="160" y="64" class="t">Make my app link</text><text x="160" y="96" class="m">Update PotLuck</text></svg>
+            <svg viewBox="0 0 320 120"><text x="20" y="28" class="m">Format</text><text x="76" y="28" class="m">Data</text><rect x="118" y="12" width="94" height="24" rx="6" class="hot"/><text x="165" y="29" class="b" text-anchor="middle">Extensions</text><rect x="118" y="40" width="180" height="70" rx="8" class="paper"/><text x="130" y="64" class="m">Add-ons</text><rect x="122" y="74" width="172" height="26" rx="5" class="soft"/><text x="132" y="92" class="t">Apps Script</text></svg>
           </figure>
         </li>
         <li class="step">
-          <h2><span class="num">3</span>Say yes to Google</h2>
-          <p>Google asks for permission, because PotLuck will keep your data in your Drive. Choose your account. If it says <b>Google hasn't verified this app</b>, click <b>Advanced</b>, then <b>Go to PotLuck</b>, then <b>Allow</b>. This is your own copy, so you are giving permission to yourself.</p>
+          <h2><span class="num">3</span>Deploy it as a web app</h2>
+          <p>Top right, click the blue <b>Deploy</b> button, then <b>New deployment</b>. Click the gear next to "Select type" and choose <b>Web app</b>. Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>. Click <b>Deploy</b>.</p>
+          <figure class="pic" aria-hidden="true">
+            <svg viewBox="0 0 320 120"><rect x="20" y="10" width="280" height="100" rx="10" class="paper"/><text x="36" y="36" class="m">Execute as</text><rect x="140" y="22" width="140" height="22" rx="5" class="soft"/><text x="150" y="38" class="t">Me</text><text x="36" y="68" class="m">Who has access</text><rect x="140" y="54" width="140" height="22" rx="5" class="soft"/><text x="150" y="70" class="t">Anyone</text><rect x="204" y="82" width="76" height="22" rx="11" class="hot"/><text x="242" y="97" class="b" text-anchor="middle">Deploy</text></svg>
+          </figure>
+        </li>
+        <li class="step">
+          <h2><span class="num">4</span>Say yes to Google</h2>
+          <p>Google asks for permission, because PotLuck will keep your data in your Drive. Click <b>Authorise access</b> and choose your account. If it says <b>Google hasn't verified this app</b>, click <b>Advanced</b>, then <b>Go to PotLuck</b>, then <b>Allow</b>. This is your own copy, so you are giving permission to yourself.</p>
           <figure class="pic" aria-hidden="true">
             <svg viewBox="0 0 320 120"><rect x="40" y="10" width="240" height="100" rx="10" class="paper"/><text x="60" y="36" class="t">Google hasn't verified this app</text><text x="60" y="64" class="u">Advanced</text><text x="60" y="92" class="u">Go to PotLuck (unsafe)</text><rect x="200" y="76" width="64" height="24" rx="12" class="hot"/><text x="232" y="92" class="b" text-anchor="middle">Allow</text></svg>
           </figure>
         </li>
         <li class="step">
-          <h2><span class="num">4</span>First time only: switch on one setting</h2>
-          <p>If PotLuck says the <b>Apps Script API</b> is off, open the settings page, switch on <b>Google Apps Script API</b>, then do step 2 again.</p>
-          <figure class="pic" aria-hidden="true">
-            <svg viewBox="0 0 320 120"><rect x="20" y="30" width="280" height="60" rx="10" class="paper"/><text x="40" y="66" class="t">Google Apps Script API</text><rect x="232" y="48" width="48" height="24" rx="12" class="hot"/><circle cx="268" cy="60" r="9" class="knob"/></svg>
-          </figure>
-          <button class="btn quiet" id="open-api">Open the settings page</button>
-        </li>
-        <li class="step">
           <h2><span class="num">5</span>Copy your link</h2>
-          <p>PotLuck shows your link. Click <b>Copy</b>, come back here and paste it below. Keep this link for the family; never share the Sheet itself.</p>
+          <p>Under <b>Web app</b>, click <b>Copy</b> next to the <b>URL</b> (it ends in <b>/exec</b>), then <b>Done</b>. Come back here and paste it below. Do this only once: a new deployment makes a new link. Keep this link for the family; never share the Sheet itself.</p>
           <figure class="pic" aria-hidden="true">
-            <svg viewBox="0 0 320 120"><rect x="20" y="10" width="280" height="100" rx="10" class="paper"/><text x="40" y="38" class="t">Your PotLuck link</text><rect x="40" y="52" width="170" height="30" rx="6" class="soft"/><text x="50" y="72" class="m">script.google.com/…/exec</text><rect x="220" y="52" width="60" height="30" rx="15" class="hot"/><text x="250" y="72" class="b" text-anchor="middle">Copy</text></svg>
+            <svg viewBox="0 0 320 120"><rect x="20" y="10" width="280" height="100" rx="10" class="paper"/><text x="40" y="38" class="t">Web app URL</text><rect x="40" y="52" width="170" height="30" rx="6" class="soft"/><text x="50" y="72" class="m">script.google.com/…/exec</text><rect x="220" y="52" width="60" height="30" rx="15" class="hot"/><text x="250" y="72" class="b" text-anchor="middle">Copy</text></svg>
           </figure>
         </li>
       </ol>
 
-      <details class="byhand">
-        <summary>The menu didn't work? Do it by hand</summary>
-        <ol>
-          <li>In your copy of the Sheet, click <b>Extensions › Apps Script</b>.</li>
-          <li>Click <b>Deploy › New deployment</b>.</li>
-          <li>Click the gear next to "Select type" and choose <b>Web app</b>.</li>
-          <li>Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>.</li>
-          <li>Click <b>Deploy</b>, allow the permissions (as in step 3), and copy the <b>Web app URL</b>. It ends in <b>/exec</b>.</li>
-        </ol>
-      </details>
+      <p class="hint">Lost the link later? In your Sheet, click <b>PotLuck › Make my app link</b>: it shows it again.</p>
 
       <form class="paste card" data-form="owner" novalidate>
         <label for="owner-link">Paste your PotLuck link here</label>
