@@ -24,9 +24,9 @@ Use a laptop, and the Google account that should keep the data.
 1. Open the Releases page: https://github.com/Lakshmi-Raghavan/potluck/releases/latest
 2. Scroll down to **Assets**.
 3. Pick your file:
-   - Android phone: **PotLuck-2.0.0.apk** (the numbers change with each version)
-   - Windows computer: **PotLuck-Setup-2.0.0.exe**
-   - Windows, without installing: **PotLuck-2.0.0-portable.exe** (just double-click it to run)
+   - Android phone: **PotLuck-2.0.1.apk** (the numbers change with each version)
+   - Windows computer: **PotLuck-Setup-2.0.1.exe**
+   - Windows, without installing: **PotLuck-2.0.1-portable.exe** (just double-click it to run)
 4. Tap or click it. It downloads.
 
 You can also use PotLuck without any download: just open your PotLuck link
@@ -41,7 +41,7 @@ normal for free apps from outside the store.
 
 **On Windows**
 
-1. Open your **Downloads** folder. Double-click **PotLuck-Setup-2.0.0.exe**.
+1. Open your **Downloads** folder. Double-click **PotLuck-Setup-2.0.1.exe**.
 2. If the browser warned while downloading (**"isn't commonly downloaded"**),
    click **…**, then **Keep**, then **Keep anyway**.
 3. A blue box says **"Windows protected your PC"**. Click **More info**.
@@ -55,7 +55,7 @@ PotLuck › Uninstall**.
 
 **On Android**
 
-1. Open the Releases page in **Chrome** and tap **PotLuck-2.0.0.apk**.
+1. Open the Releases page in **Chrome** and tap **PotLuck-2.0.1.apk**.
 2. If Chrome says **"File might be harmful"**, tap **Download anyway**.
 3. Tap **Open** (or open **Files › Downloads** and tap the file).
 4. Android says **"your phone is not allowed to install unknown apps from this
@@ -311,7 +311,7 @@ minutes and try again. (The owner can also tap **Unlock** on the person's page.)
   **PotLuck-Setup-….exe** and install it over the old one, the same way as A2.
   Your login is kept.
 - The version you have is at the bottom of **More** (for example
-  **PotLuck 2.0.0** and **Android app 2.0.0**).
+  **PotLuck 2.0.1** and **Android app 2.0.1**).
 
 ### D6. Where are my receipts and Excel files?
 

@@ -55,9 +55,9 @@ API keys and no tracking.
 - **Apps for Android and Windows:** download them free from the
   [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest),
   under **Assets**:
-  - Android: **PotLuck-2.0.0.apk** (the number is the version)
-  - Windows: **PotLuck-Setup-2.0.0.exe** (installs PotLuck), or
-    **PotLuck-2.0.0-portable.exe** (runs without installing)
+  - Android: **PotLuck-2.0.1.apk** (the number is the version)
+  - Windows: **PotLuck-Setup-2.0.1.exe** (installs PotLuck), or
+    **PotLuck-2.0.1-portable.exe** (runs without installing)
 
   Installing them is explained in [Install on Android](#install-on-android) and
   [Install on Windows](#install-on-windows) below.
@@ -125,7 +125,7 @@ did not come from the Play Store.
 
 1. On the phone, open the
    [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest)
-   in Chrome and tap **PotLuck-2.0.0.apk** under **Assets**. It is small.
+   in Chrome and tap **PotLuck-2.0.1.apk** under **Assets**. It is small.
    If Chrome says **File might be harmful**, tap **Download anyway**.
 2. Tap the downloaded file (or open **Files › Downloads**).
 3. The first time, Android says **"For your security, your phone is not allowed
@@ -140,7 +140,7 @@ Needs Android 8 or newer.
 ### Install on Windows
 
 1. From the [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest),
-   download **PotLuck-Setup-2.0.0.exe**. If Edge or Chrome warns ("isn't
+   download **PotLuck-Setup-2.0.1.exe**. If Edge or Chrome warns ("isn't
    commonly downloaded"), click **… › Keep › Keep anyway**.
 2. Double-click it. Because the file is not signed with a paid code-signing
    certificate, Windows shows a blue box: **"Windows protected your PC"**.
@@ -149,7 +149,7 @@ Needs Android 8 or newer.
    desktop). No administrator password is needed; it installs for you only.
    Uninstall from **Settings › Apps**.
 
-Prefer no installing? Download **PotLuck-2.0.0-portable.exe** instead: it is the
+Prefer no installing? Download **PotLuck-2.0.1-portable.exe** instead: it is the
 app itself in one file. Put it anywhere and double-click it.
 
 PotLuck for Windows uses the Microsoft Edge WebView2 part that comes with
