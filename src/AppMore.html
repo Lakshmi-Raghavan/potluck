@@ -50,7 +50,8 @@
           row('refresh', 'Refresh data', 'Get the latest entries from everyone', function () { A.refreshData(false); }),
           row('logout', 'Log out', 'Logged in as ' + A.S.me.name + ' (' + A.S.me.role + ')', A.logout),
           A.inApp ? row('link', 'Disconnect this device', 'Forget this business on this ' + (A.inApp.platform === 'windows' ? 'computer' : 'phone'), A.disconnect) : null),
-        h('p', { class: 'center muted small mt-lg', text: 'PotLuck ' + (A.S.appVersion || '') + '. Made with love, shared with family.' }));
+        h('p', { class: 'center muted small mt-lg', text: 'PotLuck ' + (A.S.appVersion || '') + '. Made with love, shared with family.' }),
+        A.inApp ? h('p', { class: 'center muted small', text: (A.inApp.platform === 'windows' ? 'Windows' : A.inApp.platform === 'android' ? 'Android' : 'Preview') + ' app ' + A.inApp.version + '.' }) : null);
     }
   });
 

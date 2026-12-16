@@ -4,10 +4,10 @@
  *
  * templateCopyUrl: the "Make a copy" link of the clean PotLuck template Sheet,
  *   e.g. https://docs.google.com/spreadsheets/d/XXXXXXXX/copy
- *   While it is empty, the guide sends owners to the README instead.
+ *   While it is empty, the button sends owners to the setup guide instead.
  */
 window.POTLUCK_CONFIG = {
   templateCopyUrl: '',
-  guideUrl: 'https://github.com/Lakshmi-Raghavan/potluck#set-up-a-new-business',
+  guideUrl: 'https://github.com/Lakshmi-Raghavan/potluck/blob/main/docs/SETUP-GUIDE.md#a-owner-set-up-once',
   downloadUrl: 'https://github.com/Lakshmi-Raghavan/potluck/releases/latest'
 };

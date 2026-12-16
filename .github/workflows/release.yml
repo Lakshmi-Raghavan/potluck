@@ -19,7 +19,30 @@ env:
   TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
 jobs:
+  # 1. The tests, and a check that the tag matches the version inside PotLuck. Nothing is built if they fail.
+  script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test
+      - name: The tag matches the version inside PotLuck
+        run: |
+          APP=$(sed -n "s/^var APP_VERSION = '\(.*\)';/\1/p" src/Code.js)
+          case "$TAG" in v0.0.0-*) echo "Test build: no version check.";; *)
+            if [ "v$APP" != "$TAG" ]; then echo "::error::The tag is $TAG but src/Code.js says $APP. Change APP_VERSION first."; exit 1; fi;;
+          esac
+      - run: node tools/bundle-script.js potluck-script.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: script
+          path: potluck-script.json
+
+  # 2. The Android app.
   android:
+    needs: script
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -49,13 +72,15 @@ jobs:
           VERSION="${TAG#v}"
           gradle -p apps/android assembleRelease --no-daemon -PversionName="$VERSION" -PversionCode="${{ github.run_number }}"
           ls -l apps/android/app/build/outputs/apk/release/
-          cp apps/android/app/build/outputs/apk/release/app-release*.apk PotLuck.apk
+          cp apps/android/app/build/outputs/apk/release/app-release*.apk "PotLuck-$VERSION.apk"
       - uses: actions/upload-artifact@v6
         with:
           name: android
-          path: PotLuck.apk
+          path: PotLuck-*.apk
 
+  # 3. The Windows app: an installer, and the same app as one file to run without installing.
   windows:
+    needs: script
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -64,27 +89,24 @@ jobs:
         run: |
           $version = $env:TAG.TrimStart('v') -replace '-.*$',''
           dotnet build apps/windows/PotLuck.csproj -c Release -p:Version=$version -o out
-          Copy-Item out/PotLuck.exe PotLuck.exe
-          Get-Item PotLuck.exe | Format-List Name, Length
+          Copy-Item out/PotLuck.exe "PotLuck-$version-portable.exe"
+      - name: Build the installer (Inno Setup, free)
+        shell: pwsh
+        run: |
+          $version = $env:TAG.TrimStart('v') -replace '-.*$',''
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) { $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue }
+          if (-not $iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc.Source /Qp "/DAppVersion=$version" apps/windows/installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "out/PotLuck-Setup-$version.exe" .
+          Get-Item PotLuck-*.exe | Format-List Name, Length
       - uses: actions/upload-artifact@v6
         with:
           name: windows
-          path: PotLuck.exe
+          path: PotLuck-*.exe
 
-  script:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: npm test
-      - run: node tools/bundle-script.js potluck-script.json
-      - uses: actions/upload-artifact@v6
-        with:
-          name: script
-          path: potluck-script.json
-
+  # 4. The release page, with the files and the notes.
   release:
     if: github.event_name == 'push'
     needs: [android, windows, script]
@@ -99,7 +121,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION="${TAG#v}"
+          # The notes: docs/releases/<tag>.md, then the links every release should have.
           NOTES="docs/releases/$TAG.md"
-          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
-          gh release create "$TAG" files/PotLuck.apk files/PotLuck.exe files/potluck-script.json \
-            --title "PotLuck ${TAG#v}" "${ARGS[@]}"
+          if [ -f "$NOTES" ]; then cp "$NOTES" notes.md; else echo "PotLuck $VERSION." > notes.md; fi
+          TEMPLATE=$(sed -n "s/^  templateCopyUrl: '\(.*\)',$/\1/p" apps/shared/config.js)
+          REPO="https://github.com/${{ github.repository }}"
+          {
+            echo
+            echo "### Links"
+            echo
+            echo "- **Step-by-step guide** (owner and family): $REPO/blob/main/docs/SETUP-GUIDE.md"
+            if [ -n "$TEMPLATE" ]; then echo "- **Owners: make your own copy of the PotLuck Sheet:** $TEMPLATE"; fi
+            echo
+            echo "### Which file?"
+            echo
+            echo "- **Android phone:** PotLuck-$VERSION.apk"
+            echo "- **Windows computer:** PotLuck-Setup-$VERSION.exe (installs PotLuck; recommended), or PotLuck-$VERSION-portable.exe (runs without installing)"
+            echo "- potluck-script.json is for the *Update PotLuck* menu in the owner's Sheet. Nobody needs to download it."
+          } >> notes.md
+          ls -l files
+          gh release create "$TAG" "files/PotLuck-$VERSION.apk" "files/PotLuck-Setup-$VERSION.exe" \
+            "files/PotLuck-$VERSION-portable.exe" files/potluck-script.json \
+            --title "PotLuck $TAG" --notes-file notes.md

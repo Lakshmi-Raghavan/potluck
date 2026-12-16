@@ -2,6 +2,11 @@
 
 <img src="assets/brand/potluck-wordmark.svg" alt="PotLuck. Made with love, shared with family." width="360">
 
+> **New here? Start with the [step-by-step setup guide](docs/SETUP-GUIDE.md).**
+> It shows the owner how to set up once, and the family how to join, with pictures.
+> Downloads: [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest).
+> For the family: [a one-page "how to join"](docs/FAMILY-CARD.md) to print or send on WhatsApp.
+
 PotLuck is a free, simple bookkeeping app for small family-run businesses. It
 was first made for a takeaway kitchen, and works the same for a craft stall, a
 home bakery, a tailoring shop or anyone who sells things in a few places. It
@@ -48,9 +53,11 @@ API keys and no tracking.
 ### Get PotLuck
 
 - **Apps for Android and Windows:** download them free from the
-  [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest):
-  - Android: [PotLuck.apk](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.apk)
-  - Windows: [PotLuck.exe](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.exe)
+  [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest),
+  under **Assets**:
+  - Android: **PotLuck-2.0.0.apk** (the number is the version)
+  - Windows: **PotLuck-Setup-2.0.0.exe** (installs PotLuck), or
+    **PotLuck-2.0.0-portable.exe** (runs without installing)
 
   Installing them is explained in [Install on Android](#install-on-android) and
   [Install on Windows](#install-on-windows) below.
@@ -117,9 +124,10 @@ straight from GitHub. Android calls this an "unknown app"; that only means it
 did not come from the Play Store.
 
 1. On the phone, open the
-   [PotLuck.apk link](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.apk)
-   in Chrome. It downloads (about 25 KB, tiny).
-2. Tap the downloaded file (or open **Files › Downloads › PotLuck.apk**).
+   [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest)
+   in Chrome and tap **PotLuck-2.0.0.apk** under **Assets**. It is small.
+   If Chrome says **File might be harmful**, tap **Download anyway**.
+2. Tap the downloaded file (or open **Files › Downloads**).
 3. The first time, Android says **"For your security, your phone is not allowed
    to install unknown apps from this source."** Tap **Settings**, switch on
    **Allow from this source**, then press Back.
@@ -131,15 +139,18 @@ Needs Android 8 or newer.
 
 ### Install on Windows
 
-1. Download [PotLuck.exe](https://github.com/Lakshmi-Raghavan/potluck/releases/latest/download/PotLuck.exe)
-   (about 1.2 MB). There is nothing to install: it is the app itself. Move it to
-   your Desktop or Documents if you like.
+1. From the [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest),
+   download **PotLuck-Setup-2.0.0.exe**. If Edge or Chrome warns ("isn't
+   commonly downloaded"), click **… › Keep › Keep anyway**.
 2. Double-click it. Because the file is not signed with a paid code-signing
    certificate, Windows shows a blue box: **"Windows protected your PC"**.
-   Click **More info**, then **Run anyway**. Windows remembers this, so it only
-   asks once.
-3. If Edge or Chrome warned while downloading ("PotLuck.exe isn't commonly
-   downloaded"), click **…› Keep › Keep anyway**.
+   Click **More info**, then **Run anyway**.
+3. Click **Install**, then **Finish**. PotLuck is in the Start menu (and on the
+   desktop). No administrator password is needed; it installs for you only.
+   Uninstall from **Settings › Apps**.
+
+Prefer no installing? Download **PotLuck-2.0.0-portable.exe** instead: it is the
+app itself in one file. Put it anywhere and double-click it.
 
 PotLuck for Windows uses the Microsoft Edge WebView2 part that comes with
 Windows 10 and 11. Its settings and login are kept in
@@ -193,8 +204,9 @@ PotLuck works exactly the same.
    It shows a **join code** like `K7MQ-2XPA`, a **QR code**, **Share on
    WhatsApp** and **Copy**.
 2. Send the WhatsApp message to each person, or let them scan the QR with their
-   phone camera. If they have the PotLuck app, they can also choose *Join a
-   business* and paste the message or type the code.
+   phone camera. If they have the PotLuck app, they choose *Join a business*
+   and paste the whole message (the app needs the link inside it, not only the
+   code).
 3. On their phone they see **"Join Sunrise Kitchen?"** with your logo. They type
    **their own name** and **choose their own 4-digit PIN** (twice). The owner
    never creates or knows anyone's PIN.
@@ -864,9 +876,13 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `src/AppEntry.html` | Sales, Expenses, Monthly bills, Stock screens. |
 | `src/AppReports.html` | Day and Month reports, receipts. |
 | `src/AppMore.html` | More tab and the Admin settings. |
-| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (app payouts), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change). |
+| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (app payouts), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change), `brand.test.js` (logo), `release.test.js` (releases and the guide). |
 | `dev/` | Local preview server and Google stand-ins (never deployed). |
 | `docs/TESTING.md` | Manual test checklist for phones and laptops. |
+| `docs/SETUP-GUIDE.md`, `docs/FAMILY-CARD.md`, `docs/guide/` | The step-by-step setup guide, the one-page family card, and their pictures (from the local preview, made-up names). |
+| `docs/releases/` | The notes for each release, in plain words. |
+| `.github/workflows/release.yml` | Builds and publishes a release when a version tag is pushed. |
+| `apps/windows/installer.iss` | The Windows installer recipe (Inno Setup, free). |
 
 ### Changing the logo
 
@@ -877,14 +893,46 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 3. Run `node tools/make-icons.js` (the Windows icon and the tab icon).
 4. Run `npm test`: it fails if any copy is out of date.
 
-### Making a release
+### How to make a new release
 
-Push a tag like `v2.0.0`. GitHub Actions runs the tests, builds `PotLuck.apk`
-and `PotLuck.exe`, packs `potluck-script.json`, and publishes them on the
-Releases page (notes from `docs/releases/<tag>.md`). The Android app is signed
-with a key kept as two repository secrets (`ANDROID_KEYSTORE_BASE64`,
-`ANDROID_KEYSTORE_PASSWORD`); every version must use the same key, or phones
-refuse the update.
+A "release" is a page on GitHub with the app files for people to download.
+GitHub builds the files for you, for free.
+
+1. **Change the version number** in two places, for example to `2.0.1`:
+   - `src/Code.js`: the line `var APP_VERSION = '2.0.1';`
+   - `package.json`: the line `"version": "2.0.1",`
+2. **Write what changed** in `docs/releases/v2.0.1.md`, in plain words
+   (copy `docs/releases/v2.0.0.md` and change it). Say "new app" if people need
+   to download the app again.
+3. Run `npm test`. Everything must pass.
+4. **Save and send it to GitHub**: commit, then push `main`.
+5. **Make the tag** (the label that starts the build):
+
+   ```
+   git tag v2.0.1
+   git push origin v2.0.1
+   ```
+
+6. **Wait about 10 minutes.** Watch it on the
+   [Actions page](https://github.com/Lakshmi-Raghavan/potluck/actions): a
+   green tick means done, a red cross means something failed and nothing was
+   published.
+7. **Download** from the [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest)
+   and try it.
+
+What GitHub does: it runs the tests first and stops if any fail. It checks
+that the tag (`v2.0.1`) matches `APP_VERSION`. Then it builds
+`PotLuck-2.0.1.apk`, `PotLuck-Setup-2.0.1.exe` (made with the free Inno Setup),
+`PotLuck-2.0.1-portable.exe` and `potluck-script.json` (used by *PotLuck ›
+Update PotLuck*), and publishes them as **PotLuck v2.0.1** with your notes plus
+the guide and template links.
+
+**The Android signing key.** Android only installs an update if it is signed
+with the same key as the app already on the phone. The key is kept as two
+GitHub secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`), never
+in the code, plus a backup copy you keep safe (see `signing/README-KEEP-SAFE.txt`
+on the computer that made it). If the key is lost, nobody can update the
+Android app: everyone would have to uninstall and install again.
 
 ### Planned for later (not in Phase 1)
 
