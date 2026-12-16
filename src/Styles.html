@@ -582,6 +582,9 @@ details.how li::marker { color: var(--color-accent-text); font-weight: 700; }
 .mini-seg { min-height: var(--tap); }
 .mini-seg button:hover { background: var(--color-rule); }
 .mini-seg button.on { background: var(--color-page); color: var(--color-ink); box-shadow: 0 1px 3px var(--color-shade); }
+/* payout: one day or several days, two equal halves */
+.period-seg { display: flex; flex-wrap: nowrap; }
+.period-seg button { flex: 1 1 0; font-size: var(--text-md); }
 
 /* ---------- the dashboard grid: one column on a phone, two on a tablet, three on a laptop ---------- */
 .dash { display: grid; gap: var(--space-md); grid-template-columns: minmax(0, 1fr); }

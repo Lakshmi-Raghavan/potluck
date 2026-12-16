@@ -752,8 +752,23 @@ var App = (function () {
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && S.me && !S.pending && Date.now() - S.lastLoad > 120000) {
         refreshData(true);
-      }
+      } else if (document.visibilityState === 'visible') checkWaiting();
     });
+    // The owner sees new join requests without having to refresh.
+    setInterval(function () { if (document.visibilityState === 'visible') checkWaiting(); }, 30000);
+  }
+  /** Admin only: has someone asked to join (or stopped asking)? Then load the latest people. */
+  function checkWaiting() {
+    if (!isAdmin() || S.pending || S.checkingWaiting) return;
+    S.checkingWaiting = true;
+    call('people.waiting', {}).then(function (d) {
+      S.checkingWaiting = false;
+      var have = (S.users || []).filter(function (u) { return u.status === 'pending'; }).map(function (u) { return u.id; }).sort().join(',');
+      var now = (d.ids || []).slice().sort().join(',');
+      if (have === now) return;
+      var more = (d.ids || []).length > (have ? have.split(',').length : 0);
+      refreshData(true).then(function () { if (more) toast('Someone wants to join. See Home.'); });
+    }).catch(function () { S.checkingWaiting = false; });
   }
   /** Reads the part of the address after # (an invite or reset link). Never sent to the server as-is. */
   function readLink(cb) {
@@ -921,7 +936,7 @@ var App = (function () {
     });
     rows('Payouts').forEach(function (p) {
       var c = byId('Channels', p.channelId);
-      out.push({ kind: 'payout', tone: 'lilac', ico: 'coins', at: p.createdAt, by: p.createdBy, title: (c ? c.name : 'App') + ' payout, ' + fdate(p.fromDate) + ' to ' + fdate(p.toDate),
+      out.push({ kind: 'payout', tone: 'lilac', ico: 'coins', at: p.createdAt, by: p.createdBy, title: (c ? c.name : 'App') + ' payout, ' + (!p.toDate || p.toDate === p.fromDate ? fdate(p.fromDate) : fdate(p.fromDate) + ' to ' + fdate(p.toDate)),
         right: money(Calc.payoutBreakdown(p).net), go: ['entry.view', { table: 'Payouts', id: p.id }] });
     });
     rows('Receipts').forEach(function (r) { out.push({ kind: 'receipt', tone: 'yellow', ico: 'receipt', at: r.createdAt, by: r.createdBy, title: 'Receipt ' + r.number + (r.status === 'void' ? ' (void)' : ''), right: money(r.total), go: ['receipt.view', { id: r.id }] }); });

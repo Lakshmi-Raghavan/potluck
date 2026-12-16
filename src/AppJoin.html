@@ -125,10 +125,13 @@ var Join = (function () {
       h('h1', { text: 'Waiting for the owner to approve you' }),
       h('p', { class: 'lead', text: 'Hello ' + w.name + '. Your request has been sent. As soon as the owner approves it, PotLuck opens by itself.' }),
       status,
-      h('button', { class: 'btn ghost block mt-lg', type: 'button', text: 'Cancel my request on this phone', onclick: function () {
-        A.confirmBox('Stop waiting on this phone? To join later you will need the invite again.', 'Stop waiting').then(function (yes) {
+      h('button', { class: 'btn ghost block mt-lg', type: 'button', text: 'Cancel my request', onclick: function () {
+        A.confirmBox('Cancel your request? To join later you will need the invite again.', 'Stop waiting').then(function (yes) {
           if (!yes) return;
-          stopPolling(); A.store(WAIT_KEY, null); A.showEntry();
+          stopPolling(); A.store(WAIT_KEY, null);
+          // Take the request away on the server too, so the name is free and the owner no longer sees it.
+          A.call('join.cancel', { waitToken: w.t }).catch(function () { /* offline: the owner can still reject it */ });
+          A.showEntry();
         });
       } })]);
     var started = Date.now();

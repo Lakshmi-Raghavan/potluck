@@ -107,6 +107,27 @@ test('reject, and joining without approval', () => {
   assert.equal(ok(s.call(r.token, 'snapshot', {})).me.name, 'Kiran');
 });
 
+test('the owner is told about new requests, and a cancelled request is taken away', () => {
+  const { s, token, invite } = owner();
+  assert.deepEqual(ok(s.call(token, 'people.waiting', {})).ids, []);
+  const req = ok(s.call(null, 'join.request', { code: invite.code, name: 'Amma', pin: '4826' }));
+  const ids = ok(s.call(token, 'people.waiting', {})).ids;
+  assert.equal(ids.length, 1);
+  // only the Admin may ask
+  ok(s.call(token, 'invite.settings', { approval: false }));
+  const m = ok(s.call(null, 'join.request', { code: invite.code, name: 'Kiran', pin: '9513' }));
+  assert.equal(s.call(m.token, 'people.waiting', {}).code, 'forbidden');
+  ok(s.call(token, 'invite.settings', { approval: true }));
+  // she cancels on her phone: the request is gone and her name is free again
+  assert.equal(ok(s.call(null, 'join.cancel', { waitToken: req.waitToken })).status, 'cancelled');
+  assert.deepEqual(ok(s.call(token, 'people.waiting', {})).ids, []);
+  assert.ok(!ok(s.call(token, 'snapshot', {})).users.some((x) => x.name === 'Amma'));
+  assert.equal(ok(s.call(null, 'join.cancel', { waitToken: req.waitToken })).status, 'gone');
+  assert.equal(ok(s.call(null, 'join.cancel', { waitToken: 'nonsense' })).status, 'gone');
+  const again = ok(s.call(null, 'join.request', { code: invite.code, name: 'Amma', pin: '4826' }));
+  assert.equal(again.status, 'pending');
+});
+
 test('wrong codes, an expired code, joining switched off, and the wrong-code limit', () => {
   const { s, token, invite } = owner();
   assert.equal(s.call(null, 'join.info', { code: 'AAAA-BBBB' }).code, 'badcode');

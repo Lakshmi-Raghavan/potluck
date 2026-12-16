@@ -217,6 +217,25 @@ function defineJoinHandlers_() {
     });
   });
 
+  // The person on the waiting screen taps "Cancel my request". The request is taken away,
+  // so their name is free again and the owner no longer sees it.
+  handler_('join.cancel', { open: true }, function (p) {
+    var h = Auth.sha256(String(p.waitToken || ''));
+    return withLock_(function () {
+      var u = findByToken_('joinTokenHash', h);
+      if (!u || u.status !== 'pending') return { status: 'gone' };
+      Db.removeRows('Users', function (x) { return x.id !== u.id; });
+      auditLater_({ id: u.id, name: u.name }, 'join.cancel', 'Users', u.id, userForAudit_(u), null);
+      flushAudit_();
+      return { status: 'cancelled' };
+    });
+  });
+
+  // The owner's app asks this now and then, so a new request shows up without a refresh.
+  handler_('people.waiting', { admin: true }, function () {
+    return { ids: Db.rows('Users').filter(function (u) { return u.status === 'pending'; }).map(function (u) { return u.id; }) };
+  });
+
   function waitingUser_(id) {
     var u = byId_('Users', id);
     if (!u || u.status !== 'pending') throw userError_('This request was already answered.');

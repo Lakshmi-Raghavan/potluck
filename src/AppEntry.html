@@ -843,7 +843,7 @@
   function signed(v) { return v < 0 ? '−' + money(-v) : money(v); }
   function deliveryChannels(all) { return A.channels(all).filter(Calc.isPlatform); }
   function channelName(id) { var c = A.byId('Channels', id); return c ? c.name : 'App'; }
-  function periodText(p) { return fdate(p.fromDate) + ' to ' + fdate(p.toDate || p.fromDate); }
+  function periodText(p) { var t = p.toDate || p.fromDate; return t === p.fromDate ? fdate(p.fromDate) : fdate(p.fromDate) + ' to ' + fdate(t); }
 
   /** The statement, A to F with their parts and the net, as kv rows. */
   function statementRows(st, opts) {
@@ -908,7 +908,33 @@
       var ch = A.select(dch.map(function (c) { return { value: c.id, label: c.name }; }), r ? r.channelId : (p.channelId || dch[0].id));
       var from = A.dateInput(r ? r.fromDate : Calc.addDays(A.today(), -7));
       var to = A.dateInput(r ? r.toDate : Calc.addDays(A.today(), -1));
+      var day = A.dateInput(r ? r.fromDate : Calc.addDays(A.today(), -1));
       var paid = A.dateInput(r ? r.payoutDate : A.today());
+      // One day or several days: Swiggy and Zomato send both kinds. The choice is remembered for each app.
+      var MODE_KEY = 'potluck.payoutMode.';
+      function savedMode(id) { return A.load(MODE_KEY + id) === 'day' ? 'day' : 'range'; }
+      var mode = r ? (r.fromDate === (r.toDate || r.fromDate) ? 'day' : 'range') : savedMode(ch.value);
+      function fromV() { return mode === 'day' ? day.value : from.value; }
+      function toV() { return mode === 'day' ? day.value : to.value; }
+      var modeBox = h('div', { class: 'mini-seg period-seg', role: 'group', 'aria-label': 'This payout is for' });
+      var dayWrap = h('div'), rangeWrap = h('div');
+      function drawMode() {
+        A.clear(modeBox);
+        [['day', 'One day'], ['range', 'Several days']].forEach(function (o) {
+          modeBox.appendChild(h('button', { type: 'button', class: mode === o[0] ? 'on' : '', 'aria-pressed': mode === o[0] ? 'true' : 'false', text: o[1],
+            onclick: function () { setMode(o[0]); } }));
+        });
+        dayWrap.classList.toggle('hidden', mode !== 'day');
+        rangeWrap.classList.toggle('hidden', mode !== 'range');
+      }
+      function setMode(m) {
+        if (m === mode) return;
+        // carry the dates over, so switching never loses what was typed
+        if (m === 'day') day.value = to.value || from.value || day.value;
+        else { to.value = day.value || to.value; if (!from.value || from.value > to.value) from.value = to.value; }
+        mode = m; drawMode(); live();
+      }
+      ch.addEventListener('change', function () { if (!r) { setMode(savedMode(ch.value)); } });
       var note = A.textInput(r ? r.note : '', { maxlength: 300, placeholder: 'Optional, e.g. the statement number' });
       function amt(v) {
         var n = Number(v);
@@ -968,21 +994,25 @@
             : h('div', { class: 'unsaved' }, A.icon('alert'), 'The bank got ' + signed(diff).replace('−', '') + (diff > 0 ? ' more' : ' less') + ' than A to F add up to. Check each line.')
         ]);
         // what Day Sales says for this period
-        var lines = A.rows('Sales').filter(function (l) { return l.channelId === ch.value && l.date >= from.value && l.date <= to.value; });
+        var lines = A.rows('Sales').filter(function (l) { return l.channelId === ch.value && l.date >= fromV() && l.date <= toV(); });
         var gross = lines.reduce(function (a, l) { return a + Calc.toPaise(Calc.saleLine(l).gross); }, 0) / 100;
         var pl = lines.reduce(function (a, l) { return a + (Number(l.qty) || 0); }, 0);
-        hint.textContent = from.value && to.value ? 'Day Sales for these dates: ' + A.sold(pl) + ', customers paid about ' + money(gross) + '. The app\'s A is usually close to this.' : '';
-        var others = A.rows('Payouts').filter(function (x) { return x.channelId === ch.value && (!r || x.id !== r.id) && x.fromDate <= to.value && (x.toDate || x.fromDate) >= from.value; });
+        hint.textContent = fromV() && toV() ? 'Day Sales for ' + (mode === 'day' ? 'this day' : 'these dates') + ': ' + A.sold(pl) + ', customers paid about ' + money(gross) + '. The app\'s A is usually close to this.' : '';
+        var others = A.rows('Payouts').filter(function (x) { return x.channelId === ch.value && (!r || x.id !== r.id) && x.fromDate <= toV() && (x.toDate || x.fromDate) >= fromV(); });
         overlap.classList.toggle('hidden', !others.length);
-        overlap.textContent = others.length ? 'Another ' + channelName(ch.value) + ' payout already covers some of these dates (' + periodText(others[0]) + '). Both will be counted. Check the dates.' : '';
+        overlap.textContent = others.length ? 'Another ' + channelName(ch.value) + ' payout already covers ' + (mode === 'day' ? 'this day' : 'some of these dates') + ' (' + periodText(others[0]) + '). Both will be counted. Check the dates.' : '';
       }
       Calc.PAYOUT_LINES.concat([]).forEach(function (k) { inp[k].addEventListener('input', live); });
-      [bank, ch, from, to].forEach(function (x) { x.addEventListener('input', live); x.addEventListener('change', live); });
+      [bank, ch, from, to, day].forEach(function (x) { x.addEventListener('input', live); x.addEventListener('change', live); });
       drawSign();
+      drawMode();
 
       var form = h('div', null,
         A.field('App or platform', ch),
-        h('div', { class: 'inline-fields' }, A.field('Period from', from), A.field('to', to)),
+        h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'This payout is for' }), modeBox),
+        (A.add(dayWrap, A.field('Sales date', day, 'The one day of sales this payout is for.')), dayWrap),
+        (A.add(rangeWrap, [h('div', { class: 'inline-fields' }, A.field('Period from', from), A.field('to', to)),
+          h('p', { class: 'muted small', text: 'For a statement that adds up several days, like day 1 to day 3. Type the totals as printed; reports share them out over the days.' })]), rangeWrap),
         overlap,
         A.field('Payout date', paid, 'The day the money reached the bank.'),
         h('section', { class: 'card statement' },
@@ -1016,16 +1046,17 @@
       function save() {
         var v = values();
         if (!ch.value) return fail('Please choose the app.');
-        if (!from.value || !to.value) return fail('Please choose the payout period.');
-        if (to.value < from.value) return fail('The period ends before it starts. Please check the dates.');
+        if (!fromV() || !toV()) return fail(mode === 'day' ? 'Please choose the sales date.' : 'Please choose the payout period.');
+        if (toV() < fromV()) return fail('The period ends before it starts. Please check the dates.');
         if (!paid.value) return fail('Please choose the payout date.');
         if (Calc.PAYOUT_LINES.some(function (k) { return isNaN(v[k]); })) return fail('One amount is not a number. Please check it.');
         if (!(v.customerPaid > 0)) return fail('Please enter A, the total customer paid.');
         var b = Calc.parseAmount(bank.value);
         if (isNaN(b)) return fail('Please check the bank amount.');
-        var rec = { id: r ? r.id : null, channelId: ch.value, fromDate: from.value, toDate: to.value, payoutDate: paid.value, bankAmount: Math.abs(b), note: note.value };
+        var rec = { id: r ? r.id : null, channelId: ch.value, fromDate: fromV(), toDate: toV(), payoutDate: paid.value, bankAmount: Math.abs(b), note: note.value };
         var safe = Calc.payoutBreakdown(v);
         Calc.PAYOUT_LINES.forEach(function (k) { rec[k] = safe[k]; });
+        A.store(MODE_KEY + ch.value, mode);
         A.saveRecord('Payouts', rec);
         A.leave('sales', { view: 'payouts' });
       }
