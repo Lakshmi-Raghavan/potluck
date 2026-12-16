@@ -313,7 +313,7 @@ var Join = (function () {
     var others = (A.S.users || []).filter(function (u) { return u.id !== A.S.me.id && u.status !== 'pending'; }).length;
     var steps = [
       { t: 'Invite your family', done: st.invited || others > 0, go: ['invite', {}] },
-      { t: 'Set partner shares', done: st.shares || (A.S.partnersList || []).length > 0, go: [A.S.partnersRoute || 'shares', {}] },
+      { t: 'Set partner shares', done: st.shares || A.partners().length > 0, go: ['partners', {}] },
       { t: 'Add your ' + W.items.toLowerCase(), done: A.menuItems().length > 0, go: ['menu', {}] },
       { t: 'Add sales channels', done: st.channels || A.channels().length > 1, go: ['channels', {}] },
       { t: 'Make your first receipt', done: A.rows('Receipts').length > 0, go: ['receipt.new', {}] }

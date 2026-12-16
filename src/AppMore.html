@@ -39,7 +39,7 @@
             var n = A.S.users.filter(function (u) { return u.status === 'pending'; }).length;
             return n ? n + ' waiting for approval' : 'Names, roles, PIN resets';
           })()),
-          link('pie', 'Partner shares', 'shares'),
+          link('pie', 'Partners & profit share', 'partners'),
           link('store', 'Sales channels and commission', 'channels'),
           link('page', 'Receipt settings', 'settings.receipt'),
           link('cloud', 'Backup', 'backup'),
@@ -480,42 +480,118 @@
     }
   });
 
-  A.route('shares', {
-    title: 'Partner shares', tab: 'more', back: 'more',
+  // ---- partners and profit share (2.0)
+  A.route('shares', { title: 'Partners & profit share', tab: 'more', back: 'more', render: function () { setTimeout(function () { go('partners', {}, { replace: true }); }, 0); return h('div'); } });
+
+  A.route('partners', {
+    title: 'Partners & profit share', tab: 'more', back: 'more',
     render: function () {
       if (!A.isAdmin()) return adminOnly();
-      var ps = A.partners();
-      var mode = A.S.settings.shareMode || 'equal';
-      if (!ps.length) return A.empty('pie', 'No partners yet. Mark people as partners in People and PINs.');
-      var inputs = {};
-      var sumBox = h('div', { class: 'card accent' });
-      var customBox = h('div', { class: mode === 'custom' ? '' : 'hidden' });
-      function drawSum() {
-        var t = 0;
-        ps.forEach(function (p) { t += Calc.toPaise(A.parseNum(inputs[p.id].value) || 0); });
-        sumBox.textContent = 'Total: ' + (t / 100) + '%' + (t === 10000 ? '. That adds up.' : ' (must be exactly 100%)');
-        sumBox.className = 'card ' + (t === 10000 ? 'accent' : 'warn');
+      // A draft copy: nothing is saved until Save.
+      var D = {
+        mode: A.S.settings.shareMode || 'equal',
+        list: A.partners().map(function (p) {
+          return { id: p.id, name: p.name, userId: p.userId || '', invested: p.invested || '', joinedOn: p.joinedOn || '', sharePct: p.sharePct || '' };
+        })
+      };
+      var root = h('div');
+      var month = A.today().slice(0, 7);
+
+      function adminIsPartner() { return D.list.some(function (x) { return x.userId === A.S.me.id; }); }
+      function draw() {
+        A.clear(root);
+        var adminBox = h('input', { type: 'checkbox', checked: adminIsPartner() });
+        adminBox.addEventListener('change', function () {
+          if (adminBox.checked) D.list.unshift({ name: A.S.me.name, userId: A.S.me.id, invested: '', joinedOn: A.today(), sharePct: '' });
+          else D.list = D.list.filter(function (x) { return x.userId !== A.S.me.id; });
+          draw();
+        });
+        var left = h('div', { class: 'card share-left', 'aria-live': 'polite' });
+        var preview = h('section', { class: 'card' });
+        function refresh() {
+          if (D.mode === 'custom') {
+            var l = Calc.sharesLeft(D.list.map(function (x) { return { sharePct: A.parseNum(x.sharePct) || 0 }; }));
+            left.textContent = l === 0 ? 'That adds up to 100%.' : l > 0 ? 'Left to share: ' + l + '%' : 'Too much by ' + (-l) + '%. The total must be 100%.';
+            left.className = 'card share-left ' + (l === 0 ? 'good-box' : 'warn');
+          }
+          drawPreview();
+        }
+        function drawPreview() {
+          A.clear(preview);
+          var draft = D.list.filter(function (x) { return x.name.trim(); }).map(function (x, i) {
+            return { id: x.id || 'new' + i, name: x.name.trim(), userId: x.userId, invested: A.parseNum(x.invested) || 0, sharePct: A.parseNum(x.sharePct) || 0, active: true };
+          });
+          var r = Calc.monthReport(A.calcData(), month, draft, D.mode, A.ledger());
+          A.add(preview, [
+            h('div', { class: 'card-head' }, h('h2', { text: 'Profit shown in reports' }), h('span', { class: 'muted small', text: A.fmonth(month) })),
+            A.kv(r.profit < 0 ? 'Loss this month so far' : 'Profit this month so far', A.money(r.profit)),
+            r.shares.length ? r.shares.map(function (x) { return A.kv(x.name + ' (' + x.pct + '%)', A.money(x.amount), 'sub'); })
+              : h('p', { class: 'muted', text: 'Add a partner to see their share.' }),
+            h('p', { class: 'card-note', text: 'Any paisa left over from rounding goes to the last partner, so the shares add up exactly.' })
+          ]);
+        }
+        var logins = [{ value: '', label: 'No login (for example an investor)' }].concat(A.activeUsers().map(function (u) { return { value: u.id, label: u.name }; }));
+        A.add(root, [
+          h('p', { class: 'muted', text: 'Partners share the profit. They are separate from logins: a partner may have no login, and a login does not have to be a partner.' }),
+          h('label', { class: 'check' }, adminBox, h('span', null, h('b', { text: 'Admin is also a partner' }), h('br'), h('span', { class: 'muted small', text: 'You (' + A.S.me.name + ') get a share of the profit too.' }))),
+          h('h2', { class: 'mt', text: 'How is the profit shared?' }),
+          A.seg([{ value: 'equal', label: 'Equal' }, { value: 'custom', label: 'Custom %' }, { value: 'invested', label: 'By investment' }], D.mode, function (v) { D.mode = v; draw(); }),
+          h('p', { class: 'muted small mt', text: D.mode === 'equal' ? 'Everyone gets the same part.' : D.mode === 'custom' ? 'Type each partner\'s %. They must add up to 100%.' : 'Each partner\'s % comes from how much they put in.' }),
+          D.list.map(function (x, i) {
+            var name = A.textInput(x.name, { maxlength: 60, class: 'partner-name', 'aria-label': 'Partner ' + (i + 1) + ' name' });
+            name.addEventListener('input', function () { x.name = name.value; drawPreview(); });
+            var login = A.select(logins, x.userId);
+            login.addEventListener('change', function () {
+              x.userId = login.value;
+              var u = A.userById(login.value);
+              if (u && !x.name.trim()) { x.name = u.name; name.value = u.name; }
+              drawPreview();
+            });
+            var inv = A.moneyInput(x.invested);
+            inv.addEventListener('input', function () { x.invested = inv.value; refresh(); });
+            var joined = A.dateInput(x.joinedOn || '');
+            joined.addEventListener('change', function () { x.joinedOn = joined.value; });
+            var pct = A.moneyInput(x.sharePct, { placeholder: '%' });
+            pct.addEventListener('input', function () { x.sharePct = pct.value; refresh(); });
+            var invested = A.parseNum(x.invested) || 0;
+            var totalInv = D.list.reduce(function (a, y) { return a + (A.parseNum(y.invested) || 0); }, 0);
+            return h('div', { class: 'partner-box' },
+              h('div', { class: 'between' }, h('b', { text: 'Partner ' + (i + 1) }),
+                h('button', { class: 'btn ghost', type: 'button', text: 'Remove', onclick: function () { D.list.splice(i, 1); draw(); } })),
+              A.field('Name', name),
+              A.field('Linked login (optional)', login),
+              h('div', { class: 'inline-fields wrap' },
+                A.field('Amount invested ₹', inv, D.mode === 'invested' && totalInv > 0 ? 'That is ' + Calc.round2(100 * invested / totalInv) + '% of all money put in.' : null),
+                A.field('Date joined', joined)),
+              D.mode === 'custom' ? A.field('Share %', pct) : null);
+          }),
+          D.list.length < 20 ? h('button', { class: 'btn block', type: 'button', text: '+ Add a partner', onclick: function () {
+            D.list.push({ name: '', userId: '', invested: '', joinedOn: A.today(), sharePct: '' }); draw();
+            var ins = root.querySelectorAll('.partner-box .partner-name'); if (ins.length) ins[ins.length - 1].focus();
+          } }) : null,
+          D.mode === 'custom' && D.list.length ? left : null,
+          preview,
+          saveBar(function () {
+            var list = D.list.map(function (x) {
+              return { id: x.id || null, name: x.name, userId: x.userId, invested: x.invested === '' ? 0 : A.parseNum(x.invested),
+                joinedOn: x.joinedOn, sharePct: x.sharePct === '' ? 0 : A.parseNum(x.sharePct) };
+            });
+            if (list.some(function (x) { return !String(x.name).trim(); })) return fail('Please type a name for every partner, or remove the empty one.');
+            if (list.some(function (x) { return isNaN(x.invested) || (D.mode === 'custom' && isNaN(x.sharePct)); })) return fail('Please check the numbers.');
+            if (D.mode === 'custom' && list.length && !Calc.sharesValid(list)) return fail('The shares must add up to exactly 100%.');
+            A.track(A.call('partners.save', { mode: D.mode, partners: list })).then(function (d) {
+              A.S.tables.Partners = d.partners; A.S.settings = d.settings; A.S.version++;
+              var gs = A.S.settings.gettingStarted || {};
+              if (!gs.shares) A.call('settings.save', { gettingStarted: { shares: true } }).catch(function () { /* only a tick */ });
+              A.S.settings.gettingStarted = Object.assign({}, gs, { shares: true });
+              A.toast('Partners saved'); go('more');
+            }).catch(A.toastError);
+          })
+        ]);
+        refresh();
       }
-      ps.forEach(function (p) {
-        inputs[p.id] = A.moneyInput(mode === 'custom' ? p.sharePct : Calc.round2(100 / ps.length));
-        inputs[p.id].addEventListener('input', drawSum);
-        customBox.appendChild(A.field(p.name + ' (%)', inputs[p.id]));
-      });
-      customBox.appendChild(sumBox);
-      drawSum();
-      var ch = A.chips([{ value: 'equal', label: 'Equal shares' }, { value: 'custom', label: 'Different %' }], mode, function (v) {
-        mode = v; customBox.classList.toggle('hidden', v !== 'custom');
-      });
-      return h('div', null,
-        h('p', { class: 'muted', text: 'How the monthly profit (or loss) is shared. Equal is the default: ' + ps.length + ' partners get ' + Calc.round2(100 / ps.length) + '% each.' }),
-        ch, customBox,
-        saveBar(function () {
-          var shares = {};
-          ps.forEach(function (p) { shares[p.id] = A.parseNum(inputs[p.id].value); });
-          A.track(A.call('shares.save', { mode: mode, shares: shares })).then(function (d) {
-            A.S.users = d.users; A.S.settings = d.settings; A.S.version++; A.toast('Partner shares saved'); go('more');
-          }).catch(A.toastError);
-        }));
+      draw();
+      return root;
     }
   });
 

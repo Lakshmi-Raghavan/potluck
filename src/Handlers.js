@@ -492,6 +492,7 @@ function defineCoreHandlers_() {
       }));
       auditLater_(sys, 'setup', 'Settings', '', null, { business: b.name, people: users.length, logo: getSetting_('logo', null) ? '(picture)' : '(none)' });
       flushAudit_();
+      movePartners_(); // anyone marked as a partner above (older setups) becomes a partner
       return { token: Auth.createSession(users[0]), logo: imageInfo_(logoMeta_()), invite: invitePayload_() };
     });
   });
@@ -679,6 +680,61 @@ function defineCoreHandlers_() {
       auditLater_(ctx.user, 'unlock', 'Users', u.id, null, null);
       flushAudit_();
       return { users: usersPayload_(true) };
+    });
+  });
+
+  // 2.0: More › Partners & profit share. The whole list is sent and checked together.
+  handler_('partners.save', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var mode = ['equal', 'custom', 'invested'].indexOf(p.mode) >= 0 ? p.mode : 'equal';
+      var list = Array.isArray(p.partners) ? p.partners : [];
+      if (list.length > MAX_PARTNERS_) throw userError_('PotLuck can share between at most ' + MAX_PARTNERS_ + ' partners.');
+      var users = Db.rows('Users').filter(function (u) { return u.active; });
+      var seenUser = {}, seenName = {};
+      var clean = list.map(function (x, i) {
+        var name = cleanText_(x && x.name, 60);
+        if (!name) throw userError_('Please type a name for partner ' + (i + 1) + '.');
+        if (seenName[name.toLowerCase()]) throw userError_('Two partners are called ' + name + '. Please make them different.');
+        seenName[name.toLowerCase()] = true;
+        var userId = x.userId ? validId_(x.userId) : '';
+        if (x.userId && (!userId || !users.some(function (u) { return u.id === userId; }))) throw userError_('The login chosen for ' + name + ' was not found.');
+        if (userId && seenUser[userId]) throw userError_('One login can be linked to only one partner.');
+        if (userId) seenUser[userId] = true;
+        var invested = x.invested === '' || x.invested === null || x.invested === undefined ? 0 : num_(x.invested);
+        if (isNaN(invested) || invested < 0) throw userError_('Please check the amount invested by ' + name + '.');
+        var pct = x.sharePct === '' || x.sharePct === null || x.sharePct === undefined ? 0 : num_(x.sharePct);
+        if (mode === 'custom' && (isNaN(pct) || pct < 0 || pct > 100)) throw userError_('Please check the % for ' + name + '.');
+        var joinedOn = /^\d{4}-\d{2}-\d{2}$/.test(String(x.joinedOn || '')) ? x.joinedOn : '';
+        return { id: validId_(x.id) || '', name: name, userId: userId || '', invested: Calc.round2(invested), joinedOn: joinedOn,
+          sharePct: isNaN(pct) ? 0 : Math.round(pct * 100) / 100, sortOrder: i, active: true };
+      });
+      if (mode === 'custom' && clean.length && !Calc.sharesValid(clean)) throw userError_('The shares must add up to exactly 100%.');
+      if (mode === 'invested' && clean.length && !clean.some(function (x) { return x.invested > 0; })) throw userError_('Please enter how much each partner invested.');
+      var old = liveRows_('Partners').filter(function (r) { return r.active; }).map(clean_);
+      var now = Auth.stamp(), changedOld = [], added = [];
+      var existing = Db.rows('Partners');
+      clean.forEach(function (x) {
+        var r = x.id ? existing.filter(function (e) { return e.id === x.id && !e.deleted; })[0] : null;
+        if (r) {
+          ['name', 'userId', 'invested', 'joinedOn', 'sharePct', 'sortOrder', 'active'].forEach(function (k) { r[k] = x[k]; });
+          r.updatedAt = now; r.updatedBy = ctx.user.id; changedOld.push(r);
+        } else {
+          x.id = Auth.randomId(); x.createdAt = now; x.createdBy = ctx.user.id; x.updatedAt = now; x.updatedBy = ctx.user.id;
+          added.push(x);
+        }
+      });
+      var keep = {}; clean.forEach(function (x) { keep[x.id] = true; });
+      // Removed partners are switched off, never erased: old months stay as they were saved in the log.
+      existing.forEach(function (r) {
+        if (!r.deleted && r.active && !keep[r.id]) { r.active = false; r.updatedAt = now; r.updatedBy = ctx.user.id; changedOld.push(r); }
+      });
+      if (changedOld.length) Db.update('Partners', changedOld);
+      if (added.length) Db.insert('Partners', added);
+      var oldMode = getSetting_('shareMode', 'equal');
+      setSetting_('shareMode', mode);
+      auditLater_(ctx.user, 'edit', 'Partners', 'shares', { mode: oldMode, partners: old }, { mode: mode, partners: clean });
+      flushAudit_();
+      return { partners: liveRows_('Partners').map(clean_), settings: appSettings_() };
     });
   });
 

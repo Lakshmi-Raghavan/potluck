@@ -41,6 +41,8 @@ var SCHEMA = {
     id: 'text', name: 'text', commissionPct: 'num', isShop: 'bool', active: 'bool', sortOrder: 'num',
     paymentPct: 'num', gstOnFeesPct: 'num', tdsPct: 'num', gstDeductPct: 'num', kind: 'text'
   } },
+  // 2.0: partners share the profit. Separate from logins: a partner may have a login (userId) or not (an investor).
+  Partners: { cols: { id: 'text', name: 'text', userId: 'text', invested: 'num', joinedOn: 'date', sharePct: 'num', sortOrder: 'num', active: 'bool' } },
   MenuItems: { cols: { id: 'text', name: 'text', shopPrice: 'num', channelPrices: 'json', active: 'bool', sortOrder: 'num' } },
   Sales: { cols: {
     id: 'text', date: 'date', menuItemId: 'text', itemName: 'text', channelId: 'text', channelName: 'text',
@@ -83,7 +85,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '1.9';
+var SCHEMA_VERSION = '2.0';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

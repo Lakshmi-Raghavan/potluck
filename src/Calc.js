@@ -584,31 +584,49 @@ function CalcFactory() {
 
   /**
    * Split profit (or loss) between partners.
-   * shareMode 'equal': equal parts. Otherwise each partner's sharePct.
-   * Any rounding remainder goes to the last partner so totals match exactly.
+   *   'equal':    equal parts.
+   *   'custom':   each partner's sharePct (they add up to 100).
+   *   'invested': by the amount each partner put in (shown as %). If nobody has
+   *               an amount yet, equal parts.
+   * Any rounding remainder (leftover paise) goes to the last partner, so the
+   * shares always add up to the profit exactly.
+   * Each share: { partnerId, userId (the linked login, if any), name, pct, amount }.
    */
   function partnerShares(profit, partners, shareMode) {
-    var list = (partners || []).filter(function (p) { return p && p.active !== false && p.isPartner !== false; });
+    var list = (partners || []).filter(function (p) { return p && p.active !== false && p.isPartner !== false && !p.deleted; });
     if (!list.length) return [];
     var total = toPaise(profit);
-    var amounts;
-    if (shareMode !== 'custom') {
+    var weights = null;
+    if (shareMode === 'custom') weights = list.map(function (p) { return toPaise(p.sharePct); });
+    if (shareMode === 'invested') {
+      weights = list.map(function (p) { return Math.max(0, toPaise(p.invested)); });
+      if (!weights.some(function (w) { return w > 0; })) weights = null;
+    }
+    var amounts, pcts;
+    if (!weights) {
       amounts = splitEven(total, list.length);
+      pcts = list.map(function () { return round2(100 / list.length); });
     } else {
-      amounts = [];
+      var sum = weights.reduce(function (a, w) { return a + w; }, 0) || 1;
       var used = 0;
-      list.forEach(function (p, i) {
-        if (i === list.length - 1) amounts.push(total - used);
-        else { var a = Math.round(total * num(p.sharePct) / 100); amounts.push(a); used += a; }
+      amounts = weights.map(function (w, i) {
+        if (i === list.length - 1) return total - used;
+        var a = Math.round(total * w / sum); used += a; return a;
       });
+      pcts = weights.map(function (w) { return round2(100 * w / sum); });
     }
     return list.map(function (p, i) {
       return {
-        userId: p.id, name: p.name,
-        pct: shareMode !== 'custom' ? round2(100 / list.length) : num(p.sharePct),
-        amount: fromPaise(amounts[i])
+        partnerId: p.id, userId: p.userId !== undefined ? (p.userId || '') : p.id, name: p.name,
+        pct: pcts[i], amount: fromPaise(amounts[i])
       };
     });
+  }
+
+  /** What is still to share out (in %) when typing custom shares: 100 minus the total so far. */
+  function sharesLeft(partners) {
+    var t = (partners || []).reduce(function (a, p) { return a + toPaise(p.sharePct); }, 0);
+    return fromPaise(10000 - t);
   }
 
   /** Check custom shares add up to 100. */
@@ -704,7 +722,7 @@ function CalcFactory() {
     PAYOUT_LINES: PAYOUT_LINES, PAYOUT_DEDUCTIONS: PAYOUT_DEDUCTIONS, parseAmount: parseAmount, payoutBreakdown: payoutBreakdown,
     payoutShare: function (p, from, to) { return statement(payoutShare(p, from, to)); }, channelRates: channelRates,
     estimatePayout: estimatePayout, salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
-    partnerShares: partnerShares, sharesValid: sharesValid,
+    partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
     isPlatform: isPlatform, receiptTotals: receiptTotals, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords
   };
 }

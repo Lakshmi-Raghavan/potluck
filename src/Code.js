@@ -96,6 +96,8 @@ function ensureSchema_() {
   var untyped = Db.rows('Channels').filter(function (c) { return c.kind !== 'direct' && c.kind !== 'platform'; });
   untyped.forEach(function (c) { c.kind = c.isShop ? 'direct' : 'platform'; });
   if (untyped.length) Db.update('Channels', untyped);
+  // 2.0: people who were in the shares become partners, with the same %.
+  movePartners_();
   setSetting_('schemaVersion', SCHEMA_VERSION);
 }
 

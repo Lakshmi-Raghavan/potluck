@@ -162,12 +162,12 @@
             h('li', { text: 'Take away packing used (' + money(r.packing.total) + '). Packing bought but not yet used is not an expense; it is stock still on the shelf.' }),
             h('li', { text: 'Take away this month\'s bills (' + money(r.billsTotal) + ').' }),
             h('li', { text: 'Take away this month\'s part of one-time purchases (' + money(r.oneTimeTotal) + '). A big purchase spread over several months is counted a little each month.' }),
-            h('li', { text: 'What is left is the ' + (r.profit < 0 ? 'loss' : 'profit') + ': ' + money(r.profit) + '. It is shared between the partners' + (A.S.settings.shareMode === 'custom' ? ' by their agreed %.' : ' equally.') + ' Any paisa left over from rounding goes to the last partner, so the shares add up exactly.' })))
+            h('li', { text: 'What is left is the ' + (r.profit < 0 ? 'loss' : 'profit') + ': ' + money(r.profit) + '. It is shared between the partners ' + A.shareModeText(A.S.settings.shareMode) + '. Any paisa left over from rounding goes to the last partner, so the shares add up exactly.' })))
       ]),
       section('Partner shares', r.shares.length ? [
         r.shares.map(function (s) { return h('div', { class: 'kv' }, h('span', { text: s.name + ' (' + s.pct + '%)' }), h('span', { class: 'num ' + amountClass(s.amount), text: money(s.amount) })); }),
         h('p', { class: 'card-note', text: r.profit < 0 ? 'This month is a loss, so each share is a loss too.' : 'Each partner\'s share of this month\'s profit.' })
-      ] : h('p', { class: 'muted', text: 'No partners are set. The Admin can mark people as partners in More › People.' }))),
+      ] : h('p', { class: 'muted', text: 'No partners are set. The Admin adds them in More › Partners & profit share.' }))),
       h('div', null,
       salesBlocks(r.money, { full: true }),
       section('Who paid for things this month', paid.length ? [

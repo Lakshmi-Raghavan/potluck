@@ -224,7 +224,14 @@ var App = (function () {
   }
   function isAdmin() { return S.me && S.me.role === 'Admin'; }
   function activeUsers() { return S.users.filter(function (u) { return u.active; }); }
-  function partners() { return S.users.filter(function (u) { return u.active && u.isPartner; }); }
+  /** 2.0: the partners who share the profit (their own list; a partner may have no login). */
+  function partners() {
+    return rows('Partners').filter(function (p) { return p.active && !p.deleted; })
+      .sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+  }
+  function shareModeText(mode) {
+    return mode === 'custom' ? 'by the agreed %' : mode === 'invested' ? 'by how much each one invested' : 'equally';
+  }
   function userName(id) {
     if (id === 'cash') return 'Business cash';
     if (id === 'auto') return 'Automatic';
@@ -1344,10 +1351,10 @@ var App = (function () {
     return h('section', { class: 'card dash-card' },
       cardHead('Partners', viewAll('Shares', function () { go('reports', { view: 'month' }); })),
       m.shares.length ? m.shares.map(function (s) {
-        return h('div', { class: 'person-row' }, avatar(userById(s.userId) || { id: s.userId, name: s.name }),
+        return h('div', { class: 'person-row' }, avatar(userById(s.userId) || { id: s.partnerId, name: s.name }),
           h('div', { class: 'grow' }, h('div', { class: 'title', text: s.name }), h('div', { class: 'muted small', text: qty(s.pct) + '% share' })),
           h('div', { class: 'right' }, h('div', { class: 'num strong ' + (s.amount < 0 ? 'bad' : ''), text: money(s.amount) }), h('div', { class: 'muted small', text: 'this month' })));
-      }) : empty('people', 'No partners yet. The Admin adds them under More › People.'));
+      }) : empty('people', 'No partners yet. The Admin adds them under More › Partners & profit share.'));
   }
   function recentCard() {
     var list = recentEntries(6);
@@ -1463,7 +1470,7 @@ var App = (function () {
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
     removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,
-    activeUsers: activeUsers, partners: partners, userName: userName, channels: channels, menuItems: menuItems,
+    activeUsers: activeUsers, partners: partners, shareModeText: shareModeText, userName: userName, channels: channels, menuItems: menuItems,
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
     split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,

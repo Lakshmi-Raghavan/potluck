@@ -79,3 +79,23 @@ function cleanWords_(w) {
 }
 
 function presetFor_(kind) { return PRESETS_[kind] || PRESETS_.other; }
+
+/**
+ * 2.0: partners are their own list. The first time a Sheet from before 2.0 is
+ * opened, everyone who was a partner (active, in the shares) becomes a partner
+ * linked to their login, with the same %. Runs once. Call inside the lock.
+ */
+var MAX_PARTNERS_ = 20;
+function movePartners_() {
+  if (getSetting_('partnersMoved', false)) return;
+  if (!Db.rows('Partners').length) {
+    var now = Auth.stamp();
+    var list = Db.rows('Users').filter(function (u) { return u.active && u.isPartner && u.status !== 'pending' && u.status !== 'rejected'; })
+      .map(function (u, i) {
+        return { id: Auth.randomId(), name: u.name, userId: u.id, invested: 0, joinedOn: String(u.createdAt || '').slice(0, 10),
+          sharePct: Number(u.sharePct) || 0, sortOrder: i, active: true, createdAt: now, updatedAt: now, isSample: !!u.isSample };
+      });
+    if (list.length) Db.insert('Partners', list);
+  }
+  setSetting_('partnersMoved', true);
+}
