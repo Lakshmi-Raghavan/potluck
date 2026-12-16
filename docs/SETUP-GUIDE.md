@@ -74,7 +74,7 @@ Android 8 or newer is needed.
    <img src="guide/app-start.png" alt="PotLuck's first screen: Start a new business, Join a business" width="260">
 
 2. Under step 1, click **Open the template**.
-   (Or open this link: **[Make a copy of PotLuck](TEMPLATE_COPY_URL)**.)
+   (Or open this link: **[Make a copy of PotLuck](https://docs.google.com/spreadsheets/d/1O5xpmVlVdIltBfBmBg1T95KcX8O6YNOHfalEMd3WnOc/copy)**.)
 3. Google asks **"Would you like to make a copy?"** Click **Make a copy**.
 4. Your own copy of the Sheet opens. It is in your Google Drive. Nobody else
    can see it.
