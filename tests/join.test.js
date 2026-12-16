@@ -86,7 +86,7 @@ test('join with approval: waiting, approve, then the phone gets in by itself', (
   assert.equal(ok(s.call(null, 'join.status', { waitToken: req.waitToken })).status, 'gone');
   // Meera logs in later with the PIN she chose; nobody else ever saw it
   ok(s.call(null, 'login', { userId: waiting.id, pin: '7391' }));
-  assert.ok(!JSON.stringify(s.book.sheets.map((sh) => sh.data)).includes('7391'));
+  assert.ok(!/(^|[^A-Za-z0-9])7391($|[^A-Za-z0-9])/.test(JSON.stringify(s.book.sheets.map((sh) => sh.data))), 'the PIN is never stored as typed');
   // a Member cannot see waiting people or approve
   assert.equal(s.call(st.token, 'people.approve', { id: waiting.id }).code, 'forbidden');
 });
@@ -157,8 +157,10 @@ test('PIN reset: a one-time link; the person chooses the PIN; the Admin never se
   assert.equal(s.call(null, 'reset.info', { code: again.link.split('#reset=')[1] }).code, 'badcode');
   // nothing secret in the activity log
   const audit = JSON.stringify(s.book.getSheetByName('Audit').data);
-  assert.ok(!audit.includes(code) && !audit.includes('3917') && !audit.includes('4826'));
-  assert.ok(!audit.includes(plain(invite.code)));
+  // Look for whole values only: four digits can turn up by chance inside a random id or a time.
+  const whole = (v) => new RegExp('(^|[^A-Za-z0-9])' + v + '($|[^A-Za-z0-9])').test(audit);
+  assert.ok(!whole(code) && !whole('3917') && !whole('4826'), 'no PIN or reset code in the log');
+  assert.ok(!whole(plain(invite.code)));
 });
 
 test('People: devices, sign out everywhere, and the last Admin is kept', () => {
