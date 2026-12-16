@@ -39,7 +39,7 @@
     editor: 'This is the link to the script editor. PotLuck needs your app link instead, the one that ends in /exec. You get it in step 2 (PotLuck › Make my app link).',
     dev: 'This is a test link (it ends in /dev), which only works for you. Use the app link that ends in /exec.',
     'code-only': 'That looks like a join code, but the app also needs the business\'s link. Please paste the whole WhatsApp invite, or tap the link inside it.',
-    other: 'This link doesn\'t look like a PotLuck link. See step 1.'
+    other: 'This link doesn\'t look like a PotLuck link — see step 1.'
   };
   var JOIN_MESSAGES = {
     empty: 'Please paste the invite first.',
