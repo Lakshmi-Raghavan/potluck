@@ -151,7 +151,7 @@
     show('ready', true);
   }
 
-  $('#confirm-yes').addEventListener('click', function () { if (pending) appCommand('connect', { u: pending.link, h: 'start=owner' }); });
+  $('#confirm-yes').addEventListener('click', function () { if (pending) appCommand('connect', { u: pending.link, h: 'start=owner&link=' + encodeURIComponent(pending.link) }); });
   $('#ready-open').addEventListener('click', function () { if (pending) appCommand('connect', { u: pending.link }); });
   $('#join-yes').addEventListener('click', function () { if (pending) appCommand('connect', { u: pending.link, h: 'join=' + (pending.code || '') }); });
   $('#retry').addEventListener('click', function () { appCommand('reload'); });

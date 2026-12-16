@@ -28,13 +28,17 @@
         h('section', { class: 'card' },
           link('receipt', 'Make receipt', 'receipt.new'),
           link('note', 'Receipts history', 'receipts'),
-          link('sales', 'Menu items', 'menu'),
+          link('sales', A.words().items, 'menu'),
           link('calendar', 'Monthly bills', 'bills'),
           link('link', 'Stock usage rules', 'stock.rules'),
           link('download', 'Download everything (Excel)', 'download')),
         admin ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Settings (Admin)' })),
           link('store', 'Business details', 'settings.business'),
-          link('people', 'People and PINs', 'people'),
+          link('plus', 'Invite people', 'invite', 'Join code, QR and WhatsApp link'),
+          link('people', 'People', 'people', (function () {
+            var n = A.S.users.filter(function (u) { return u.status === 'pending'; }).length;
+            return n ? n + ' waiting for approval' : 'Names, roles, PIN resets';
+          })()),
           link('pie', 'Partner shares', 'shares'),
           link('store', 'Sales channels and commission', 'channels'),
           link('page', 'Receipt settings', 'settings.receipt'),
@@ -57,20 +61,20 @@
   }
 
   A.route('menu', {
-    title: 'Menu items', tab: 'more', back: 'more', live: true,
+    title: function () { return A.words().items; }, tab: 'more', back: 'more', live: true,
     render: function () {
       var list = A.menuItems(true);
       return h('div', null,
         h('p', { class: 'muted', text: 'Each item has its own price on each channel. These prices fill in Day Sales and receipts automatically.' }),
-        A.iconBtn('btn primary block big', 'plus', 'Add a menu item', function () { go('menu.edit', {}); }),
+        A.iconBtn('btn primary block big', 'plus', 'Add a ' + A.words().item, function () { go('menu.edit', {}); }),
         h('div', { class: 'card mt' }, list.length ? list.map(function (m) {
           return A.listItem(m.name, priceLine(m) + (m.active === false ? '. Not on the menu now.' : ''), null, function () { go('menu.edit', { id: m.id }); });
-        }) : A.empty('sales', 'No menu items yet. Tap Add a menu item.')));
+        }) : A.empty('sales', 'No ' + A.words().items.toLowerCase() + ' yet. Tap Add a ' + A.words().item + '.')));
     }
   });
 
   A.route('menu.edit', {
-    title: function (p) { return p.id ? 'Edit menu item' : 'New menu item'; }, tab: 'more', back: 'menu',
+    title: function (p) { return (p.id ? 'Edit ' : 'New ') + A.words().item; }, tab: 'more', back: 'menu',
     render: function (p) {
       var m = p.id ? A.byId('MenuItems', p.id) : null;
       if (p.id && !m) return A.empty('search', 'This item was not found.');
@@ -164,6 +168,9 @@
       var extra = h('textarea', { rows: 4, maxlength: 600, value: b.extra || '', placeholder: 'FSSAI No., GST No., phone…' });
       var prefix = A.textInput(b.prefix, { maxlength: 10 });
       var footer = A.textInput(b.footer, { maxlength: 200 });
+      var W = A.words();
+      var wItems = A.textInput(W.items, { maxlength: 30 }), wItem = A.textInput(W.item, { maxlength: 30 }), wUnit = A.textInput(W.unit, { maxlength: 20 });
+      var wExp = A.textInput(W.expenses.join(', '), { maxlength: 300 });
       return h('div', null,
         logoCard(),
         homePictureCard(),
@@ -171,9 +178,16 @@
         A.field('Extra details (printed on every receipt)', extra, 'Anything you like: FSSAI number, GST number, phone. One per line. This is printed text only; PotLuck does not work out tax.'),
         A.field('Receipt number starts with', prefix, 'Only new receipts use a changed prefix. Numbers keep counting up.'),
         A.field('Receipt footer message', footer),
+        h('section', { class: 'card mt' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'Words' })),
+          h('p', { class: 'muted small', text: 'The words PotLuck uses for what you sell. For example Menu items, menu item, plates; or Courses, course, students.' }),
+          A.field('What you sell (many)', wItems), A.field('One of them', wItem), A.field('How sales are counted', wUnit, 'Shown as "12 ' + W.unit + '".'),
+          A.field('Everyday expense examples', wExp, 'Separated by commas. Shown as quick buttons until you have your own.')),
         saveBar(function () {
-          if (!name.value.trim() || !addr.value.trim()) return fail('Business name and address are needed.');
-          A.track(A.call('settings.save', { business: { name: name.value, address: addr.value, extra: extra.value, prefix: prefix.value, footer: footer.value } }))
+          if (!name.value.trim()) return fail('The business name is needed.');
+          if (!wItems.value.trim() || !wItem.value.trim() || !wUnit.value.trim()) return fail('Please fill in the three words.');
+          A.track(A.call('settings.save', { business: { name: name.value, address: addr.value, extra: extra.value, prefix: prefix.value, footer: footer.value },
+            words: { items: wItems.value, item: wItem.value, unit: wUnit.value, expenses: wExp.value.split(','), bills: W.bills } }))
             .then(function (d) { A.S.settings = d.settings; A.toast('Business details saved'); go('more'); })
             .catch(A.toastError);
         }));
@@ -352,51 +366,116 @@
     }
   });
 
-  A.route('people', {
-    title: 'People and PINs', tab: 'more', back: 'more',
+  A.route('invite', {
+    title: 'Invite people', tab: 'more', back: 'more',
     render: function () {
       if (!A.isAdmin()) return adminOnly();
-      return h('div', null,
-        A.iconBtn('btn primary block big', 'plus', 'Add a person', function () { go('person', {}); }),
-        h('div', { class: 'card mt' }, A.S.users.map(function (u) {
-          var tags = [u.role === 'Admin' ? h('span', { class: 'pill accent', text: 'Admin' }) : null,
-            u.isPartner ? h('span', { class: 'pill good', text: 'Partner' }) : null,
-            !u.active ? h('span', { class: 'pill', text: 'Switched off' }) : null,
-            u.locked ? h('span', { class: 'pill bad', text: 'Locked' }) : null];
-          return h('button', { type: 'button', class: 'item', onclick: function () { go('person', { id: u.id }); } },
-            A.avatar(u), h('div', { class: 'grow' }, h('div', { class: 'title', text: u.name })), h('div', { class: 'item-tags' }, tags));
-        })));
+      var holder = h('div', null, h('div', { class: 'spinner' }));
+      function draw(inv) {
+        A.clear(holder);
+        A.add(holder, [
+          h('p', { class: 'muted', text: 'Send this to each person. They choose their own name and PIN on their own phone. Nobody needs a Google account, and nobody sees your Sheet.' }),
+          Join.inviteCard(inv, draw),
+          Join.inviteSettings(inv, draw)
+        ]);
+      }
+      A.track(A.call('invite.get', {}), 'load').then(function (inv) {
+        draw(inv);
+        var gs = A.S.settings.gettingStarted || {};
+        if (!gs.invited && inv.link && inv.on) {
+          A.S.settings.gettingStarted = Object.assign({}, gs, { invited: true });
+          A.call('settings.save', { gettingStarted: { invited: true } }).catch(function () { /* only a tick on Home */ });
+        }
+      }).catch(function (e) { A.clear(holder).appendChild(A.empty('warning', e.message)); });
+      return holder;
     }
   });
 
+  A.route('people', {
+    title: 'People', tab: 'more', back: 'more',
+    render: function () {
+      if (!A.isAdmin()) return adminOnly();
+      var waiting = A.S.users.filter(function (u) { return u.status === 'pending'; });
+      var people = A.S.users.filter(function (u) { return u.status !== 'pending'; });
+      return h('div', null,
+        waiting.length ? h('section', { class: 'card waiting-card people-wait' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'Waiting for approval' })),
+          waiting.map(function (u) { return Join.waitingRow(u); })) : null,
+        A.iconBtn('btn primary block big', 'plus', 'Invite people', function () { go('invite'); }),
+        h('div', { class: 'card mt' }, people.map(function (u) {
+          var tags = [u.role === 'Admin' ? h('span', { class: 'pill accent', text: 'Admin' }) : null,
+            !u.active ? h('span', { class: 'pill', text: 'Switched off' }) : null,
+            u.locked ? h('span', { class: 'pill bad', text: 'Locked' }) : null,
+            u.resetPending ? h('span', { class: 'pill warn', text: 'PIN reset sent' }) : null];
+          return h('button', { type: 'button', class: 'item', onclick: function () { go('person', { id: u.id }); } },
+            A.avatar(u), h('div', { class: 'grow' }, h('div', { class: 'title', text: u.name }),
+              h('div', { class: 'meta', text: u.devices ? 'Signed in on ' + u.devices + (u.devices === 1 ? ' device' : ' devices') : 'Not signed in anywhere' })),
+            h('div', { class: 'item-tags' }, tags));
+        })),
+        h('p', { class: 'muted small mt', text: 'Every person chooses their own PIN. If someone forgets it, open their name and tap Reset PIN.' }));
+    }
+  });
+
+  /** The one-time reset link, ready to send to that person. */
+  function showResetLink(d) {
+    var msg = 'Hello ' + d.name + ', open this link to choose a new PotLuck PIN: ' + d.link + '\n\n(It works once, for ' + d.hours + ' hours.)';
+    A.modal(function (close) {
+      var box = A.textInput(d.link, { readonly: true });
+      box.addEventListener('focus', function () { box.select(); });
+      return [
+        h('h2', { text: 'PIN reset link for ' + d.name }),
+        h('p', { text: 'Send this link to ' + d.name + ' only. On their own phone they choose a new PIN. You never see it.' }),
+        h('div', { class: 'link-box' }, box),
+        h('p', { class: 'muted small', text: 'Works once, for ' + d.hours + ' hours. ' + d.name + ' has been logged out on their other devices.' }),
+        h('div', { class: 'btn-row' },
+          h('a', { class: 'btn primary', href: 'https://wa.me/?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener' }, h('span', { text: 'Share on WhatsApp' })),
+          h('button', { class: 'btn', type: 'button', text: 'Copy', onclick: function () { Join.copyText(msg).then(function () { A.toast('Copied'); }).catch(A.toastError); } }),
+          h('button', { class: 'btn ghost', type: 'button', text: 'Close', onclick: close }))
+      ];
+    });
+  }
+
   A.route('person', {
-    title: function (p) { return p.id ? 'Edit person' : 'Add a person'; }, tab: 'more', back: 'people',
+    title: 'Person', tab: 'more', back: 'people',
     render: function (p) {
       if (!A.isAdmin()) return adminOnly();
-      var u = p.id ? A.S.users.filter(function (x) { return x.id === p.id; })[0] : null;
-      var name = A.textInput(u ? u.name : '', { maxlength: 60 });
-      var role = A.select([{ value: 'Member', label: 'Member (adds entries, downloads)' }, { value: 'Admin', label: 'Admin (also manages people and settings)' }], u ? u.role : 'Member');
-      var partner = h('input', { type: 'checkbox', checked: u ? u.isPartner : true });
-      var active = h('input', { type: 'checkbox', checked: u ? u.active : true });
-      var pin = h('input', { type: 'text', inputmode: 'numeric', maxlength: 6, autocomplete: 'off', placeholder: u ? 'Leave empty to keep the same PIN' : '4 to 6 digits' });
-      pin.addEventListener('input', function () { pin.value = pin.value.replace(/\D/g, '').slice(0, 6); });
-      function send(payload, msg) {
-        return A.track(A.call('users.save', payload)).then(function (d) { A.S.users = d.users; A.toast(msg); go('people'); }).catch(A.toastError);
-      }
+      var u = A.S.users.filter(function (x) { return x.id === p.id; })[0];
+      if (!u || u.status === 'pending') return A.empty('people', 'This person is not here. They may be waiting for approval on the People screen.');
+      var isMe = u.id === A.S.me.id;
+      var name = A.textInput(u.name, { maxlength: 60 });
+      var role = A.select([{ value: 'Member', label: 'Member (adds entries, downloads)' }, { value: 'Admin', label: 'Admin (also manages people and settings)' }], u.role);
+      var active = h('input', { type: 'checkbox', checked: u.active });
+      function done(d, msg) { A.S.users = d.users; A.toast(msg); A.render(); }
       return h('div', null,
-        u ? photoBox(u) : null,
+        photoBox(u),
         A.field('Name', name), A.field('Role', role),
-        h('label', { class: 'check' }, partner, h('span', null, h('b', { text: 'Partner' }), h('br'), h('span', { class: 'muted small', text: 'Gets a share of the profit.' }))),
         h('label', { class: 'check' }, active, h('span', null, h('b', { text: 'Can log in' }), h('br'), h('span', { class: 'muted small', text: 'Switch off for someone who has left. Their old entries stay.' }))),
-        A.field(u ? 'New PIN' : 'PIN', pin, 'Tell them their PIN privately. Changing a PIN logs them out on all phones.'),
-        u && u.locked ? h('button', { class: 'btn block', text: 'Unlock (too many wrong PINs)', onclick: function () {
-          A.track(A.call('users.unlock', { id: u.id })).then(function (d) { A.S.users = d.users; A.toast('Unlocked'); A.render(); }).catch(A.toastError);
-        } }) : null,
+        h('section', { class: 'card mt' },
+          h('div', { class: 'card-head' }, h('h2', { text: 'PIN and devices' })),
+          h('p', { class: 'muted', text: u.devices ? 'Signed in on ' + u.devices + (u.devices === 1 ? ' device.' : ' devices.') : 'Not signed in anywhere right now.' }),
+          u.locked ? h('button', { class: 'btn block', type: 'button', text: 'Unlock (too many wrong PINs)', onclick: function () {
+            A.track(A.call('users.unlock', { id: u.id })).then(function (d) { done(d, 'Unlocked'); }).catch(A.toastError);
+          } }) : null,
+          h('button', { class: 'btn block mt', type: 'button', text: 'Reset PIN', onclick: function () {
+            A.confirmBox('Make a PIN reset link for ' + u.name + '? ' + (isMe ? 'You' : 'They') + ' will choose a new PIN with it.' + (isMe ? '' : ' They will be logged out until then.'), 'Make the link').then(function (yes) {
+              if (!yes) return;
+              A.track(A.call('people.resetPin', { id: u.id })).then(function (d) {
+                A.refreshData(true);
+                if (!d.link) return A.toast('PotLuck doesn\'t know its own link yet. Set it in More › Invite people.', { error: true });
+                showResetLink(d);
+              }).catch(A.toastError);
+            });
+          } }),
+          !isMe && u.devices ? h('button', { class: 'btn block mt', type: 'button', text: 'Sign out of all devices', onclick: function () {
+            A.confirmBox('Sign ' + u.name + ' out on every phone and computer? They can log in again with their PIN.', 'Sign out').then(function (yes) {
+              if (!yes) return;
+              A.track(A.call('people.signOut', { id: u.id })).then(function (d) { done(d, u.name + ' is signed out everywhere.'); }).catch(A.toastError);
+            });
+          } }) : null),
         saveBar(function () {
           if (!name.value.trim()) return fail('Please enter a name.');
-          if (!u && !/^\d{4,6}$/.test(pin.value)) return fail('Please give a PIN of 4 to 6 digits.');
-          if (pin.value && !/^\d{4,6}$/.test(pin.value)) return fail('A PIN must be 4 to 6 digits.');
-          send({ id: u ? u.id : null, name: name.value, role: role.value, isPartner: partner.checked, active: active.checked, pin: pin.value || null }, u ? 'Saved' : 'Person added');
+          A.track(A.call('users.save', { id: u.id, name: name.value, role: role.value, active: active.checked }))
+            .then(function (d) { A.S.users = d.users; A.toast('Saved'); go('people'); }).catch(A.toastError);
         }));
     }
   });

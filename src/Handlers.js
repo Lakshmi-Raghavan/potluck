@@ -17,10 +17,16 @@ function cleanText_(v, max) { return String(v === null || v === undefined ? '' :
 function validId_(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id) ? id : null; }
 function liveRows_(table) { return Db.rows(table).filter(function (r) { return !r.deleted; }); }
 function byId_(table, id) { return Db.rows(table).filter(function (r) { return r.id === id; })[0]; }
-function publicUser_(u, forAdmin) {
+function publicUser_(u, forAdmin, devices) {
   var o = { id: u.id, name: u.name, role: u.role, active: u.active, isPartner: u.isPartner, sharePct: u.sharePct, isSample: !!u.isSample,
     photo: PHOTO_RE_.test(String(u.photo || '')) ? u.photo : '' };
-  if (forAdmin) o.locked = !!(u.lockedUntil && u.lockedUntil > Date.now());
+  if (u.status === 'pending' || u.status === 'rejected') o.status = u.status;
+  if (forAdmin) {
+    o.locked = !!(u.lockedUntil && u.lockedUntil > Date.now());
+    o.joinedAt = u.joinedAt || '';
+    o.resetPending = !!(u.resetUntil && u.resetUntil > Date.now());
+    o.devices = (devices || {})[u.id] || 0;
+  }
   return o;
 }
 /** A person's photo: a small JPEG data URL made on the phone (128 x 128, a few KB). */
@@ -31,6 +37,7 @@ function userForAudit_(u) {
   if (!u) return null;
   var o = clean_(u);
   delete o.salt; delete o.pinHash; delete o.failedCount; delete o.lockedUntil;
+  delete o.joinTokenHash; delete o.resetHash; delete o.resetUntil;
   if (o.photo) o.photo = '(photo)';
   return o;
 }
@@ -71,7 +78,10 @@ function appSettings_() {
     lastBackup: getSetting_('lastBackup', ''),
     logo: imageInfo_(logoMeta_()),
     receiptLogo: getSetting_('receiptLogo', true) !== false,
-    homePicture: (function (m) { return { choice: m.choice, picture: imageInfo_(m) }; })(homePicture_())
+    homePicture: (function (m) { return { choice: m.choice, picture: imageInfo_(m) }; })(homePicture_()),
+    words: wordsSetting_(),
+    kind: getSetting_('kind', ''),
+    gettingStarted: getSetting_('gettingStarted', null) || {}
   };
 }
 
@@ -362,7 +372,7 @@ function snapshot_(user) {
   var isAdmin = user.role === 'Admin';
   return {
     me: publicUser_(user, false),
-    users: Db.rows('Users').map(function (u) { return publicUser_(u, isAdmin); }),
+    users: usersPayload_(isAdmin),
     settings: appSettings_(),
     tables: tables,
     today: Calc.todayISO(),
@@ -370,8 +380,15 @@ function snapshot_(user) {
   };
 }
 
+/** People for the app. Rejected join requests are left out; waiting ones are shown to the Admin only. */
 function usersPayload_(isAdmin) {
-  return Db.rows('Users').map(function (u) { return publicUser_(u, isAdmin); });
+  var devices = {};
+  if (isAdmin) {
+    var t = Date.now();
+    Db.rows('Sessions').forEach(function (x) { if (x.expiresAt > t) devices[x.userId] = (devices[x.userId] || 0) + 1; });
+  }
+  return Db.rows('Users').filter(function (u) { return u.status !== 'rejected' && (isAdmin || u.status !== 'pending'); })
+    .map(function (u) { return publicUser_(u, isAdmin, devices); });
 }
 
 // ------------------------------------------------------------- handlers
@@ -381,7 +398,10 @@ function defineCoreHandlers_() {
     if (!SpreadsheetApp.getActive().getSheetByName('Users')) withLock_(function () { Db.initAll(); });
     var users = Db.rows('Users');
     var b = getSetting_('business', {});
-    return { needsSetup: users.length === 0, businessName: b.name || '', logo: imageInfo_(logoMeta_()) };
+    var out = { needsSetup: users.length === 0, businessName: b.name || '', logo: imageInfo_(logoMeta_()) };
+    // Before setup, only the owner has the link: show whose Google Drive will keep the data.
+    if (out.needsSetup) { try { out.ownerEmail = Session.getEffectiveUser().getEmail() || ''; } catch (e) { out.ownerEmail = ''; } }
+    return out;
   });
 
   handler_('setup', { open: true }, function (p) {
@@ -389,10 +409,12 @@ function defineCoreHandlers_() {
       if (Db.rows('Users').length) throw userError_('Setup is already done. Please log in.');
       var b = p.business || {};
       need_(b.name, 'the business name');
-      need_(b.address, 'the address');
       var admin = p.admin || {};
       need_(admin.name, 'your name');
-      if (!Auth.validPin(admin.pin)) throw userError_('Your PIN must be 4 to 6 digits.');
+      if (!Auth.validPin(admin.pin)) throw userError_('Your PIN must be 4 digits.');
+      // 2.0: the kind of business gives the starting channels, stock, words and Home picture.
+      var preset = presetFor_(p.kind);
+      if (p.link && !APP_LINK_RE_.test(String(p.link))) throw userError_('That doesn\'t look like a PotLuck link.');
       var people = [{ name: admin.name, pin: admin.pin, role: 'Admin', isPartner: !!admin.isPartner }];
       (p.partners || []).forEach(function (x) {
         if (!x || !String(x.name || '').trim()) return;
@@ -405,7 +427,8 @@ function defineCoreHandlers_() {
         if (names[k]) throw userError_('Two people have the same name: ' + cleanText_(x.name, 60) + '.');
         names[k] = true;
       });
-      var channels = (p.channels || []).filter(function (c) { return c && String(c.name || '').trim(); });
+      var channels = (p.channels || preset.channels.map(function (c) { return { name: c[0], kind: c[1], commissionPct: c[2] }; }))
+        .filter(function (c) { return c && String(c.name || '').trim(); });
       if (!channels.length) throw userError_('Please add at least one sales channel.');
       if (channels.length > MAX_CHANNELS_) throw userError_('Please add up to ' + MAX_CHANNELS_ + ' sales channels.');
       // Check the logo before anything is written, so a bad picture never leaves half a setup.
@@ -424,6 +447,13 @@ function defineCoreHandlers_() {
       setSetting_('schemaVersion', SCHEMA_VERSION);
       setSetting_('payoutRatesSet', true);
       setSetting_('receiptLogo', true);
+      setSetting_('kind', PRESETS_[p.kind] ? p.kind : 'other');
+      setSetting_('words', { items: preset.words.items, item: preset.words.item, unit: preset.words.unit, expenses: preset.expenses, bills: preset.bills });
+      setSetting_('homePicture', { choice: preset.picture });
+      setSetting_('joinOn', true);
+      setSetting_('joinApproval', true);
+      if (p.link) setSetting_('appLink', String(p.link));
+      makeJoinCode_();
       if (p.logo && p.logo.image) setSetting_('logo', storeImage_('Business logo', p.logo.image, p.logo.w, p.logo.h));
 
       var partnerCount = people.filter(function (x) { return x.isPartner; }).length || 1;
@@ -456,20 +486,20 @@ function defineCoreHandlers_() {
         chRecs.forEach(function (ch, ci) { var v = okPrice(prices[ci]); if (ci > 0 && v !== null) cp[ch.id] = v; });
         return base({ name: cleanText_(m.name, 80), shopPrice: shopPrice === null ? 0 : shopPrice, channelPrices: cp, active: true, sortOrder: i + 1 });
       }));
-      Db.insert('StockItems', (p.stock || []).filter(function (s) { return s && String(s.name || '').trim(); }).map(function (s) {
+      Db.insert('StockItems', (p.stock || preset.stock.map(function (s) { return { name: s[0], unit: s[1], alertLevel: 0 }; })).filter(function (s) { return s && String(s.name || '').trim(); }).map(function (s) {
         var a = num_(s.alertLevel);
         return base({ name: cleanText_(s.name, 80), unit: cleanText_(s.unit || 'pcs', 20), alertLevel: isNaN(a) || a < 0 ? 0 : a, active: true });
       }));
       auditLater_(sys, 'setup', 'Settings', '', null, { business: b.name, people: users.length, logo: getSetting_('logo', null) ? '(picture)' : '(none)' });
       flushAudit_();
-      return { token: Auth.createSession(users[0]), logo: imageInfo_(logoMeta_()) };
+      return { token: Auth.createSession(users[0]), logo: imageInfo_(logoMeta_()), invite: invitePayload_() };
     });
   });
 
   handler_('loginOptions', { open: true }, function () {
     var b = getSetting_('business', {});
     return {
-      businessName: b.name || '', logo: imageInfo_(logoMeta_()),
+      businessName: b.name || '', logo: imageInfo_(logoMeta_()), joining: joiningOn_(),
       users: Db.rows('Users').filter(function (u) { return u.active; }).map(function (u) { return { id: u.id, name: u.name }; })
     };
   });
@@ -561,9 +591,18 @@ function defineCoreHandlers_() {
   handler_('settings.save', { admin: true }, function (p, ctx) {
     return withLock_(function () {
       var b = p.business;
+      if (p.words) {
+        var ow = wordsSetting_(), nw = cleanWords_(p.words);
+        setSetting_('words', nw);
+        auditLater_(ctx.user, 'edit', 'Settings', 'words', ow, nw);
+      }
+      if (p.gettingStarted && typeof p.gettingStarted === 'object') {
+        var gs = getSetting_('gettingStarted', null) || {};
+        ['dismissed', 'invited', 'shares', 'items', 'channels', 'receipt'].forEach(function (k) { if (p.gettingStarted[k] === true) gs[k] = true; });
+        setSetting_('gettingStarted', gs);
+      }
       if (b) {
         need_(b.name, 'the business name');
-        need_(b.address, 'the address');
         var old = getSetting_('business', {});
         var nb = {
           name: cleanText_(b.name, 120), address: cleanText_(b.address, 400), extra: cleanText_(b.extra, 600),
@@ -595,15 +634,12 @@ function defineCoreHandlers_() {
       var u = p.id ? byId_('Users', p.id) : null;
       var old = u ? clean_(u) : null;
       var revoke = false;
-      if (!u) {
-        if (!Auth.validPin(p.pin)) throw userError_('Please give a PIN of 4 to 6 digits.');
-        u = { id: Auth.randomId(), createdAt: now, failedCount: 0, lockedUntil: 0, sharePct: 0 };
-      }
+      // 2.0: people join with the join code and choose their own PIN. The Admin never sets one.
+      if (!u || u.status === 'pending' || u.status === 'rejected') throw userError_('New people join with the join code (More › Invite people).');
       u.name = name; u.role = role;
       if (u.active && p.active === false) revoke = true;
       u.active = p.active !== false;
-      u.isPartner = !!p.isPartner;
-      if (p.pin) { if (!Auth.validPin(p.pin)) throw userError_('A PIN must be 4 to 6 digits.'); Auth.setPin(u, p.pin); revoke = !!old; }
+      if (typeof p.isPartner === 'boolean') u.isPartner = p.isPartner;
       u.updatedAt = now;
       var admins = users.filter(function (x) { return x.active && x.role === 'Admin' && x.id !== u.id; });
       if (!(u.active && u.role === 'Admin') && !admins.length) throw userError_('There must always be at least one active Admin.');

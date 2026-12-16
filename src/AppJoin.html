@@ -1,0 +1,533 @@
+<script>
+/**
+ * AppJoin: the first-run welcome and setup, joining with a code, waiting for
+ * approval, choosing a new PIN from a reset link, the Invite card and the
+ * Admin's Home cards (people waiting, Getting started).
+ * All text is set with textContent through h().
+ */
+var Join = (function () {
+  'use strict';
+  var A = App, h = A.h;
+  var WAIT_KEY = 'potluck.wait';
+  var pollTimer = null;
+
+  function shell(kids) {
+    var app = A.clear(A.$('#app'));
+    app.appendChild(h('div', { class: 'auth' }, kids));
+    window.scrollTo(0, 0);
+  }
+  function errorBox() { return h('div', { class: 'error-box hidden', role: 'alert' }); }
+  function showErr(box, msg) { box.textContent = msg; box.classList.remove('hidden'); }
+  function pinInput(label) {
+    var i = h('input', { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: 4, autocomplete: 'new-password', class: 'pin-input', 'aria-label': label });
+    i.addEventListener('input', function () { i.value = i.value.replace(/\D/g, '').slice(0, 4); });
+    return i;
+  }
+  function pinProblem(a, b) {
+    if (!/^\d{4}$/.test(a)) return 'Please choose a PIN of 4 digits.';
+    if (a !== b) return 'The two PINs are not the same. Please type them again.';
+    if (/^(\d)\1{3}$/.test(a) || a === '1234' || a === '4321') return 'That PIN is easy to guess. Please choose another one.';
+    return '';
+  }
+  function clearHash() {
+    try { google.script.history.replace(null, {}, ''); } catch (e) { /* not in Apps Script */ }
+  }
+  function loggedIn(token, msg) {
+    A.S.token = token; A.store(A.TOKEN_KEY, token);
+    A.store(WAIT_KEY, null);
+    clearHash();
+    A.showLoading();
+    A.loadSnapshot(true).then(function () { if (msg) A.toast(msg); }).catch(A.showFatal);
+  }
+  /** The PotLuck pot and heart (the app icon), drawn with SVG elements. */
+  function potluckMark() {
+    var s = A.svg;
+    return s('svg', { viewBox: '0 0 108 108', class: 'pl-mark', role: 'img', 'aria-label': 'PotLuck' }, [
+      s('rect', { width: 108, height: 108, rx: 24, class: 't' }),
+      s('path', { d: 'M54 31 L48.3 25.3 A3.6 3.6 0 1 1 54 20.6 A3.6 3.6 0 1 1 59.7 25.3 Z', class: 'h' }),
+      s('path', { d: 'M34 47 H74 C74 42 66 38 54 38 C42 38 34 42 34 47 Z', class: 'l' }),
+      s('rect', { x: 51, y: 34, width: 6, height: 5, rx: 2, class: 'l' }),
+      s('path', { d: 'M30 50 H78 V58 C78 72 68 80 54 80 C40 80 30 72 30 58 Z', class: 'p' }),
+      s('rect', { x: 22, y: 52, width: 10, height: 5, rx: 2.5, class: 'p' }),
+      s('rect', { x: 76, y: 52, width: 10, height: 5, rx: 2.5, class: 'p' })
+    ]);
+  }
+
+  function businessHead(name, logo) {
+    if (logo !== undefined) A.syncLogo(logo);
+    if (name) A.S.businessName = name;
+    return [name ? A.logoMark({ cls: 'on-auth' }) : potluckMark(), h('div', { class: 'brand', text: name || 'PotLuck' })];
+  }
+
+  // ------------------------------------------------------- join with a code
+  /** code: from the invite link (may be empty: then it is typed in). */
+  function show(code) {
+    if (code) return check(code);
+    var err = errorBox();
+    var inp = h('input', { type: 'text', class: 'code-input', maxlength: 9, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'K7MQ-2XPA', 'aria-label': 'Join code' });
+    inp.addEventListener('input', function () {
+      var v = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      inp.value = v.length > 4 ? v.slice(0, 4) + '-' + v.slice(4) : v;
+    });
+    var btn = h('button', { class: 'btn primary block big', type: 'button', text: 'Next' });
+    function go() {
+      var v = inp.value.replace(/-/g, '');
+      if (v.length !== 8) return showErr(err, 'A join code has 8 letters and numbers, like K7MQ-2XPA.');
+      check(v, btn, err);
+    }
+    btn.addEventListener('click', go);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    shell([businessHead(A.S.businessName),
+      h('h1', { text: 'Join with a code' }),
+      h('p', { class: 'muted', text: 'Type the join code the owner sent you. It looks like K7MQ-2XPA.' }),
+      err, A.field('Join code', inp), btn,
+      h('button', { class: 'btn ghost block mt', type: 'button', text: 'Back', onclick: function () { A.showEntry(); } })]);
+    setTimeout(function () { inp.focus(); }, 50);
+  }
+
+  function check(code, btn, err) {
+    if (btn) A.busy(btn, true, 'Checking…'); else A.showLoading();
+    A.call('join.info', { code: code }).then(function (d) { askDetails(code, d); }).catch(function (e) {
+      if (btn) { A.busy(btn, false); showErr(err, e.message); return; }
+      clearHash();
+      shell([businessHead(A.S.businessName),
+        h('h1', { text: e.code === 'expired' ? 'This invite has expired' : 'This invite doesn\'t work' }),
+        h('div', { class: 'error-box', role: 'alert', text: e.message }),
+        h('button', { class: 'btn primary block big', type: 'button', text: 'Type a code instead', onclick: function () { show(''); } }),
+        h('button', { class: 'btn ghost block mt', type: 'button', text: 'Back', onclick: function () { A.showEntry(); } })]);
+    });
+  }
+
+  function askDetails(code, d) {
+    var err = errorBox();
+    var name = A.textInput('', { maxlength: 60, autocomplete: 'name' });
+    var p1 = pinInput('Choose a PIN'), p2 = pinInput('Type the PIN again');
+    var btn = h('button', { class: 'btn primary block big', type: 'button', text: 'Join ' + (d.businessName || 'this business') });
+    btn.addEventListener('click', function () {
+      if (!name.value.trim()) return showErr(err, 'Please type your name.');
+      var bad = pinProblem(p1.value, p2.value);
+      if (bad) { p1.value = ''; p2.value = ''; return showErr(err, bad); }
+      A.busy(btn, true, 'Joining…');
+      A.call('join.request', { code: code, name: name.value, pin: p1.value }).then(function (r) {
+        if (r.status === 'active') return loggedIn(r.token, 'Welcome to ' + (d.businessName || 'PotLuck') + '!');
+        A.store(WAIT_KEY, JSON.stringify({ t: r.waitToken, name: r.name, biz: d.businessName || '' }));
+        clearHash();
+        showWaiting();
+      }).catch(function (e) { A.busy(btn, false); showErr(err, e.message); });
+    });
+    shell([businessHead(d.businessName, d.logo),
+      h('h1', { text: 'Join ' + (d.businessName || 'this business') + '?' }),
+      h('p', { class: 'muted', text: 'Choose your own PIN. Nobody else is told it, not even the owner.' }),
+      err,
+      A.field('Your name', name, 'How the family will see you.'),
+      A.field('Choose a PIN (4 digits)', p1),
+      A.field('Type the PIN again', p2),
+      d.approval ? h('p', { class: 'muted small', text: 'The owner will be asked to approve you. Then you get in by yourself.' }) : null,
+      btn,
+      h('button', { class: 'btn ghost block mt', type: 'button', text: 'Not now', onclick: function () { clearHash(); A.showEntry(); } })]);
+    setTimeout(function () { name.focus(); }, 50);
+  }
+
+  // ------------------------------------------------- waiting for approval
+  function showWaiting() {
+    var w;
+    try { w = JSON.parse(A.load(WAIT_KEY) || 'null'); } catch (e) { w = null; }
+    if (!w || !w.t) { A.store(WAIT_KEY, null); return A.showEntry(); }
+    var status = h('p', { class: 'muted small', 'aria-live': 'polite', text: 'Checking every few seconds. You can close PotLuck and come back later.' });
+    shell([businessHead(w.biz),
+      h('div', { class: 'wait-art', 'aria-hidden': 'true' }, A.icon('people')),
+      h('h1', { text: 'Waiting for the owner to approve you' }),
+      h('p', { class: 'lead', text: 'Hello ' + w.name + '. Your request has been sent. As soon as the owner approves it, PotLuck opens by itself.' }),
+      status,
+      h('button', { class: 'btn ghost block mt-lg', type: 'button', text: 'Cancel my request on this phone', onclick: function () {
+        A.confirmBox('Stop waiting on this phone? To join later you will need the invite again.', 'Stop waiting').then(function (yes) {
+          if (!yes) return;
+          stopPolling(); A.store(WAIT_KEY, null); A.showEntry();
+        });
+      } })]);
+    var started = Date.now();
+    function tick() {
+      A.call('join.status', { waitToken: w.t }).then(function (r) {
+        if (r.status === 'active') { stopPolling(); return loggedIn(r.token, 'You are in! Welcome to ' + (w.biz || 'PotLuck') + '.'); }
+        if (r.status === 'rejected' || r.status === 'gone') {
+          stopPolling(); A.store(WAIT_KEY, null);
+          return shell([businessHead(w.biz),
+            h('h1', { text: 'Not approved' }),
+            h('p', { class: 'lead', text: 'The owner did not approve this request. If you think this is a mistake, please talk to them.' }),
+            h('button', { class: 'btn primary block big', type: 'button', text: 'OK', onclick: function () { A.showEntry(); } })]);
+        }
+        later();
+      }).catch(function () { status.textContent = 'No internet right now. Trying again…'; later(); });
+    }
+    function later() {
+      var wait = Date.now() - started < 120000 ? 5000 : 20000;
+      pollTimer = setTimeout(tick, wait);
+    }
+    stopPolling();
+    tick();
+  }
+  function stopPolling() { if (pollTimer) clearTimeout(pollTimer); pollTimer = null; }
+
+  // ------------------------------------------------------------ PIN reset
+  function showReset(code) {
+    A.showLoading();
+    A.call('reset.info', { code: code }).then(function (d) {
+      var err = errorBox();
+      var p1 = pinInput('New PIN'), p2 = pinInput('Type the new PIN again');
+      var btn = h('button', { class: 'btn primary block big', type: 'button', text: 'Save my new PIN' });
+      btn.addEventListener('click', function () {
+        var bad = pinProblem(p1.value, p2.value);
+        if (bad) { p1.value = ''; p2.value = ''; return showErr(err, bad); }
+        A.busy(btn, true, 'Saving…');
+        A.call('reset.finish', { code: code, pin: p1.value }).then(function (r) { loggedIn(r.token, 'New PIN saved.'); })
+          .catch(function (e) { A.busy(btn, false); showErr(err, e.message); });
+      });
+      shell([businessHead(A.S.businessName),
+        h('h1', { text: 'Hello ' + d.name + ', choose a new PIN' }),
+        h('p', { class: 'muted', text: 'Only you will know it. You will be logged out on your other phones.' }),
+        err, A.field('New PIN (4 digits)', p1), A.field('Type it again', p2), btn]);
+      setTimeout(function () { p1.focus(); }, 50);
+    }).catch(function (e) {
+      clearHash();
+      shell([businessHead(A.S.businessName),
+        h('h1', { text: 'This link doesn\'t work' }),
+        h('div', { class: 'error-box', role: 'alert', text: e.message }),
+        h('button', { class: 'btn primary block big', type: 'button', text: 'OK', onclick: function () { A.showEntry(); } })]);
+    });
+  }
+
+  // --------------------------------------------------------- Invite card
+  function shareText(inv) {
+    var biz = A.S.businessName || 'our business';
+    return 'Join ' + biz + ' on PotLuck: ' + inv.joinLink + '\n\nOr open PotLuck and type the code ' + inv.code + '.';
+  }
+  function copyText(text) {
+    function fallback() {
+      var t = h('textarea', { class: 'offscreen', readonly: true });
+      t.value = text; document.body.appendChild(t); t.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(t);
+      return ok ? Promise.resolve() : Promise.reject(new Error('Could not copy. Press and hold the text to copy it.'));
+    }
+    try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(fallback); } catch (e) { /* fall back */ }
+    return fallback();
+  }
+
+  /** The Invite card: code, QR, Share on WhatsApp, Copy. */
+  function inviteCard(inv, onChange) {
+    if (!inv.link) return linkMissing(onChange);
+    if (!inv.on) {
+      return h('section', { class: 'card invite' },
+        h('h2', { text: 'Joining is switched off' }),
+        h('p', { class: 'muted', text: 'Nobody can join with a code right now. Switch it on below to invite someone.' }));
+    }
+    var msg = shareText(inv);
+    return h('section', { class: 'card invite' },
+      h('div', { class: 'invite-grid' },
+        h('div', { class: 'invite-qr' }, QR.svg(inv.joinLink, 'QR code to join ' + (A.S.businessName || 'this business'))),
+        h('div', { class: 'invite-side' },
+          h('div', { class: 'muted small', text: 'Join code' }),
+          h('div', { class: 'join-code num', text: inv.code }),
+          h('p', { class: 'muted small', text: 'They scan the QR with their phone camera, tap the WhatsApp link, or type the code in the PotLuck app.' }))),
+      h('div', { class: 'btn-row stack-sm' },
+        h('a', { class: 'btn primary big', href: 'https://wa.me/?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener' }, A.icon('link'), h('span', { text: 'Share on WhatsApp' })),
+        h('button', { class: 'btn big', type: 'button', onclick: function () {
+          copyText(msg).then(function () { A.toast('Invite copied. Paste it in any chat.'); }).catch(A.toastError);
+        } }, A.icon('page'), h('span', { text: 'Copy' }))));
+  }
+
+  /** PotLuck could not find its own link (it has to be told it once). */
+  function linkMissing(onChange) {
+    var inp = A.textInput('', { placeholder: 'https://script.google.com/macros/s/…/exec', autocomplete: 'off', spellcheck: 'false' });
+    var btn = h('button', { class: 'btn primary block', type: 'button', text: 'Save the link' });
+    btn.addEventListener('click', function () {
+      A.busy(btn, true, 'Saving…');
+      A.track(A.call('invite.settings', { link: inp.value })).then(function (inv) { onChange(inv); }).catch(function (e) { A.busy(btn, false); A.toastError(e); });
+    });
+    return h('section', { class: 'card invite warn' },
+      h('h2', { text: 'One thing first: your PotLuck link' }),
+      h('p', { class: 'muted', text: 'To make invites, PotLuck needs its own link. In your Google Sheet, click PotLuck › Make my app link and paste it here.' }),
+      A.field('Your PotLuck link', inp), btn);
+  }
+
+  /** Switches for the Admin: joining on or off, approval, new code. */
+  function inviteSettings(inv, onChange) {
+    function sw(label, hint, on, key) {
+      var box = h('input', { type: 'checkbox', checked: on });
+      box.addEventListener('change', function () {
+        var p = {}; p[key] = box.checked;
+        A.track(A.call('invite.settings', p)).then(onChange).catch(function (e) { box.checked = !box.checked; A.toastError(e); });
+      });
+      return h('label', { class: 'check' }, box, h('span', null, h('b', { text: label }), h('br'), h('span', { class: 'muted small', text: hint })));
+    }
+    return h('section', { class: 'card' },
+      h('h2', { text: 'Joining' }),
+      sw('Joining with a code is on', 'Switch off when nobody new should join.', inv.on, 'on'),
+      sw('Ask me to approve new people', 'Recommended. You see each new person on Home before they get in.', inv.approval, 'approval'),
+      inv.link ? h('button', { class: 'btn block mt', type: 'button', text: 'Make a new code', onclick: function () {
+        A.confirmBox('Make a new join code? The old code, link and QR stop working at once. People who already joined stay in.', 'Make a new code').then(function (yes) {
+          if (!yes) return;
+          A.track(A.call('invite.newCode', {})).then(function (d) { A.toast('New code made. The old one no longer works.'); onChange(d); }).catch(A.toastError);
+        });
+      } }) : null);
+  }
+
+  // ------------------------------------------------- Admin's Home cards
+  function homeCards() {
+    if (!A.isAdmin()) return [];
+    var out = [];
+    var waiting = (A.S.users || []).filter(function (u) { return u.status === 'pending'; });
+    if (waiting.length) {
+      out.push(h('section', { class: 'card accent waiting-card' },
+        h('div', { class: 'card-head' }, A.icon('people'), h('h2', { text: waiting.length === 1 ? '1 person wants to join' : waiting.length + ' people want to join' })),
+        waiting.map(function (u) { return waitingRow(u); })));
+    }
+    var gs = getStarted();
+    if (gs) out.push(gs);
+    return out;
+  }
+  function waitingRow(u) {
+    return h('div', { class: 'wait-row' },
+      A.avatar(u),
+      h('div', { class: 'grow' }, h('div', { class: 'title', text: u.name }), h('div', { class: 'muted small', text: 'Waiting for approval' + (u.joinedAt ? ', asked ' + A.whenText(u.joinedAt) : '') })),
+      h('div', { class: 'btn-row tight' },
+        h('button', { class: 'btn', type: 'button', text: 'Reject', onclick: function () { answer(u, false); } }),
+        h('button', { class: 'btn primary', type: 'button', text: 'Approve', onclick: function () { answer(u, true); } })));
+  }
+  function answer(u, yes) {
+    var p = yes ? Promise.resolve(true) : A.confirmBox('Reject ' + u.name + '? They will not get in. They can ask again with a new invite.', 'Reject', true);
+    return p.then(function (ok) {
+      if (!ok) return;
+      return A.track(A.call(yes ? 'people.approve' : 'people.reject', { id: u.id })).then(function (d) {
+        A.S.users = d.users;
+        A.toast(yes ? u.name + ' can now use PotLuck.' : 'Request rejected.');
+        A.render();
+      }).catch(A.toastError);
+    });
+  }
+
+  function getStarted() {
+    var st = (A.S.settings && A.S.settings.gettingStarted) || {};
+    if (st.dismissed || !A.S.settings.kind) return null; // businesses set up before 2.0 don't need it
+    var W = A.words();
+    var others = (A.S.users || []).filter(function (u) { return u.id !== A.S.me.id && u.status !== 'pending'; }).length;
+    var steps = [
+      { t: 'Invite your family', done: st.invited || others > 0, go: ['invite', {}] },
+      { t: 'Set partner shares', done: st.shares || (A.S.partnersList || []).length > 0, go: [A.S.partnersRoute || 'shares', {}] },
+      { t: 'Add your ' + W.items.toLowerCase(), done: A.menuItems().length > 0, go: ['menu', {}] },
+      { t: 'Add sales channels', done: st.channels || A.channels().length > 1, go: ['channels', {}] },
+      { t: 'Make your first receipt', done: A.rows('Receipts').length > 0, go: ['receipt.new', {}] }
+    ];
+    var left = steps.filter(function (s) { return !s.done; }).length;
+    if (!left) return null;
+    return h('section', { class: 'card getting-started' },
+      h('div', { class: 'card-head' }, A.icon('list'), h('h2', { text: 'Getting started' }),
+        h('span', { class: 'muted small push', text: (steps.length - left) + ' of ' + steps.length + ' done' })),
+      h('ol', { class: 'gs-list' }, steps.map(function (s) {
+        return h('li', { class: s.done ? 'done' : '' },
+          h('button', { type: 'button', class: 'gs-item', onclick: function () { A.go(s.go[0], s.go[1]); } },
+            h('span', { class: 'gs-tick', 'aria-hidden': 'true' }, s.done ? A.icon('check') : null),
+            h('span', { class: 'grow', text: s.t }),
+            h('span', { class: 'sr-only', text: s.done ? '(done)' : '' }),
+            A.icon('right')));
+      })),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Hide this list', onclick: function () {
+        A.S.settings.gettingStarted = Object.assign({}, st, { dismissed: true });
+        A.render();
+        A.track(A.call('settings.save', { gettingStarted: { dismissed: true } })).catch(A.toastError);
+      } }));
+  }
+
+  return {
+    WAIT_KEY: WAIT_KEY, show: show, showWaiting: showWaiting, showReset: showReset,
+    inviteCard: inviteCard, inviteSettings: inviteSettings, homeCards: homeCards, waitingRow: waitingRow,
+    answer: answer, copyText: copyText, pinProblem: pinProblem, errorBox: errorBox, potluckMark: potluckMark
+  };
+})();
+
+/**
+ * First run (no people yet): Welcome, then three short steps, then Invite.
+ * Only the owner has the link before setup, so this is always the owner.
+ */
+var Setup = (function () {
+  'use strict';
+  var A = App, h = A.h;
+  var W = { step: 0, kind: '', business: { name: '', address: '' }, logo: null, admin: { name: '', pin: '', pin2: '' } };
+  var info = {};
+  var KINDS = [
+    { k: 'food', label: 'Restaurant / Food', sub: 'Menu, plates, Swiggy and Zomato', ico: 'sales' },
+    { k: 'making', label: '3D printing / Making things', sub: 'Products, pieces, materials', ico: 'toolbox' },
+    { k: 'education', label: 'Education / Classes', sub: 'Courses, students, fees', ico: 'note' },
+    { k: 'shop', label: 'Shop / Retail', sub: 'Products, pieces, counter sales', ico: 'store' },
+    { k: 'other', label: 'Other', sub: 'Start plain and set it up yourself', ico: 'basket' }
+  ];
+  var TITLES = ['What kind of business?', 'Your business', 'You, the owner'];
+
+  function bind(obj, key, input) {
+    input.addEventListener('input', function () { obj[key] = input.value; });
+    return input;
+  }
+
+  function show(st) {
+    info = st || info;
+    if (W.step === 0) return welcome();
+    var app = A.clear(A.$('#app'));
+    var err = Join.errorBox();
+    var body = h('div');
+    if (W.step === 1) {
+      A.add(body, [
+        h('p', { class: 'muted', text: 'This only sets the starting words and examples. You can change everything later.' }),
+        h('div', { class: 'kind-grid', role: 'radiogroup', 'aria-label': 'Kind of business' }, KINDS.map(function (o) {
+          return h('button', { type: 'button', role: 'radio', 'aria-checked': W.kind === o.k ? 'true' : 'false', class: 'kind' + (W.kind === o.k ? ' on' : ''),
+            onclick: function () { W.kind = o.k; W.step = 2; show(); } },
+          h('span', { class: 'kind-ico' }, A.icon(o.ico)), h('span', { class: 'kind-label', text: o.label }), h('span', { class: 'kind-sub', text: o.sub }));
+        }))
+      ]);
+    } else if (W.step === 2) {
+      A.add(body, [
+        info.ownerEmail ? h('div', { class: 'card soft drive-note' }, A.icon('lock'),
+          h('p', null, h('span', { text: 'Your data will be saved privately in the Google Drive of: ' }), h('b', { text: info.ownerEmail }))) : null,
+        A.field('Business name', bind(W.business, 'name', A.textInput(W.business.name, { maxlength: 120, placeholder: 'e.g. Sunrise Kitchen' }))),
+        logoPicker(),
+        A.field('Address (optional)', bind(W.business, 'address', h('textarea', { value: W.business.address, rows: 2, maxlength: 400 })), 'Printed on receipts. You can add it later.')
+      ]);
+    } else {
+      A.add(body, [
+        h('p', { class: 'muted', text: 'You are the Admin: you invite people and change settings. Choose a PIN only you know.' }),
+        A.field('Your name', bind(W.admin, 'name', A.textInput(W.admin.name, { maxlength: 60, autocomplete: 'name' }))),
+        A.field('Choose a PIN (4 digits)', bind(W.admin, 'pin', pin(W.admin.pin))),
+        A.field('Type the PIN again', bind(W.admin, 'pin2', pin(W.admin.pin2)))
+      ]);
+    }
+    var next = W.step === 1 ? null : h('button', { class: 'btn primary', type: 'button', text: W.step === 3 ? 'Finish' : 'Next' });
+    if (next) next.addEventListener('click', function () {
+      var problem = check();
+      if (problem) { err.textContent = problem; err.classList.remove('hidden'); window.scrollTo(0, 0); return; }
+      err.classList.add('hidden');
+      if (W.step < 3) { W.step++; show(); window.scrollTo(0, 0); return; }
+      finish(next, err);
+    });
+    app.appendChild(h('div', { class: 'auth setup' },
+      h('div', { class: 'steps', 'aria-hidden': 'true' }, [1, 2, 3].map(function (i) { return h('span', { class: i <= W.step ? 'on' : '' }); })),
+      h('div', { class: 'muted small', text: 'Step ' + W.step + ' of 3' }),
+      h('h1', { text: TITLES[W.step - 1] }),
+      err, body,
+      h('div', { class: 'btn-row mt-lg' },
+        h('button', { class: 'btn', type: 'button', text: 'Back', onclick: function () { W.step--; show(); } }),
+        next)));
+    var first = app.querySelector('input, .kind.on, .kind');
+    if (first && W.step > 1) setTimeout(function () { first.focus(); }, 50);
+  }
+  function pin(v) {
+    var i = h('input', { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: 4, value: v, autocomplete: 'new-password' });
+    i.addEventListener('input', function () { i.value = i.value.replace(/\D/g, '').slice(0, 4); });
+    return i;
+  }
+
+  function welcome() {
+    var app = A.clear(A.$('#app'));
+    app.appendChild(h('div', { class: 'auth welcome' },
+      Join.potluckMark(),
+      h('div', { class: 'brand', text: 'PotLuck' }),
+      h('div', { class: 'brand-sub', text: 'Made with love, shared with family.' }),
+      h('div', { class: 'start-list' },
+        h('button', { type: 'button', class: 'start-choice', onclick: function () { W.step = 1; show(); } },
+          h('span', { class: 'start-ico' }, A.icon('store')),
+          h('span', { class: 'grow' }, h('span', { class: 'start-title', text: 'Start a new business' }),
+            h('span', { class: 'start-sub', text: 'I am the owner. Set up PotLuck for my business.' })),
+          A.icon('right')),
+        h('button', { type: 'button', class: 'start-choice', onclick: joinHelp },
+          h('span', { class: 'start-ico' }, A.icon('people')),
+          h('span', { class: 'grow' }, h('span', { class: 'start-title', text: 'Join a business' }),
+            h('span', { class: 'start-sub', text: 'My family already uses PotLuck.' })),
+          A.icon('right')))));
+  }
+  function joinHelp() {
+    A.modal(function (close) {
+      return [
+        h('h2', { text: 'Join your family\'s business' }),
+        h('p', { text: 'This link belongs to a business that is not set up yet, so there is nothing to join here.' }),
+        h('p', { text: 'Open the invite the owner sent you on WhatsApp, or scan their QR code. In the PotLuck app, choose Join a business and paste the invite.' }),
+        h('div', { class: 'btn-row' }, h('button', { class: 'btn primary', type: 'button', text: 'OK', onclick: close }))
+      ];
+    });
+  }
+
+  function logoPicker() {
+    var box = h('div', { class: 'field logo-field' });
+    function draw(msg) {
+      A.clear(box);
+      A.add(box, [
+        h('span', { class: 'field-label', text: 'Logo (optional)' }),
+        h('div', { class: 'logo-pick' },
+          h('div', { class: 'logo-preview' + (W.logo ? '' : ' empty') },
+            W.logo ? h('img', { src: W.logo.data, alt: 'Your logo' }) : h('span', { class: 'logo-initials', text: A.businessInitials(W.business.name) })),
+          h('div', { class: 'logo-actions' },
+            A.pictureButton(W.logo ? 'Change logo' : 'Add a logo', function (f) {
+              draw('Getting it ready…');
+              A.fitImage(f, 400).then(function (x) { W.logo = x; draw(); }).catch(function (e) { draw(e.message); });
+            }),
+            W.logo ? h('button', { type: 'button', class: 'btn ghost', text: 'Remove', onclick: function () { W.logo = null; draw(); } }) : null)),
+        h('span', { class: 'hint', text: msg || 'A photo or a file. Without one, your initials are shown.' })
+      ]);
+    }
+    draw();
+    return box;
+  }
+
+  function check() {
+    if (W.step === 2 && !W.business.name.trim()) return 'Please type the business name.';
+    if (W.step === 3) {
+      if (!W.admin.name.trim()) return 'Please type your name.';
+      var bad = Join.pinProblem(W.admin.pin, W.admin.pin2);
+      if (bad) return bad;
+    }
+    return '';
+  }
+
+  function finish(btn, err) {
+    A.busy(btn, true, 'Setting up…');
+    var link = (A.S.startLink && A.S.startLink.link) || '';
+    A.call('setup', {
+      kind: W.kind,
+      business: { name: W.business.name, address: W.business.address, prefix: 'R', footer: 'Thank you! Visit again.' },
+      admin: { name: W.admin.name, pin: W.admin.pin, isPartner: false },
+      logo: W.logo ? { image: W.logo.data, w: W.logo.w, h: W.logo.h } : null,
+      link: /^https:\/\/script\.google\.com\//.test(link) ? link : ''
+    }).then(function (d) {
+      A.S.token = d.token; A.store(A.TOKEN_KEY, d.token);
+      A.S.businessName = W.business.name;
+      A.setLogoLocal(d.logo || null, d.logo && W.logo ? W.logo.data : '');
+      invite(d.invite);
+    }).catch(function (e) {
+      A.busy(btn, false);
+      err.textContent = e.message; err.classList.remove('hidden');
+      window.scrollTo(0, 0);
+    });
+  }
+
+  /** After setup: invite the family, then Home. */
+  function invite(inv) {
+    var app = A.clear(A.$('#app'));
+    var holder = h('div');
+    function draw(x) { A.clear(holder).appendChild(Join.inviteCard(x, draw)); }
+    draw(inv);
+    var home = h('button', { class: 'btn block big', type: 'button', text: 'Go to Home' });
+    home.addEventListener('click', function () {
+      A.busy(home, true, 'Opening…');
+      A.loadSnapshot(true).then(function () { A.toast('Welcome to PotLuck.'); }).catch(function (e) { A.busy(home, false); A.toastError(e); });
+    });
+    app.appendChild(h('div', { class: 'auth wide-auth' },
+      A.logoMark({ cls: 'on-auth' }),
+      h('div', { class: 'brand', text: W.business.name }),
+      h('h1', { text: 'Invite your family' }),
+      h('p', { class: 'muted', text: 'Send this to each person. They choose their own name and PIN on their phone, and you approve them on Home. No Google account needed.' }),
+      holder,
+      h('p', { class: 'muted small', text: 'You can do this later from More › Invite people.' }),
+      home));
+    window.scrollTo(0, 0);
+  }
+
+  return { show: show };
+})();
+</script>

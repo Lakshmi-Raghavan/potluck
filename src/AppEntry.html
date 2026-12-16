@@ -66,8 +66,8 @@
 
     if (!chs.length) return A.empty('store', 'No sales channels yet. The Admin can add them in More › Sales channels.');
     if (!items.length) {
-      return h('div', null, A.field('Date', dateIn), A.empty('sales', 'No menu items yet. Add your menu first.',
-        h('button', { class: 'btn primary', text: 'Add a menu item', onclick: function () { go('menu.edit', {}); } })));
+      return h('div', null, A.field('Date', dateIn), A.empty('sales', 'No ' + A.words().items.toLowerCase() + ' yet. Add them first.',
+        h('button', { class: 'btn primary', text: 'Add a ' + A.words().item, onclick: function () { go('menu.edit', {}); } })));
     }
 
     var totals = h('div', { class: 'totals-bar', role: 'status', 'aria-live': 'polite' });
@@ -107,7 +107,7 @@
       if (paidOut[c.id]) return 'a payout covers this day, so reports use the payout';
       return 'after the app\'s fees and taxes, an estimate';
     }
-    function plates(n) { return qty(n) + ' sold'; }
+    function plates(n) { return A.sold(n); }
     function bdRow(name, sub, s, cls) {
       return h('div', { class: 'bd-row' + (cls ? ' ' + cls : '') },
         h('div', { class: 'bd-name' }, h('b', { text: name }), h('span', { text: sub })),
@@ -134,7 +134,7 @@
       A.clear(totals);
       A.add(totals, [
         h('div', { class: 'totals-main' },
-          h('span', null, h('b', { class: 'num', text: qty(s.all.n) }), ' sold'),
+          h('span', null, h('b', { class: 'num', text: qty(s.all.n) }), ' ' + A.words().unit),
           h('span', null, 'We get ', h('span', { class: 'num net', text: money((s.all.g - s.all.c) / 100) }))),
         h('div', { class: 'totals-sub' }, h('span', { class: 'num', text: money(s.all.g / 100) }), ' less ', h('span', { class: 'num', text: money(s.all.c / 100) }), ' fees and taxes (estimate)'),
         dirty ? h('div', { class: 'unsaved' }, A.icon('alert'), 'Not saved yet. Tap Save sales.') : null
@@ -211,7 +211,7 @@
       h('div', { class: 'grid-wrap' }, table),
       A.isAdmin() ? A.iconBtn('btn ghost add-chan', 'plus', 'Add channel', function () { go('channel', { from: A.here() }); }) : null,
       h('div', { class: 'price-tools' }, priceToggle,
-        h('span', { class: 'muted small', text: 'Normal prices are set in More › Menu items.' })),
+        h('span', { class: 'muted small', text: 'Normal prices are set in More › ' + A.words().items + '.' })),
       h('div', { class: 'day-more' }, h('div', null, breakdown,
       receiptLines.length ? h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', { text: 'Also from receipts on this day' })),
@@ -350,7 +350,7 @@
     var dates = Object.keys(by).sort().reverse().slice(0, 60);
     if (!dates.length) return A.empty('calendar', 'No sales yet. Tap Day Sales to add today\'s sales.');
     return h('div', { class: 'card' }, dates.map(function (d) {
-      return A.listItem(fdate(d), qty(by[d].qty) + ' sold', money(by[d].net / 100), function () { go('sales', { view: 'day', date: d }); });
+      return A.listItem(fdate(d), A.sold(by[d].qty), money(by[d].net / 100), function () { go('sales', { view: 'day', date: d }); });
     }));
   }
 
@@ -362,7 +362,7 @@
     var total = list.reduce(function (a, o) { return a + Calc.toPaise(o.amount); }, 0);
     var groups = groupsOf('income', month);
     return h('div', null,
-      h('p', { class: 'muted', text: 'Money that is not from selling menu items (for example a catering advance). It does not touch stock.' }),
+      h('p', { class: 'muted', text: 'Money that is not from selling ' + A.words().items.toLowerCase() + ' (for example a catering advance). It does not touch stock.' }),
       A.iconBtn('btn primary block big', 'plus', 'Add other income', function () { go('income.edit', {}); }),
       h('div', { class: 'mt' }, A.field('Month', ms)),
       h('div', { class: 'card' }, list.length ? [
@@ -457,10 +457,12 @@
     render: function (p) {
       var r = p.id ? A.byId('Expenses', p.id) : null;
       if (p.id && !r) return A.empty('search', 'This entry was not found.');
-      var desc = A.textInput(r ? r.description : (p.desc || ''), { placeholder: 'e.g. Vegetables' });
+      var desc = A.textInput(r ? r.description : (p.desc || ''), { placeholder: 'e.g. ' + (A.words().expenses[0] || 'Vegetables') });
       var recent = {};
       A.rows('Expenses').filter(function (e) { return e.kind === 'everyday'; }).slice(-60).forEach(function (e) { recent[e.description] = true; });
       var quick = Object.keys(recent).slice(-6);
+      // A new business starts with the examples for its kind (Settings › Business details › Words).
+      if (!quick.length) quick = A.words().expenses.slice(0, 6);
       var amt = A.moneyInput(r ? r.amount : '');
       var date = A.dateInput(r ? r.date : A.today());
       var paid = A.paidBySelect(r ? r.paidBy : undefined);
@@ -641,7 +643,7 @@
         h('div', { class: 'btn-row' },
           A.iconBtn('btn', 'link', 'Usage rules', function () { go('stock.rules'); }),
           A.iconBtn('btn', 'plus', 'New stock item', function () { go('stock.edit', {}); })),
-        h('p', { class: 'muted small mt', text: 'Usage rules say what each menu item uses (for example 1 Idli plate uses 1 parcel box). Stock goes down automatically when you enter sales.' }));
+        h('p', { class: 'muted small mt', text: 'Usage rules say what each ' + A.words().item + ' uses (for example 1 Idli plate uses 1 parcel box). Stock goes down automatically when you enter sales.' }));
     }
   });
 
@@ -800,10 +802,10 @@
       var menu = A.menuItems();
       var stock = A.stockItems();
       if (!menu.length || !stock.length) {
-        return A.empty('link', 'Add menu items and stock items first. Then say here what each menu item uses.');
+        return A.empty('link', 'Add ' + A.words().items.toLowerCase() + ' and stock items first. Then say here what each ' + A.words().item + ' uses.');
       }
       return h('div', null,
-        h('p', { class: 'muted', text: 'For each menu item, which stock items does ONE sale use? This applies to all channels. Stock goes down automatically when you enter sales.' }),
+        h('p', { class: 'muted', text: 'For each ' + A.words().item + ', which stock items does ONE sale use? This applies to all channels. Stock goes down automatically when you enter sales.' }),
         menu.map(function (m) {
           var rules = A.rows('UsageRules').filter(function (r) { return r.menuItemId === m.id; });
           var used = {};
@@ -871,7 +873,7 @@
         sm.delivery.length ? sm.delivery.map(function (d) {
           var bits = [];
           if (d.payouts) bits.push('Confirmed by payouts: ' + money(d.confirmed.net) + '.');
-          if (d.estimatedPlates) bits.push('Estimated for ' + qty(d.estimatedPlates) + ' sold with no payout yet: ' + money(d.estimated.net) + '.');
+          if (d.estimatedPlates) bits.push('Estimated for ' + A.sold(d.estimatedPlates) + ' with no payout yet: ' + money(d.estimated.net) + '.');
           return h('div', { class: 'ch-row' },
             h('div', { class: 'ch-top' }, h('b', { text: d.name }), statusPill(d.status), h('span', { class: 'num ch-money', text: money(d.net) })),
             h('div', { class: 'muted small', text: bits.join(' ') || 'Nothing yet.' }));
@@ -969,7 +971,7 @@
         var lines = A.rows('Sales').filter(function (l) { return l.channelId === ch.value && l.date >= from.value && l.date <= to.value; });
         var gross = lines.reduce(function (a, l) { return a + Calc.toPaise(Calc.saleLine(l).gross); }, 0) / 100;
         var pl = lines.reduce(function (a, l) { return a + (Number(l.qty) || 0); }, 0);
-        hint.textContent = from.value && to.value ? 'Day Sales for these dates: ' + qty(pl) + ' sold, customers paid about ' + money(gross) + '. The app\'s A is usually close to this.' : '';
+        hint.textContent = from.value && to.value ? 'Day Sales for these dates: ' + A.sold(pl) + ', customers paid about ' + money(gross) + '. The app\'s A is usually close to this.' : '';
         var others = A.rows('Payouts').filter(function (x) { return x.channelId === ch.value && (!r || x.id !== r.id) && x.fromDate <= to.value && (x.toDate || x.fromDate) >= from.value; });
         overlap.classList.toggle('hidden', !others.length);
         overlap.textContent = others.length ? 'Another ' + channelName(ch.value) + ' payout already covers some of these dates (' + periodText(others[0]) + '). Both will be counted. Check the dates.' : '';

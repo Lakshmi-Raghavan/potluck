@@ -80,6 +80,7 @@ class FakeBook {
     this.id = id;
     this.sheets = [];
     this.drive = (json && json.drive) || { folders: {}, files: {} }; // pictures kept in "Drive"
+    this.props = (json && json.props) || {}; // the script's private properties
     if (json) json.sheets.forEach((s) => this.sheets.push(new FakeSheet(s.name, s.data, s.maxRows)));
     else this.sheets.push(new FakeSheet('Sheet1'));
   }
@@ -89,7 +90,7 @@ class FakeBook {
   getSheets() { return this.sheets.slice(); }
   insertSheet(n) { const s = new FakeSheet(n); this.sheets.push(s); return s; }
   deleteSheet(s) { this.sheets = this.sheets.filter((x) => x !== s); }
-  toJSON() { return { sheets: this.sheets.map((s) => ({ name: s.name, data: s.data, maxRows: s.maxRows })), drive: this.drive }; }
+  toJSON() { return { sheets: this.sheets.map((s) => ({ name: s.name, data: s.data, maxRows: s.maxRows })), drive: this.drive, props: this.props }; }
 }
 
 class FakeBlob {
@@ -166,8 +167,17 @@ function createGlobals(book) {
       createTextOutput: (text) => { const o = { text, mime: 'text/plain', setMimeType: (m) => { o.mime = m; return o; }, getContent: () => text }; return o; }
     },
     DriveApp: fakeDrive(book),
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => (Object.prototype.hasOwnProperty.call(book.props, k) ? book.props[k] : null),
+        setProperty: (k, v) => { book.props[k] = String(v); },
+        deleteProperty: (k) => { delete book.props[k]; }
+      })
+    },
     ScriptApp: {
       getOAuthToken: () => 'fake-token',
+      getScriptId: () => 'fake-script-id',
+      getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/AKfycbPREVIEWpreviewPREVIEW0000000000/exec' }),
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
       newTrigger: () => { const c = { timeBased: () => c, everyWeeks: () => c, onWeekDay: () => c, atHour: () => c, create: () => c }; return c; },
@@ -206,6 +216,7 @@ function createServer(dataFile) {
     ctx,
     book,
     call: (token, action, payload) => JSON.parse(ctx.api(token, action, payload)),
+    run: (src) => vm.runInContext(src, ctx),
     save: () => { if (dataFile) fs.writeFileSync(dataFile, JSON.stringify(book.toJSON())); }
   };
 }

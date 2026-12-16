@@ -630,6 +630,12 @@ var App = (function () {
     if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
     return (words[0][0] + words[1][0]).toUpperCase();
   }
+  /** The business's own words (Settings › Business details): "Menu items" / "Products" / "Courses", "plates" / "pieces"… */
+  function words() {
+    var w = (S.settings && S.settings.words) || {};
+    return { items: w.items || 'Menu items', item: w.item || 'menu item', unit: w.unit || 'sold', expenses: w.expenses || [], bills: w.bills || [] };
+  }
+  function sold(n) { return qty(n) + ' ' + words().unit; }
   function businessName() { return (S.settings && S.settings.business && S.settings.business.name) || S.businessName || ''; }
   function fillLogo(el) {
     clear(el);
@@ -719,18 +725,44 @@ var App = (function () {
   // ------------------------------------------------------------ boot/login
   function start() {
     initHistory();
-    S.token = load(TOKEN_KEY);
-    if (S.token) {
-      loadSnapshot(true).catch(function (e) {
-        if (e.code === 'auth') return;
-        showFatal(e);
-      });
-    } else showEntry();
+    readLink(function (hp) {
+      S.token = load(TOKEN_KEY);
+      S.startLink = hp; // join=CODE, reset=CODE or start=owner&link=… (from an invite or the app)
+      // A PIN reset link always wins: the old login on this phone was ended by the reset.
+      if (hp.reset) { S.token = null; store(TOKEN_KEY, null); }
+      if (S.token) {
+        loadSnapshot(true).then(function () {
+          if (hp.join !== undefined) toast('You are already in ' + (businessName() || 'this business') + '.');
+        }).catch(function (e) {
+          if (e.code === 'auth') return;
+          showFatal(e);
+        });
+      } else if (hp.reset) Join.showReset(hp.reset);
+      else if (hp.join !== undefined) Join.show(hp.join);
+      else if (load(Join.WAIT_KEY)) Join.showWaiting();
+      else showEntry();
+    });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && S.me && !S.pending && Date.now() - S.lastLoad > 120000) {
         refreshData(true);
       }
     });
+  }
+  /** Reads the part of the address after # (an invite or reset link). Never sent to the server as-is. */
+  function readLink(cb) {
+    var done = false;
+    function finish(hash) {
+      if (done) return;
+      done = true;
+      var out = {};
+      String(hash || '').replace(/^#/, '').split('&').forEach(function (kv) {
+        var i = kv.indexOf('=');
+        if (i > 0) { try { out[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) { /* ignore a broken part */ } }
+      });
+      cb(out);
+    }
+    try { google.script.url.getLocation(function (l) { finish(l && l.hash); }); } catch (e) { finish(''); }
+    setTimeout(function () { finish(''); }, 2000);
   }
   function applySnapshot(d) {
     S.me = d.me; S.users = d.users; S.settings = d.settings; S.tables = d.tables; S.today = d.today; S.appVersion = d.version;
@@ -770,7 +802,7 @@ var App = (function () {
     call('setupStatus').then(function (st) {
       S.businessName = st.businessName || '';
       syncLogo(st.logo);
-      if (st.needsSetup) Setup.show();
+      if (st.needsSetup) Setup.show(st);
       else showLogin(msg);
     }).catch(showFatal);
   }
@@ -789,7 +821,9 @@ var App = (function () {
         h('h2', { text: 'Who is this?' }),
         h('div', { class: 'people' }, d.users.map(function (u) {
           return h('button', { class: 'person', type: 'button', onclick: function () { showPin(u, d.businessName); } }, avatar(u), h('span', { text: u.name }));
-        })));
+        })),
+        d.joining ? h('button', { class: 'btn block mt-lg', type: 'button', text: 'New here? Join with a code', onclick: function () { Join.show(''); } }) : null,
+        h('p', { class: 'muted small center mt', text: 'Forgot your PIN? Ask the owner for a PIN reset link.' }));
       app.appendChild(wrap);
     }).catch(showFatal);
   }
@@ -860,7 +894,7 @@ var App = (function () {
     });
     Object.keys(groups).forEach(function (k) {
       var g = groups[k];
-      out.push({ kind: 'sales', tone: 'blue', ico: 'sales', at: g.at, by: g.by, date: g.date, title: 'Day sales for ' + fdate(g.date), right: qty(g.qty) + ' sold', go: g.go });
+      out.push({ kind: 'sales', tone: 'blue', ico: 'sales', at: g.at, by: g.by, date: g.date, title: 'Day sales for ' + fdate(g.date), right: sold(g.qty), go: g.go });
     });
     rows('Expenses').forEach(function (e) {
       out.push({ kind: 'expense', tone: 'peach', ico: 'wallet', at: e.createdAt, by: e.createdBy, date: e.date, title: e.description, right: money(e.amount), go: ['entry.view', { table: 'Expenses', id: e.id }] });
@@ -1175,7 +1209,7 @@ var App = (function () {
     ['Day report', 'report today earning day', 'reports', { view: 'day' }],
     ['Month report', 'report profit month partners shares', 'reports', { view: 'month' }],
     ['Every entry', 'latest recent entries log all', 'entries', {}],
-    ['Menu items', 'menu items prices swiggy zomato', 'menu', {}],
+    [words().items, 'menu items products courses prices swiggy zomato', 'menu', {}],
     ['My photo', 'photo picture avatar profile', 'me', {}],
     ['Download everything (Excel)', 'download excel export', 'download', {}],
     ['More and settings', 'more settings', 'more', {}]
@@ -1212,7 +1246,7 @@ var App = (function () {
     });
     rows('BillTemplates').forEach(function (t) { push(hit(t.name), 'Monthly bill', t.name, 'See every month', 'bill.log', { id: t.id }); });
     stockItems(true).forEach(function (s) { push(hit(s.name), 'Stock', s.name, 'History and purchases', 'stock.item', { id: s.id }); });
-    menuItems(true).forEach(function (m) { push(hit(m.name), 'Menu item', m.name, 'Prices', 'menu.edit', { id: m.id }); });
+    menuItems(true).forEach(function (m) { push(hit(m.name), words().item.charAt(0).toUpperCase() + words().item.slice(1), m.name, 'Prices', 'menu.edit', { id: m.id }); });
     rows('Receipts').forEach(function (r) {
       push(Math.max(hit(r.number), hit(r.customerName)), 'Receipt', r.number + (r.customerName ? ', ' + r.customerName : ''), fdate(r.date) + ', ' + money(r.total), 'receipt.view', { id: r.id });
     });
@@ -1273,7 +1307,7 @@ var App = (function () {
         miniSeg([{ value: 'today', label: 'Today' }, { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }], o.kind,
           function (v) { HOME.period = v; render(); }, 'Show the overview for')),
       h('div', { class: 'tiles' },
-        tile('blue', 'sales', 'Sales', money(o.sales), qty(o.plates) + ' sold'),
+        tile('blue', 'sales', 'Sales', money(o.sales), sold(o.plates)),
         tile('peach', 'wallet', 'Expenses', money(o.spent), o.monthly ? 'With bills and one-time costs' : 'Everyday costs and packing'),
         tile('yellow', 'chart', loss ? 'Loss' : 'Profit', money(o.profit), (o.other ? 'With ' + money(o.other) + ' other income. ' : '') + (o.monthly ? 'So far this month' : 'Before monthly bills'), loss ? 'bad' : '')),
       h('p', { class: 'card-note', text: o.kind === 'today' ? 'Today, ' + fdate(o.from) + '.' : fdate(o.from) + ' to ' + fdate(o.to) + '.' }));
@@ -1302,7 +1336,7 @@ var App = (function () {
         return h('div', { class: 'ch-row' },
           h('div', { class: 'ch-top' }, h('b', { text: c.name }), tag, h('span', { class: 'num ch-money', text: money(c.money) })),
           h('div', { class: 'ch-bar tone-' + ['blue', 'peach', 'yellow', 'green', 'lilac'][i % 5] }, h('span', { style: 'width:' + Math.max(2, Math.round(c.money / max * 100)) + '%' })),
-          h('div', { class: 'muted small', text: qty(c.qty) + ' sold, money we get ' + PERIOD_WORDS[o.kind] }));
+          h('div', { class: 'muted small', text: sold(c.qty) + ', money we get ' + PERIOD_WORDS[o.kind] }));
       }) : empty('sales', 'No sales ' + PERIOD_WORDS[o.kind] + ' yet.'));
   }
   function partnersCard() {
@@ -1386,8 +1420,9 @@ var App = (function () {
               x.st.belowZero ? h('span', { class: 'pill bad', text: 'Below zero' }) : h('span', { class: 'pill warn', text: 'Low' })),
             function () { go('stock.purchase', { stockItemId: x.item.id }); });
         })) : null;
+      var tops = Join.homeCards().concat(lowCard ? [lowCard] : []);
       return h('div', { class: 'wide dash' + (channels().length > 4 ? ' many-ch' : '') },
-        lowCard ? h('div', { class: 'a-alert' }, lowCard) : null,
+        tops.length ? h('div', { class: 'a-alert stack' }, tops) : null,
         h('div', { class: 'a-over' }, overviewCard(o)),
         h('div', { class: 'a-quick' }, quickCard()),
         h('div', { class: 'a-promo' }, promoCard()),
@@ -1435,270 +1470,11 @@ var App = (function () {
     monthSelect: monthSelect, paidBySelect: paidBySelect, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
-    applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, TOKEN_KEY: TOKEN_KEY,
+    applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, load: load, TOKEN_KEY: TOKEN_KEY,
+    showEntry: showEntry, showLogin: showLogin, showFatal: showFatal, words: words, sold: sold, businessName: businessName,
     loadSnapshot: loadSnapshot, logoMark: logoMark, fitImage: fitImage, pictureButton: pictureButton, setLogoLocal: setLogoLocal,
     syncLogo: syncLogo, businessInitials: businessInitials, HOME_ART: HOME_ART, setHomePicLocal: setHomePicLocal, homePicThumb: homePicThumb
   };
 })();
 
-/**
- * First-run setup wizard (shown only when there are no users yet).
- */
-var Setup = (function () {
-  var A = App, h = A.h;
-  var W = {
-    step: 1,
-    business: { name: '', address: '', extra: '', prefix: 'R', footer: 'Thank you! Visit again.' },
-    logo: null, // {data, w, h}, shrunk on this phone
-    admin: { name: '', pin: '', pin2: '', isPartner: true },
-    partners: [{ name: '', pin: '' }],
-    channels: [{ name: 'Shop', commissionPct: 0, kind: 'direct' }],
-    menu: [{ name: '', prices: [] }],
-    stock: [{ name: '', alertLevel: '' }]
-  };
-  var TITLES = ['Your business', 'You (the Admin)', 'Partners', 'Where you sell', 'Menu and stock (optional)'];
-
-  function bind(obj, key, input) {
-    input.addEventListener('input', function () { obj[key] = input.type === 'checkbox' ? input.checked : input.value; });
-    input.addEventListener('change', function () { obj[key] = input.type === 'checkbox' ? input.checked : input.value; });
-    return input;
-  }
-
-  function show(errMsg) {
-    var app = A.clear(A.$('#app'));
-    var body = h('div');
-    var err = h('div', { class: 'error-box' + (errMsg ? '' : ' hidden'), text: errMsg || '' });
-    var b = W.business, ad = W.admin;
-    if (W.step === 1) {
-      A.add(body, [
-        h('p', { class: 'muted', text: 'Welcome to PotLuck! This takes about 3 minutes. You can change everything later in More › Settings.' }),
-        A.field('Business name *', bind(b, 'name', A.textInput(b.name, { maxlength: 120 }))),
-        logoPicker(),
-        A.field('Address *', bind(b, 'address', h('textarea', { value: b.address, rows: 3, maxlength: 400 }))),
-        A.field('Extra details for receipts', bind(b, 'extra', h('textarea', { value: b.extra, rows: 3, maxlength: 600, placeholder: 'For example: FSSAI No. …, GST No. …, Phone …' })),
-          'Printed on every receipt. Type anything you like, one item per line.'),
-        A.field('Receipt number starts with', bind(b, 'prefix', A.textInput(b.prefix, { maxlength: 10 })), 'Example: R-0001'),
-        A.field('Receipt footer', bind(b, 'footer', A.textInput(b.footer, { maxlength: 200 })))
-      ]);
-    } else if (W.step === 2) {
-      A.add(body, [
-        h('p', { class: 'muted', text: 'The Admin can add people, change PINs, settings and partner shares.' }),
-        A.field('Your name *', bind(ad, 'name', A.textInput(ad.name, { maxlength: 60 }))),
-        A.field('Choose a PIN (4 to 6 digits) *', bind(ad, 'pin', h('input', { type: 'password', inputmode: 'numeric', maxlength: 6, value: ad.pin, autocomplete: 'new-password' }))),
-        A.field('Type the PIN again *', bind(ad, 'pin2', h('input', { type: 'password', inputmode: 'numeric', maxlength: 6, value: ad.pin2, autocomplete: 'new-password' }))),
-        h('label', { class: 'check' }, bind(ad, 'isPartner', h('input', { type: 'checkbox', checked: ad.isPartner })),
-          h('span', null, h('b', { text: 'I am also a partner' }), h('br'), h('span', { class: 'muted small', text: 'I get a share of the profit.' })))
-      ]);
-    } else if (W.step === 3) {
-      A.add(body, [
-        h('p', { class: 'muted', text: 'Add the other partners. Each one gets their own name and PIN to log in. Profit is shared equally by default (you can change this later).' }),
-        W.partners.map(function (p, i) {
-          return h('div', { class: 'partner-box' },
-            h('div', { class: 'between' }, h('b', { text: 'Partner ' + (i + 1) }),
-              h('button', { class: 'btn ghost', type: 'button', text: 'Remove', onclick: function () { W.partners.splice(i, 1); show(); } })),
-            A.field('Name', bind(p, 'name', A.textInput(p.name, { maxlength: 60 }))),
-            A.field('PIN (4 to 6 digits)', bind(p, 'pin', h('input', { type: 'text', inputmode: 'numeric', maxlength: 6, value: p.pin, autocomplete: 'off' })),
-              'Tell them their PIN privately. They can be changed later.'));
-        }),
-        h('button', { class: 'btn block', type: 'button', text: '+ Add a partner', onclick: function () { W.partners.push({ name: '', pin: '' }); show(); } })
-      ]);
-    } else if (W.step === 4) {
-      A.add(body, [
-        h('p', { class: 'muted', text: 'Where do you sell? The first one is your own shop or counter; receipts are recorded there. Add the others with the buttons below. You can change all of this later.' }),
-        h('p', { class: 'muted small', text: 'Direct: the money comes straight to you. App: an app that pays you later with a statement, and keeps a commission.' }),
-        W.channels.map(function (c, i) {
-          var kindSel = A.select([{ value: 'direct', label: 'Direct' }, { value: 'platform', label: 'App' }], c.kind || 'direct', { 'aria-label': 'Type of ' + (c.name || 'channel ' + (i + 1)) });
-          kindSel.addEventListener('change', function () {
-            c.kind = kindSel.value;
-            if (c.kind === 'platform' && !Number(c.commissionPct)) c.commissionPct = 30;
-            if (c.kind === 'direct' && Number(c.commissionPct) === 30) c.commissionPct = 0;
-            show();
-          });
-          if (i === 0) kindSel.disabled = true;
-          return h('div', { class: 'partner-box chan-setup' },
-            h('div', { class: 'chan-setup-row' },
-              A.field(i === 0 ? 'Name (receipts go here)' : 'Name', bind(c, 'name', A.textInput(c.name, { maxlength: 60, placeholder: 'e.g. Instagram orders' }))),
-              i > 0 ? h('button', { class: 'x-btn', type: 'button', 'aria-label': 'Remove ' + (c.name || 'channel ' + (i + 1)), onclick: function () { W.channels.splice(i, 1); show(); } }, A.icon('x')) : null),
-            h('div', { class: 'inline-fields' },
-              A.field('Type', kindSel),
-              A.field(c.kind === 'platform' ? 'Commission %' : 'Fee % (optional)', bind(c, 'commissionPct', A.moneyInput(c.commissionPct)))));
-        }),
-        W.channels.length < 10 ? h('div', { class: 'quick-add' },
-          h('div', { class: 'label', text: 'Add' }),
-          h('div', { class: 'chip-row' }, [['Swiggy', 'platform', 30], ['Zomato', 'platform', 30], ['Instagram', 'direct', 0], ['WhatsApp', 'direct', 0], ['Phone orders', 'direct', 0]]
-            .filter(function (q) { return !W.channels.some(function (c) { return String(c.name).trim().toLowerCase() === q[0].toLowerCase(); }); })
-            .map(function (q) {
-              return h('button', { type: 'button', class: 'chip', onclick: function () { W.channels.push({ name: q[0], kind: q[1], commissionPct: q[2] }); show(); } }, A.icon('plus'), h('span', { text: q[0] }));
-            })
-            .concat([h('button', { type: 'button', class: 'chip', onclick: function () {
-              W.channels.push({ name: '', kind: 'direct', commissionPct: 0 }); show();
-              var ins = A.$('#app').querySelectorAll('.chan-setup input[type=text]'); if (ins.length) ins[ins.length - 1].focus();
-            } }, A.icon('plus'), h('span', { text: 'Other (type a name)' }))])))
-          : h('p', { class: 'muted small', text: 'That is 10 channels, the most PotLuck can show.' })
-      ]);
-    } else {
-      var chs = W.channels.filter(function (c) { return String(c.name).trim(); });
-      A.add(body, [
-        h('p', { class: 'muted', text: 'You can skip this and add them later in More › Menu items.' }),
-        h('h3', { text: 'Menu items and their prices' }),
-        h('p', { class: 'muted small', text: 'Type the price customers pay on each channel. Leave a box empty to use the ' + (chs[0] ? chs[0].name : 'shop') + ' price.' }),
-        W.menu.map(function (m, i) {
-          m.prices = m.prices || [];
-          return h('div', { class: 'partner-box' },
-            h('div', { class: 'inline-fields end' },
-              A.field('Item ' + (i + 1), bind(m, 'name', A.textInput(m.name, { placeholder: 'e.g. Idli plate', maxlength: 80 }))),
-              W.menu.length > 1 ? h('div', { class: 'field x-col' }, h('button', { class: 'x-btn', type: 'button', 'aria-label': 'Remove item ' + (i + 1), onclick: function () { W.menu.splice(i, 1); show(); } }, A.icon('x'))) : null),
-            h('div', { class: 'price-boxes' }, chs.map(function (c, ci) {
-              var inp = A.moneyInput(m.prices[ci] === undefined ? '' : m.prices[ci], { placeholder: ci ? 'Same' : '₹', 'aria-label': (m.name || 'Item ' + (i + 1)) + ' price on ' + c.name });
-              inp.addEventListener('input', function () { m.prices[ci] = inp.value; });
-              return A.field(c.name + ' ₹', inp);
-            })));
-        }),
-        h('button', { class: 'btn block', type: 'button', text: '+ Another menu item', onclick: function () { W.menu.push({ name: '', prices: [] }); show(); } }),
-        h('h3', { class: 'mt-lg', text: 'Packing stock (name and low-stock alert)' }),
-        W.stock.map(function (s) {
-          return h('div', { class: 'inline-fields' },
-            A.field('', bind(s, 'name', A.textInput(s.name, { placeholder: 'e.g. Parcel box' }))),
-            h('div', { class: 'fixed-col' }, A.field('', bind(s, 'alertLevel', A.qtyInput(s.alertLevel, { placeholder: 'Warn at' })))));
-        }),
-        h('button', { class: 'btn block', type: 'button', text: '+ Another stock item', onclick: function () { W.stock.push({ name: '', alertLevel: '' }); show(); } })
-      ]);
-    }
-
-    var next = h('button', { class: 'btn primary', type: 'button', text: W.step === 5 ? 'Finish setup' : 'Next' });
-    next.addEventListener('click', function () {
-      var problem = check(W.step);
-      if (problem) { err.textContent = problem; err.classList.remove('hidden'); window.scrollTo(0, 0); return; }
-      if (W.step < 5) { W.step++; show(); window.scrollTo(0, 0); return; }
-      finish(next, err);
-    });
-    app.appendChild(h('div', { class: 'auth' },
-      h('div', { class: 'brand', text: 'PotLuck' }),
-      h('div', { class: 'steps' }, [1, 2, 3, 4, 5].map(function (i) { return h('span', { class: i <= W.step ? 'on' : '' }); })),
-      h('h1', { text: 'Step ' + W.step + ' of 5: ' + TITLES[W.step - 1] }),
-      err, body,
-      h('div', { class: 'btn-row mt-lg' },
-        W.step > 1 ? h('button', { class: 'btn', type: 'button', text: 'Back', onclick: function () { W.step--; show(); } }) : null,
-        next)));
-  }
-
-  /** Step 1: an optional logo, shown as it will look. */
-  function logoPicker() {
-    var box = h('div', { class: 'field logo-field' });
-    function draw(msg) {
-      A.clear(box);
-      A.add(box, [
-        h('span', { class: 'field-label', text: 'Your logo (optional)' }),
-        h('div', { class: 'logo-pick' },
-          h('div', { class: 'logo-preview' + (W.logo ? '' : ' empty') },
-            W.logo ? h('img', { src: W.logo.data, alt: 'Your logo' }) : h('span', { class: 'logo-initials', text: A.businessInitials(W.business.name) })),
-          h('div', { class: 'logo-actions' },
-            A.pictureButton(W.logo ? 'Change logo' : 'Upload your logo', function (f) {
-              draw('Getting it ready…');
-              A.fitImage(f, 400).then(function (x) { W.logo = x; draw(); }).catch(function (e) { draw(e.message); });
-            }),
-            W.logo ? h('button', { type: 'button', class: 'btn ghost', text: 'Remove', onclick: function () { W.logo = null; draw(); } }) : null)),
-        h('span', { class: 'hint', text: msg || 'A photo from your gallery or a file. Any shape. Without one, your initials are shown.' })
-      ]);
-    }
-    draw();
-    return box;
-  }
-
-  function check(step) {
-    var pinOk = function (p) { return /^\d{4,6}$/.test(String(p || '')); };
-    if (step === 1) {
-      if (!W.business.name.trim()) return 'Please enter the business name.';
-      if (!W.business.address.trim()) return 'Please enter the address.';
-    }
-    if (step === 2) {
-      if (!W.admin.name.trim()) return 'Please enter your name.';
-      if (!pinOk(W.admin.pin)) return 'Your PIN must be 4 to 6 digits.';
-      if (W.admin.pin !== W.admin.pin2) return 'The two PINs are not the same.';
-    }
-    if (step === 3) {
-      var names = {}; names[W.admin.name.trim().toLowerCase()] = true;
-      for (var i = 0; i < W.partners.length; i++) {
-        var p = W.partners[i];
-        if (!p.name.trim() && !p.pin) continue;
-        if (!p.name.trim()) return 'Please enter a name for partner ' + (i + 1) + '.';
-        if (!pinOk(p.pin)) return 'The PIN for ' + p.name + ' must be 4 to 6 digits.';
-        var k = p.name.trim().toLowerCase();
-        if (names[k]) return 'Two people have the name ' + p.name + '. Please make them different.';
-        names[k] = true;
-      }
-    }
-    if (step === 4) {
-      var any = W.channels.filter(function (c) { return String(c.name).trim(); });
-      if (!any.length) return 'Please add at least one place where you sell.';
-      if (any.length > 10) return 'Please keep it to 10 channels.';
-      var seen = {};
-      for (var d = 0; d < any.length; d++) {
-        var key = String(any[d].name).trim().toLowerCase();
-        if (seen[key]) return 'Two channels are called ' + any[d].name + '. Please make them different.';
-        seen[key] = true;
-      }
-      for (var j = 0; j < any.length; j++) {
-        var pct = A.parseNum(any[j].commissionPct === '' ? 0 : any[j].commissionPct);
-        if (isNaN(pct) || pct < 0 || pct > 100) return 'The % for ' + any[j].name + ' must be between 0 and 100.';
-      }
-    }
-    if (step === 5) {
-      for (var k2 = 0; k2 < W.menu.length; k2++) {
-        var m = W.menu[k2];
-        if (!m.name.trim()) continue;
-        var ps = m.prices || [];
-        if (isNaN(A.parseNum(ps[0]))) return 'Please enter the ' + (W.channels[0] ? W.channels[0].name : 'shop') + ' price for ' + m.name + '.';
-        for (var pi = 1; pi < ps.length; pi++) if (String(ps[pi] || '').trim() !== '' && isNaN(A.parseNum(ps[pi]))) return 'Please check the prices for ' + m.name + '.';
-      }
-    }
-    return '';
-  }
-
-  function finish(btn, err) {
-    A.busy(btn, true, 'Setting up…');
-    var payload = {
-      business: W.business,
-      admin: { name: W.admin.name, pin: W.admin.pin, isPartner: W.admin.isPartner },
-      partners: W.partners.filter(function (p) { return p.name.trim(); }),
-      channels: W.channels.filter(function (c) { return String(c.name).trim(); }).map(function (c) { return { name: c.name, kind: c.kind === 'platform' ? 'platform' : 'direct', commissionPct: A.parseNum(c.commissionPct === '' ? 0 : c.commissionPct) }; }),
-      menu: W.menu.filter(function (m) { return m.name.trim(); }).map(function (m) {
-        var named = W.channels.filter(function (c) { return String(c.name).trim(); });
-        var prices = named.map(function (c, ci) { var v = (m.prices || [])[ci]; return v === undefined || String(v).trim() === '' ? null : A.parseNum(v); });
-        return { name: m.name, shopPrice: prices[0], prices: prices };
-      }),
-      stock: W.stock.filter(function (s) { return s.name.trim(); }).map(function (s) { return { name: s.name, alertLevel: A.parseNum(s.alertLevel) || 0, unit: 'pcs' }; }),
-      logo: W.logo ? { image: W.logo.data, w: W.logo.w, h: W.logo.h } : null
-    };
-    A.call('setup', payload).then(function (d) {
-      A.S.token = d.token; A.store(A.TOKEN_KEY, d.token);
-      A.S.businessName = W.business.name;
-      A.setLogoLocal(d.logo || null, d.logo && W.logo ? W.logo.data : '');
-      done();
-    }).catch(function (e) {
-      A.busy(btn, false);
-      err.textContent = e.message; err.classList.remove('hidden');
-      window.scrollTo(0, 0);
-    });
-  }
-
-  /** The finish screen: the business as it will look, then Home. */
-  function done() {
-    var app = A.clear(A.$('#app'));
-    var go = h('button', { class: 'btn primary block big', type: 'button', text: 'Open Home' });
-    go.addEventListener('click', function () {
-      A.busy(go, true, 'Opening…');
-      A.loadSnapshot(true).then(function () { A.toast('Welcome to PotLuck.'); }).catch(function (e) { A.busy(go, false); A.toastError(e); });
-    });
-    app.appendChild(h('div', { class: 'auth done' },
-      A.logoMark({ cls: 'on-auth' }),
-      h('div', { class: 'brand', text: W.business.name }),
-      h('h1', { text: 'All set!' }),
-      h('p', { class: 'muted', text: 'Everyone can now log in with their name and PIN. Tip: load practice data from More › Sample data to try things out first.' }),
-      go));
-    go.focus();
-  }
-
-  return { show: show };
-})();
 </script>

@@ -151,6 +151,7 @@ function handlers_() {
     defineExportHandlers_();   // Export.js
     defineSampleHandlers_();   // Sample.js
     defineFileHandlers_();     // Files.js
+    defineJoinHandlers_();     // Join.js
   }
   return HANDLERS;
 }

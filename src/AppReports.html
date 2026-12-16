@@ -21,7 +21,7 @@
     var loss = r.profit !== undefined ? r.profit < 0 : r.earning < 0, v = r.profit !== undefined ? r.profit : r.earning;
     return h('section', { class: 'report-tiles', 'aria-label': label },
       h('div', { class: 'tiles' },
-        A.tile('blue', 'sales', 'Sales', money(r.salesMoney), qty(r.plates) + ' sold'),
+        A.tile('blue', 'sales', 'Sales', money(r.salesMoney), A.sold(r.plates)),
         A.tile('peach', 'wallet', 'Expenses', money(spent), spentSub),
         A.tile('yellow', 'chart', (loss ? 'Loss' : label), money(v), note, loss ? 'bad' : '')));
   }
@@ -54,15 +54,15 @@
     var out = [];
     var counter = m.counter;
     out.push(section('Direct sales', counter.channels.length ? [
-      counter.channels.map(function (c) { return A.listItem(c.name, qty(c.qty) + ' sold' + (c.commission ? ', less ' + money(c.commission) + ' fees' : ''), money(c.net)); }),
+      counter.channels.map(function (c) { return A.listItem(c.name, A.sold(c.qty) + (c.commission ? ', less ' + money(c.commission) + ' fees' : ''), money(c.net)); }),
       kv('Direct sales', money(counter.net), 'total')
     ] : h('p', { class: 'muted', text: 'No counter sales.' })));
     if (m.delivery.length) {
       out.push(section('Apps and platforms', [
         m.delivery.map(function (d) {
-          var bits = [qty(d.plates) + ' sold.'];
+          var bits = [A.sold(d.plates) + '.'];
           if (d.payouts) bits.push('Confirmed by payouts: ' + money(d.confirmed.net) + '.');
-          if (d.estimatedPlates) bits.push('Estimate for ' + qty(d.estimatedPlates) + ' sold with no payout yet: ' + money(d.estimated.net) + '.');
+          if (d.estimatedPlates) bits.push('Estimate for ' + A.sold(d.estimatedPlates) + ' with no payout yet: ' + money(d.estimated.net) + '.');
           return h('div', { class: 'item static' },
             h('div', { class: 'grow' }, h('div', { class: 'title block-head' }, h('span', { text: d.name }), A.ui.statusPill(d.status)), h('div', { class: 'meta', text: bits.join(' ') })),
             h('div', { class: 'num right', text: money(d.net) }));

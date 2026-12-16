@@ -272,7 +272,7 @@ test('partner photos: own or Admin only, checked, never in the log or before log
   // the login screen never shows photos
   assert.ok(!('photo' in ok(s.call(null, 'loginOptions', {})).users[0]));
   // the activity log keeps neither the photo nor a PIN hash, even when the Admin edits a person
-  ok(s.call(token, 'users.save', { id: kiran, name: 'Kiran', role: 'Member', isPartner: true, active: true, pin: '5555' }));
+  ok(s.call(token, 'users.save', { id: kiran, name: 'Kiran', role: 'Member', isPartner: true, active: true }));
   const audit = JSON.stringify(s.book.getSheetByName('Audit').data);
   assert.ok(!audit.includes('AAAAAAAAAA'), 'no photo data in the log');
   assert.ok(!audit.includes('pinHash') && !audit.includes('"salt"'), 'no PIN hash in the log');

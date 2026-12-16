@@ -22,7 +22,10 @@ var SCHEMA = {
     id: 'text', name: 'text', salt: 'text', pinHash: 'text', role: 'text', active: 'bool',
     isPartner: 'bool', sharePct: 'num', failedCount: 'num', lockedUntil: 'num',
     createdAt: 'text', updatedAt: 'text', isSample: 'bool',
-    photo: 'text' // a small 128x128 JPEG (data URL), shrunk on the phone; private like the rest of this tab
+    photo: 'text', // a small 128x128 JPEG (data URL), shrunk on the phone; private like the rest of this tab
+    // 2.0: joining with a code. status: 'active' (or empty, before 2.0), 'pending' (waiting for the
+    // Admin) or 'rejected'. Only hashes of the waiting phone's token and of a PIN reset link are kept.
+    status: 'text', joinedAt: 'text', joinTokenHash: 'text', resetHash: 'text', resetUntil: 'num'
   } },
   Sessions: { system: true, cols: { tokenHash: 'text', userId: 'text', createdAt: 'text', expiresAt: 'num' } },
   Audit: { system: true, cols: {
@@ -80,7 +83,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '1.3';
+var SCHEMA_VERSION = '1.9';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

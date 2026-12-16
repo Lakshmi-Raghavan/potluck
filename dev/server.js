@@ -54,6 +54,7 @@ const SHIM = `
   window.addEventListener('popstate', function (e) { if (handler) handler({ state: e.state }); });
   window.google = { script: {
     run: runner(null, null),
+    url: { getLocation: function (cb) { setTimeout(function () { cb({ hash: location.hash.slice(1), parameter: {}, parameters: {} }); }, 0); } },
     history: {
       push: function (state, q, hash) { history.pushState(state, '', '#' + (hash || '')); },
       replace: function (state, q, hash) { history.replaceState(state, '', '#' + (hash || '')); },
