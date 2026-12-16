@@ -226,7 +226,44 @@
       }
       function offerNow() { return { type: offer.type, value: A.parseNum(offerValue.value) || 0, label: offerLabel.value }; }
       var mode = '';
-      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }], '', function (v) { mode = v; });
+      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }], '', function (v) {
+        mode = v; cashCard.classList.toggle('hidden', v !== 'Cash'); drawChange();
+        if (v === 'Cash') setTimeout(function () { received.focus(); }, 30);
+      });
+      // 2.0: cash change. What the customer handed over, and the change to give back, worked out as you type.
+      var received = A.moneyInput('', { placeholder: '₹', 'aria-label': 'Amount received from customer', class: 'cash-in' });
+      var changeOut = h('div', { class: 'change-out', 'aria-live': 'polite' });
+      function totalNow() {
+        return Calc.receiptTotals(lines.map(function (l) { return { qty: A.parseNum(l.qty) || 0, rate: A.parseNum(l.rate) || 0 }; }), offerNow()).total;
+      }
+      function cashNow() {
+        if (mode !== 'Cash' || !received.value.trim()) return null;
+        return Calc.cashChange(totalNow(), A.parseNum(received.value));
+      }
+      function drawChange() {
+        A.clear(changeOut);
+        changeOut.className = 'change-out';
+        if (mode !== 'Cash') return;
+        if (!received.value.trim()) { changeOut.appendChild(h('span', { class: 'muted', text: 'Type what the customer gave, or tap a note.' })); return; }
+        var c = cashNow();
+        if (!c) { changeOut.classList.add('bad'); changeOut.appendChild(h('span', { text: 'Please type a number.' })); return; }
+        if (c.short) {
+          changeOut.classList.add('bad');
+          A.add(changeOut, [h('span', { class: 'change-label', text: 'Short by' }), h('span', { class: 'change-amt num', text: money(c.short) })]);
+        } else {
+          changeOut.classList.add('good');
+          A.add(changeOut, [h('span', { class: 'change-label', text: c.exact ? 'Exact amount. No change.' : 'Change to return' }), c.exact ? null : h('span', { class: 'change-amt num', text: money(c.change) })]);
+        }
+      }
+      received.addEventListener('input', drawChange);
+      var cashCard = h('section', { class: 'card cash-card hidden' },
+        h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Amount received from customer' }), received),
+        h('div', { class: 'note-row', role: 'group', 'aria-label': 'Quick amounts' },
+          [50, 100, 200, 500, 2000].map(function (n) {
+            return h('button', { type: 'button', class: 'chip', text: '₹' + n, onclick: function () { received.value = String(n); drawChange(); } });
+          }),
+          h('button', { type: 'button', class: 'chip', text: 'Exact amount', onclick: function () { received.value = String(totalNow()); drawChange(); } })),
+        changeOut);
       var cname = A.textInput('', { placeholder: 'Optional', maxlength: 80 });
       var cphone = h('input', { type: 'tel', placeholder: 'Optional', maxlength: 20, autocomplete: 'off' });
       var extra = h('textarea', { rows: 3, maxlength: 600, value: B.extra || '' });
@@ -267,6 +304,7 @@
           : !o.value ? 'No offer. Type an amount to give one.'
           : 'Printed as: ' + Calc.offerText(o.label, o.type, o.value);
         offerHint.classList.toggle('warn-text', /^(Please|A percent|Only)/.test(offerHint.textContent));
+        if (typeof drawChange === 'function' && received) drawChange();
         A.clear(totalBox);
         // On a laptop this card is a small picture of the receipt; on a phone only the totals show.
         var shown = lines.filter(function (l) { return String(l.description).trim() || A.parseNum(l.rate); });
@@ -330,10 +368,17 @@
           if (!(A.parseNum(clean[i].qty) > 0)) return A.ui.fail('Please check the quantity for ' + clean[i].description + '.');
           if (isNaN(A.parseNum(clean[i].rate)) || A.parseNum(clean[i].rate) < 0) return A.ui.fail('Please enter the rate for ' + clean[i].description + '.');
         }
+        var c = cashNow();
+        if (mode === 'Cash' && received.value.trim() && !c) return A.ui.fail('Please check the amount received.');
+        var ask = c && c.short ? A.confirmBox('The customer gave ' + money(c.received) + ', which is short by ' + money(c.short) + '. Make the receipt anyway?', 'Make it anyway', true) : Promise.resolve(true);
+        ask.then(function (yes) { if (yes) send(); });
+      });
+      function send() {
+        var c = cashNow();
         A.busy(makeBtn, true, 'Making the PDF… (a few seconds)');
         A.track(A.call('receipt.make', {
           lines: clean.map(function (l) { return { description: l.description, qty: A.parseNum(l.qty), rate: A.parseNum(l.rate), menuItemId: l.menuItemId }; }),
-          offer: offerNow(), paymentMode: mode, customerName: cname.value, customerPhone: cphone.value,
+          offer: offerNow(), paymentMode: mode, cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
           extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
           packing: packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
         })).then(function (d) {
@@ -342,7 +387,7 @@
           else if (d.pdfError) A.toast(d.pdfError, { error: true });
           go('receipt.view', { id: d.receipt.id }, { replace: true });
         }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
-      });
+      }
 
       return A.split([datalist,
         h('p', { class: 'muted', text: 'This is a simple receipt, not a GST tax invoice.' }),
@@ -358,6 +403,7 @@
           h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
           packNote, packEditor, refill),
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips),
+        cashCard,
         h('div', { class: 'inline-fields' }, A.field('Customer name', cname), A.field('Phone', cphone)),
         A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
         A.field('Paper size', size),
@@ -400,7 +446,8 @@
         h('div', { class: 'card' },
           kv('Receipt No.', r.number), kv('Date and time', fdate(r.date) + ' ' + r.time),
           r.customerName ? kv('Customer', r.customerName) : null, r.customerPhone ? kv('Phone', r.customerPhone) : null,
-          kv('Made by', A.userName(r.createdBy)), r.paymentMode ? kv('Payment mode', r.paymentMode) : null,
+          kv('Made by', A.userName(r.createdBy)), r.paymentMode ? kv('Paid by', r.paymentMode) : null,
+          r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived != null ? [kv('Cash received', money(r.cashReceived)), kv('Change returned', money(r.changeReturned || 0))] : null,
           kv('Recorded in sales', r.recordSales ? 'Yes' : 'No')),
         h('div', { class: 'card' },
           r.lines.map(function (l, i) {

@@ -76,7 +76,9 @@ var SCHEMA = {
     packing: 'json', // [{stockItemId, qty}] chosen on Make Receipt; for us only, never printed
     // The offer: 'flat' (₹ off) or 'percent' (% off the subtotal), what was typed, and its label.
     // `discount` keeps the money taken off. Receipts made before 1.3 have only `discount`.
-    offerType: 'text', offerValue: 'num', offerLabel: 'text'
+    offerType: 'text', offerValue: 'num', offerLabel: 'text',
+    // 2.0: cash only. What the customer handed over, and the change given back (blank for UPI and card).
+    cashReceived: 'num', changeReturned: 'num'
   } }
 };
 

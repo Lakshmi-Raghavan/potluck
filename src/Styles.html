@@ -968,6 +968,16 @@ details.how li::marker { color: var(--color-accent-text); font-weight: 700; }
 .inline-fields > .field { flex: 1 1 0; min-width: 0; }
 .inline-fields.wrap { flex-wrap: wrap; }
 .inline-fields.wrap > .field { flex: 1 1 10rem; }
+/* cash change on Make Receipt */
+.cash-card .field { margin-bottom: var(--space-xs); }
+.cash-in { font-size: var(--text-xl); font-weight: 700; }
+.note-row { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: var(--space-xs) 0 var(--space-sm); }
+.note-row .chip { min-height: var(--tap); min-width: 4.25rem; font-weight: 700; }
+.change-out { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); padding: var(--space-md); border-radius: var(--radius-control); background: var(--color-paper); }
+.change-out.good { background: var(--color-good-soft); color: var(--color-good); }
+.change-out.bad { background: var(--color-bad-soft); color: var(--color-bad); }
+.change-label { font-weight: 700; font-size: var(--text-lg); }
+.change-amt { font-weight: 800; font-size: var(--text-3xl); line-height: 1.1; }
 .link-box { display: flex; gap: var(--space-xs); align-items: stretch; }
 .link-box input { flex: 1; min-width: 0; font-size: var(--text-sm); }
 </style>

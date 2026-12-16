@@ -643,6 +643,18 @@ function CalcFactory() {
    *   percent: takes off value% of the subtotal, rounded to the nearest paisa (0 to 100%).
    * Never more than the subtotal, so the total never goes below ₹0.
    */
+  /**
+   * Cash change (2.0). received: what the customer handed over (rupees).
+   * Worked out in paise, so ₹100 for ₹48.99 is exactly ₹51.01 change.
+   * { received, change, short, exact }: change when they gave more, short when they gave less.
+   */
+  function cashChange(total, received) {
+    var t = toPaise(total), r = toPaise(received);
+    if (isNaN(r) || r < 0) return null;
+    var d = r - t;
+    return { received: fromPaise(r), change: fromPaise(Math.max(d, 0)), short: fromPaise(Math.max(-d, 0)), exact: d === 0 };
+  }
+
   function receiptTotals(lines, offer) {
     var sub = 0;
     var out = (lines || []).map(function (l) {
@@ -723,7 +735,7 @@ function CalcFactory() {
     payoutShare: function (p, from, to) { return statement(payoutShare(p, from, to)); }, channelRates: channelRates,
     estimatePayout: estimatePayout, salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
     partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
-    isPlatform: isPlatform, receiptTotals: receiptTotals, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords
+    isPlatform: isPlatform, receiptTotals: receiptTotals, cashChange: cashChange, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords
   };
 }
 

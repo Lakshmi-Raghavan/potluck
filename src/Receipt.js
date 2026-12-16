@@ -78,6 +78,20 @@ function receiptMaker_(r) {
   return u ? u.name : '';
 }
 
+/**
+ * The lines printed under Total (2.0): "Paid by: Cash", then for cash, what was
+ * received and the change returned. UPI and card print only "Paid by".
+ */
+function receiptPaid_(r) {
+  if (!r.paymentMode) return [];
+  var out = [['Paid by', r.paymentMode]];
+  if (r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived !== null && r.cashReceived !== undefined && !isNaN(Number(r.cashReceived))) {
+    out.push(['Cash received', Calc.formatINR(Number(r.cashReceived))]);
+    out.push(['Change returned', Calc.formatINR(Number(r.changeReturned) || 0)]);
+  }
+  return out;
+}
+
 /** 13:19 -> "1:19 pm" */
 function receiptTime_(t) {
   var m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
@@ -97,7 +111,6 @@ function receiptLayout_(r) {
   var info = [];
   if (r.customerName) info.push(['Customer', r.customerName]);
   if (r.customerPhone) info.push(['Phone', r.customerPhone]);
-  if (r.paymentMode) info.push(['Payment mode', r.paymentMode]);
   var maker = receiptMaker_(r);
   if (maker) info.push(['Made by', maker]);
   var totals = [];
@@ -117,6 +130,7 @@ function receiptLayout_(r) {
     count: (r.lines || []).reduce(function (a, l) { return a + Number(l.qty || 0); }, 0),
     totals: totals,
     total: Calc.formatINR(t.total),
+    paid: receiptPaid_(r),
     words: v.words,
     footer: b.footer || '',
     note: 'This is a computer-generated receipt.'
@@ -157,7 +171,7 @@ function receiptHtml_(r) {
     '.items .q{text-align:right;padding-right:6pt}' +
     '.items .sub td{border-bottom:0;padding-top:0}' +
     '.items .nm{padding-right:6pt}' +
-    '.tot{margin-top:6pt}.tot td{padding:3pt 0}.tot td.v{text-align:right}' +
+    '.tot{margin-top:6pt}.tot td{padding:3pt 0}.tot td.v{text-align:right}.paid{margin-top:2pt}.paid td{padding:1.5pt 0}.paid tr:first-child td.v{font-weight:bold}' +
     '.grand td{border-top:1.2pt solid ' + RECEIPT_INK_ + ';border-bottom:3pt double ' + RECEIPT_INK_ + ';font-size:' + size.total + 'pt;font-weight:bold;padding:6pt 0}' +
     '.words{margin:8pt 0 0;font-style:italic}' +
     '.foot{margin-top:14pt;padding-top:9pt;border-top:.6pt dashed ' + RECEIPT_RULE_ + '}' +
@@ -184,7 +198,10 @@ function receiptHtml_(r) {
   }
   var tot = '<table class="tot">' + L.totals.map(function (x) {
     return '<tr><td class="muted">' + e(x[0]) + '</td><td class="v n">' + e(x[1]) + '</td></tr>';
-  }).join('') + '<tr class="grand"><td>Total</td><td class="v n">' + e(L.total) + '</td></tr></table>';
+  }).join('') + '<tr class="grand"><td>Total</td><td class="v n">' + e(L.total) + '</td></tr></table>' +
+    (L.paid.length ? '<table class="tot paid">' + L.paid.map(function (x, i) {
+      return '<tr><td class="muted">' + e(x[0]) + (i ? '' : ':') + '</td><td class="v' + (i ? ' n' : '') + '">' + e(x[1]) + '</td></tr>';
+    }).join('') + '</table>' : '');
 
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + e('Receipt ' + L.number) + '</title><style>' + css + '</style></head><body>' +
     (L.isVoid ? '<div class="void">VOID: ' + e(L.voidReason) + '</div>' : '') +
@@ -362,6 +379,13 @@ function receiptPdfDoc_(r) {
     cell(grand.getCell(0, 0), 'Total', { bold: true, size: size.total, padY: 5 });
     cell(grand.getCell(0, 1), L.total, { bold: true, size: size.total, mono: true, align: A.RIGHT, padY: 5 });
     para(dashes(W, 6).replace(/-/g, '='), { mono: true, size: 6, color: RECEIPT_INK_, after: 6, line: 1 });
+    // Paid by (and for cash: received and change)
+    if (L.paid.length) {
+      ledger(L.paid.map(function (x, i) { return [i ? x[0] : x[0] + ':', x[1]]; }), [W - tw, tw], function (i, ci) {
+        return ci === 0 ? { color: RECEIPT_MUTED_ } : { mono: i > 0, bold: i === 0, align: A.RIGHT };
+      });
+      para('', { size: 4, after: 4 });
+    }
 
     para(L.words, { align: A.CENTER, italic: true, size: size.small, after: 10 });
     dashLine({ after: 6 });
@@ -426,6 +450,13 @@ function defineReceiptHandlers_() {
       var now = new Date();
       var pageSize = ['A5', 'A4', '80mm'].indexOf(p.pageSize) >= 0 ? p.pageSize : getSetting_('pageSize', 'A5');
       var mode = ['Cash', 'UPI', 'Card'].indexOf(p.paymentMode) >= 0 ? p.paymentMode : '';
+      // 2.0: cash received and change. Only for cash, and only if a number was typed.
+      var cash = null;
+      if (mode === 'Cash' && p.cashReceived !== undefined && p.cashReceived !== null && p.cashReceived !== '') {
+        var got = num_(p.cashReceived);
+        if (isNaN(got) || got < 0 || got > 10000000) throw userError_('Please check the amount received from the customer.');
+        cash = Calc.cashChange(totals.total, got);
+      }
       var stamp = Auth.stamp();
       var r = {
         id: Auth.randomId(), number: Calc.receiptNumber(business.prefix, seq), seq: seq,
@@ -437,6 +468,7 @@ function defineReceiptHandlers_() {
         business: { name: business.name, address: business.address, footer: business.footer,
           logo: getSetting_('receiptLogo', true) !== false && logoMeta_() ? (function (m) { return { id: m.id, mime: m.mime, w: m.w, h: m.h }; })(logoMeta_()) : null },
         pageSize: pageSize, recordSales: !!p.recordSales, status: 'active', voidReason: '', packing: packing,
+        cashReceived: cash ? cash.received : '', changeReturned: cash ? cash.change : '',
         createdBy: user.id, createdAt: stamp, updatedBy: '', updatedAt: '', deleted: false, isSample: false
       };
       Db.insert('Receipts', [r]);

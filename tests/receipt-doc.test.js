@@ -89,3 +89,63 @@ for (const size of ['A5', 'A4', '80mm']) {
     assert.equal(made.receipt.number, 'R-0001');
   });
 }
+
+// ------------------------------------------------------------ 2.0: cash change
+test('cash change: change, exact, short, paise rounding', () => {
+  const s = createServer(null);
+  const Calc = s.ctx.Calc;
+  assert.deepEqual({ ...Calc.cashChange(49, 100) }, { received: 100, change: 51, short: 0, exact: false });
+  assert.deepEqual({ ...Calc.cashChange(170, 170) }, { received: 170, change: 0, short: 0, exact: true });
+  assert.deepEqual({ ...Calc.cashChange(170, 150) }, { received: 150, change: 0, short: 20, exact: false });
+  // worked out in paise: no 0.1 + 0.2 surprises
+  assert.equal(Calc.cashChange(48.99, 100).change, 51.01);
+  assert.equal(Calc.cashChange(0.3, 0.5).change, 0.2);
+  assert.equal(Calc.cashChange(99.995, 100).change, 0, '₹99.995 rounds to ₹100.00');
+  assert.equal(Calc.cashChange(10, -1), null);
+});
+
+for (const size of ['A5', 'A4', '80mm']) {
+  test('cash and UPI receipts print "Paid by" under Total, both PDF methods (' + size + ')', () => {
+    const s = createServer(null);
+    const { token } = JSON.parse(s.ctx.api(null, 'setup', {
+      business: { name: 'Test Kitchen', address: '1 Main Road' }, admin: { name: 'Asha', pin: '1234' }, channels: [{ name: 'Shop' }]
+    })).data;
+    const cash = JSON.parse(s.ctx.api(token, 'receipt.make', {
+      lines: [{ description: 'Idli plate', qty: 1, rate: 49 }], paymentMode: 'Cash', cashReceived: 100, pageSize: size
+    })).data.receipt;
+    assert.equal(cash.cashReceived, 100);
+    assert.equal(cash.changeReturned, 51);
+    const upi = JSON.parse(s.ctx.api(token, 'receipt.make', {
+      lines: [{ description: 'Idli plate', qty: 1, rate: 49 }], paymentMode: 'UPI', cashReceived: 100, pageSize: size
+    })).data.receipt;
+    assert.equal(upi.cashReceived, '', 'only cash keeps a received amount');
+    const short = JSON.parse(s.ctx.api(token, 'receipt.make', {
+      lines: [{ description: 'Idli plate', qty: 1, rate: 49 }], paymentMode: 'Cash', cashReceived: 40, pageSize: size
+    })).data.receipt;
+    assert.equal(short.changeReturned, 0);
+    assert.equal(s.ctx.api(token, 'receipt.make', { lines: [{ description: 'X', qty: 1, rate: 1 }], paymentMode: 'Cash', cashReceived: 'abc' }).includes('"ok":false'), true);
+
+    const rows = s.ctx.Db.rows('Receipts');
+    // the HTML method
+    const html = (r) => s.ctx.receiptHtml_(r);
+    const ch = html(rows[0]);
+    const total = ch.indexOf('>Total<');
+    assert.ok(total > 0);
+    for (const want of ['Paid by:', 'Cash', 'Cash received', '₹100.00', 'Change returned', '₹51.00']) {
+      assert.ok(ch.indexOf(want, total) > total, size + ' html: "' + want + '" under Total');
+    }
+    const uh = html(rows[1]);
+    assert.ok(uh.includes('Paid by:') && uh.includes('UPI'));
+    assert.ok(!uh.includes('Cash received') && !uh.includes('Change returned'), 'UPI prints only Paid by');
+    // the Google Docs method
+    const fake = strictDocs();
+    s.ctx.DocumentApp = fake.DocumentApp;
+    s.ctx.DriveApp = fake.DriveApp;
+    s.ctx.receiptPdfDocGoogle_(rows[0]);
+    const all = fake.texts.join('\n');
+    const at = all.lastIndexOf('Total');
+    for (const want of ['Paid by:', 'Cash received', '₹100.00', 'Change returned', '₹51.00']) {
+      assert.ok(all.indexOf(want, at) > at, size + ' doc: "' + want + '" under Total');
+    }
+  });
+}
