@@ -130,6 +130,15 @@ function CalcFactory() {
     return order.map(function (id) { return { stockItemId: id, qty: Math.round(by[id] * 1000) / 1000 }; });
   }
 
+  /** 2.2: the price of one loose piece: the item's own, or the set price shared out (2 pieces for 50 = 25 each). */
+  function piecePrice(menuItem, setPrice) {
+    if (num(menuItem && menuItem.piecePrice)) return num(menuItem.piecePrice);
+    var per = Math.max(1, num(menuItem && menuItem.piecesPerSet) || 1);
+    return round2(num(setPrice === undefined ? menuItem && menuItem.shopPrice : setPrice) / per);
+  }
+  /** How many a sales line counts as sold. The line for an offer on a receipt is money only. */
+  function soldQty(line) { return !line.menuItemId && num(line.price) < 0 ? 0 : num(line.qty); }
+
   var DEFAULT_LOW_SETS = 5;
   /**
    * 2.1: how many sets of an item are left to sell. `pieces` were made, and one set sold uses
@@ -472,7 +481,7 @@ function CalcFactory() {
       addPaise(total, sum);
       var cNet = statement(conf).net, eNet = statement(est).net;
       confirmedNet += toPaise(cNet); estimatedNet += toPaise(eNet);
-      var plates = ls.reduce(function (a, l) { return a + num(l.qty); }, 0);
+      var plates = ls.reduce(function (a, l) { return a + soldQty(l); }, 0);
       var status = mine.length && estLines.length ? 'mixed' : mine.length ? 'confirmed' : estLines.length ? 'estimated' : '';
       return {
         channelId: id, name: info.ch.name, order: info.order, plates: plates, payouts: mine.length,
@@ -504,7 +513,7 @@ function CalcFactory() {
     lines.forEach(function (l) {
       var t = saleLine(l);
       var c = byCh[l.channelId] = byCh[l.channelId] || { channelId: l.channelId, name: l.channelName || 'Other', order: 999, qty: 0, gross: 0, commission: 0, net: 0 };
-      c.qty += num(l.qty);
+      c.qty += soldQty(l);
       c.gross += toPaise(t.gross); c.commission += toPaise(t.commission);
       gross += toPaise(t.gross); comm += toPaise(t.commission);
     });
@@ -742,7 +751,7 @@ function CalcFactory() {
     formatINR: formatINR, formatQty: formatQty, formatDate: formatDate, formatMonth: formatMonth, MONTHS: MONTHS,
     todayISO: todayISO, monthOf: monthOf, addMonths: addMonths, compareMonths: compareMonths, monthsRange: monthsRange,
     daysInMonth: daysInMonth, addDays: addDays, isISODate: isISODate, isMonth: isMonth,
-    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
+    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,

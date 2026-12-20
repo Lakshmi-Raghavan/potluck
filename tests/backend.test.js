@@ -408,3 +408,36 @@ test('receipts: an earlier date, and changing a receipt keeps its number and cou
   ok(s.call(token, 'receipt.void', { id: a.id, reason: 'test' }));
   assert.equal(s.call(token, 'receipt.make', { id: a.id, lines: line(1) }).ok, false);
 });
+
+test('receipts: sets and single pieces, the price of one piece, and no PDF unless asked', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc;
+  const item = ok(s.call(token, 'save', { table: 'MenuItems', record: { name: 'Chapati', shopPrice: 50, channelPrices: {}, piecesPerSet: 2 } })).changes.MenuItems[0];
+  assert.equal(C.piecePrice(item), 25);
+  assert.equal(C.piecePrice(item, 60), 30, 'a set price typed on the receipt is shared out');
+  const own = ok(s.call(token, 'save', { table: 'MenuItems', record: { id: item.id, piecePrice: 28 } })).changes.MenuItems[0];
+  assert.equal(C.piecePrice(own), 28);
+  assert.equal(C.piecePrice({ shopPrice: 50, piecesPerSet: 3 }), 16.67);
+  const today = C.todayISO();
+  ok(s.call(token, 'counts.save', { date: today, items: [{ menuItemId: item.id, pieces: 20, perSet: 2 }] }));
+
+  // 3 chapatis = 1 set and 1 piece
+  const d = ok(s.call(token, 'receipt.make', { pdf: false, recordSales: true, offer: { type: 'flat', value: 5 }, lines: [
+    { menuItemId: item.id, description: 'Chapati', qty: 1, rate: 50 },
+    { menuItemId: item.id, description: 'Chapati (single piece)', qty: 1, rate: 28, unit: 'piece', per: 2 }] }));
+  assert.ok(!('file' in d) && !('pdfError' in d), 'no PDF was made');
+  assert.equal(d.receipt.total, 73);
+  assert.ok(ok(s.call(token, 'receipt.pdf', { id: d.receipt.id })).file.base64, 'Download PDF makes it');
+  const sales = ok(s.call(token, 'snapshot', {})).tables.Sales;
+  const loose = sales.find((l) => l.pieces);
+  assert.equal(loose.pieces, 1); assert.equal(loose.qty, 0.5); assert.equal(C.saleLine(loose).gross, 28);
+  const sets = sales.filter((l) => l.menuItemId).reduce((a, l) => a + l.qty, 0);
+  const st = C.setsLeft(own, 20, sets);
+  assert.equal(st.left, 8); assert.equal(st.spare, 1);
+  assert.equal(sales.reduce((a, l) => a + C.soldQty(l), 0), 1.5, 'the offer line is not something sold');
+  // thirds add up: 3 single idlis are exactly one set
+  const third = (n) => ({ menuItemId: item.id, description: 'x', qty: n, rate: 16.67, unit: 'piece', per: 3 });
+  const e = ok(s.call(token, 'receipt.make', { pdf: false, recordSales: true, lines: [third(1), third(1), third(1)] }));
+  assert.equal(C.setsLeft({ piecesPerSet: 3 }, 6, e.changes.Sales.reduce((a, l) => a + l.qty, 0)).left, 1);
+  assert.equal(e.changes.Sales.reduce((a, l) => a + C.toPaise(C.saleLine(l).gross), 0), 5001);
+});

@@ -45,12 +45,15 @@ var SCHEMA = {
   Partners: { cols: { id: 'text', name: 'text', userId: 'text', invested: 'num', joinedOn: 'date', sharePct: 'num', sortOrder: 'num', active: 'bool' } },
   // 2.1: piecesPerSet = pieces in one set sold (3 idlis); lowSets = warn when this many sets or fewer are left. 0 = not set.
   MenuItems: { cols: { id: 'text', name: 'text', shopPrice: 'num', channelPrices: 'json', active: 'bool', sortOrder: 'num',
-    piecesPerSet: 'num', lowSets: 'num' } },
+    piecesPerSet: 'num', lowSets: 'num', piecePrice: 'num' } }, // 2.2: piecePrice = price of one loose piece; 0 = set price / pieces
   // 2.1: how many PIECES of an item were made on a day (one row for each day and item). Sales take sets away from it.
   DayCounts: { cols: { id: 'text', date: 'date', menuItemId: 'text', pieces: 'num' } },
   Sales: { cols: {
     id: 'text', date: 'date', menuItemId: 'text', itemName: 'text', channelId: 'text', channelName: 'text',
-    qty: 'num', price: 'num', commissionPct: 'num', receiptId: 'text', note: 'text'
+    qty: 'num', price: 'num', commissionPct: 'num', receiptId: 'text', note: 'text',
+    // 2.2: loose pieces sold on a receipt. qty is then that part of a set (1 of 2 pieces = 0.5) and price is for a full set,
+    // so every total, count and report adds up without knowing about pieces.
+    pieces: 'num'
   } },
   OtherIncome: { cols: { id: 'text', date: 'date', description: 'text', amount: 'num' } },
   Expenses: { cols: {
@@ -91,7 +94,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.1';
+var SCHEMA_VERSION = '2.2';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

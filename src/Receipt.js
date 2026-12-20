@@ -410,7 +410,13 @@ function defineReceiptHandlers_() {
         if (isNaN(qty) || qty <= 0 || qty > 100000) throw userError_('Please check the quantity for ' + cleanText_(l.description, 40) + '.');
         if (isNaN(rate) || rate < 0 || rate > 1e8) throw userError_('Please check the rate for ' + cleanText_(l.description, 40) + '.');
         var mi = l.menuItemId && byId_('MenuItems', l.menuItemId);
-        return { menuItemId: mi ? mi.id : '', description: cleanText_(l.description, 120), qty: qty, rate: Math.round(rate * 100) / 100 };
+        var line = { menuItemId: mi ? mi.id : '', description: cleanText_(l.description, 120), qty: qty, rate: Math.round(rate * 100) / 100 };
+        // 2.2: loose pieces of an item that is sold in sets. per = pieces in one set when it was sold.
+        if (l.unit === 'piece') {
+          var per = wholeNumber_(l.per, 1000, 'how many pieces are in one set of ' + cleanText_(l.description, 40));
+          if (per > 1) { line.unit = 'piece'; line.per = per; }
+        }
+        return line;
       });
       if (!lines.length) throw userError_('Please add at least one line.');
       if (lines.length > 60) throw userError_('A receipt can have up to 60 lines.');
@@ -499,7 +505,9 @@ function defineReceiptHandlers_() {
           var mi = l.menuItemId ? byId_('MenuItems', l.menuItemId) : null;
           return {
             id: Auth.randomId(), date: r.date, menuItemId: l.menuItemId, itemName: mi ? mi.name : l.description,
-            channelId: shop.id, channelName: shop.name, qty: l.qty, price: l.rate, commissionPct: shop.commissionPct,
+            channelId: shop.id, channelName: shop.name, commissionPct: shop.commissionPct,
+            qty: l.unit === 'piece' ? l.qty / l.per : l.qty, price: l.unit === 'piece' ? Math.round(l.rate * l.per * 100) / 100 : l.rate,
+            pieces: l.unit === 'piece' ? l.qty : 0,
             receiptId: r.id, note: 'Receipt ' + r.number, createdBy: user.id, createdAt: stamp, updatedBy: '', updatedAt: '',
             deleted: false, isSample: false
           };
@@ -521,6 +529,7 @@ function defineReceiptHandlers_() {
     });
     // Make the PDF after releasing the lock, so others are not kept waiting.
     var out = { receipt: clean_(result.receipt), changes: result.changes };
+    if (p.pdf === false) return out; // the PDF is made only when someone taps Download PDF
     try { out.file = receiptPdf_(result.receipt); } catch (e) {
       console.error('Receipt PDF failed: ' + (e && e.stack || e));
       out.pdfError = 'The receipt is saved, but the PDF could not be made just now. Open it from Receipts to try again.';

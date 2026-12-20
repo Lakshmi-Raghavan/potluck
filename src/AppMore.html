@@ -82,8 +82,25 @@
       if (p.id && !m) return A.empty('search', 'This item was not found.');
       var name = A.textInput(m ? m.name : '', { placeholder: 'e.g. Idli plate', maxlength: 80 });
       var price = A.moneyInput(m ? m.shopPrice : '');
-      var perSet = A.textInput(m && m.piecesPerSet ? String(m.piecesPerSet) : '', { inputmode: 'numeric', placeholder: '1', maxlength: 4 });
+      // "Idly (3 Pcs)": offer the number in the name, until someone types their own
+      function perFromName(n) { var x = /(\d+)\s*(pcs?|pieces?|nos?)\b/i.exec(n || ''); return x && Number(x[1]) > 1 && Number(x[1]) <= 100 ? x[1] : ''; }
+      var perTyped = !!(m && m.piecesPerSet);
+      var perSet = A.textInput(m && m.piecesPerSet ? String(m.piecesPerSet) : perFromName(m && m.name), { inputmode: 'numeric', placeholder: '1', maxlength: 4 });
       var lowSets = A.textInput(m && m.lowSets ? String(m.lowSets) : '', { inputmode: 'numeric', placeholder: String(Calc.DEFAULT_LOW_SETS), maxlength: 5 });
+      var piece = A.moneyInput(m && m.piecePrice ? m.piecePrice : '');
+      var pieceHint = h('div', { class: 'hint' });
+      var pieceBox = h('div', { class: 'field' }, h('label', { text: 'Price of one piece (₹)', for: piece.id = 'piece-price' }), piece, pieceHint);
+      function drawPiece() {
+        var per = A.parseNum(perSet.value), sp = A.parseNum(price.value), ok = per > 1 && sp >= 0;
+        var auto = ok ? Calc.piecePrice({ piecesPerSet: per, shopPrice: sp }) : 0;
+        pieceBox.classList.toggle('hidden', !(per > 1));
+        piece.placeholder = ok ? String(auto) : '';
+        pieceHint.textContent = (ok ? 'Empty means ' + money(auto) + ' (' + money(sp) + ' for ' + A.qty(per) + ' pieces). ' : '') + 'Type your own price if you want a different one. Used when a customer asks for extra single pieces.';
+      }
+      perSet.addEventListener('input', function () { perTyped = true; drawPiece(); });
+      price.addEventListener('input', drawPiece);
+      name.addEventListener('input', function () { if (!perTyped) { perSet.value = perFromName(name.value); drawPiece(); } });
+      drawPiece();
       var active = h('input', { type: 'checkbox', checked: m ? m.active !== false : true });
       var cps = {};
       var shop = A.channels().filter(function (c) { return c.isShop; })[0];
@@ -120,8 +137,9 @@
           h('div', { class: 'field' }, h('label', { text: (shop ? shop.name : 'Shop') + ' price (₹)' }), price, shopNote),
           chInputs),
         h('section', { class: 'card' },
-          h('div', { class: 'card-head' }, h('h2', { text: 'Count and warning' })),
+          h('div', { class: 'card-head' }, h('h2', { text: 'Sets and single pieces' })),
           A.field('Pieces in one set', perSet, 'What you sell as one, e.g. 3 for idli, 2 for chapati. Empty means 1.'),
+          pieceBox,
           A.field('Warn me when this many are left', lowSets, 'In sets. Empty means ' + Calc.DEFAULT_LOW_SETS + '. Works on days when you type the count you made.')),
         h('label', { class: 'check' }, active, h('span', { text: 'On the menu now (shows in Day Sales)' })),
         m ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Packing used for each one sold' })),
@@ -141,9 +159,11 @@
           }
           var ps = perSet.value.trim() === '' ? 0 : A.parseNum(perSet.value), ls = lowSets.value.trim() === '' ? 0 : A.parseNum(lowSets.value);
           if (!(ps >= 0) || Math.floor(ps) !== ps || ps > 1000) return fail('Please check the pieces in one set. It must be a whole number.');
+          var pp = piece.value.trim() === '' || !(ps > 1) ? 0 : A.parseNum(piece.value);
+          if (!(pp >= 0)) return fail('Please check the price of one piece.');
           if (!(ls >= 0) || Math.floor(ls) !== ls) return fail('Please check when to warn you. It must be a whole number.');
           var order = m ? m.sortOrder : A.menuItems(true).reduce(function (a, x) { return Math.max(a, x.sortOrder || 0); }, 0) + 1;
-          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order, piecesPerSet: ps, lowSets: ls });
+          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order, piecesPerSet: ps, lowSets: ls, piecePrice: pp });
           go('menu');
         }, m ? function () {
           A.ui.confirmDelete(m.name + ' (sales already saved keep its name)').then(function (y) { if (y) { A.removeRecords('MenuItems', [m.id]); go('menu'); } });

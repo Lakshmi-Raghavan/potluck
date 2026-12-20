@@ -265,11 +265,18 @@ var App = (function () {
     var pieces = madeOn(m.id, date);
     return pieces ? Calc.setsLeft(m, pieces, soldOn(m.id, date) + (extra || 0)) : null;
   }
-  function setsText(n, per) { return qty(n) + (per > 1 ? (n === 1 ? ' set' : ' sets') : ''); }
+  function piecesText(n) { return qty(n) + (n === 1 ? ' piece' : ' pieces'); }
+  /** "4 sets", or with loose pieces "4 sets and 1 piece" (n is in sets, so 4.5 when 2 pieces make a set). */
+  function setsText(n, per) {
+    if (!(per > 1)) return qty(n);
+    var all = Math.round(n * per * 1000) / 1000, sets = Math.floor(all / per), loose = Calc.round2(all - sets * per);
+    var out = sets || !loose ? qty(sets) + (sets === 1 ? ' set' : ' sets') : '';
+    return out + (loose ? (out ? ' and ' : '') + piecesText(loose) : '');
+  }
   /** "Only 4 more sets to sell" */
   function leftText(st) {
     if (st.left < 0) return setsText(-st.left, st.per) + ' more sold than made';
-    if (st.left === 0) return 'None left to sell';
+    if (st.left === 0) return st.spare ? 'Only ' + piecesText(st.spare) + ' left to sell' : 'None left to sell';
     return (st.low ? 'Only ' + qty(st.left) : qty(st.left)) + ' more ' + (st.per > 1 ? (st.left === 1 ? 'set ' : 'sets ') : '') + 'to sell';
   }
   function leftTone(st) { return st.left <= 0 ? 'bad' : st.low ? 'warn' : 'good'; }
@@ -291,7 +298,7 @@ var App = (function () {
       h('div', { class: 'card-head' }, icon(anyLow ? 'warning' : 'sales'), h('h2', { text: 'Left to sell today' })),
       list.map(function (x) {
         var st = x.st;
-        return listItem(x.m.name, 'Made ' + setsText(st.made, st.per) + ', sold ' + qty(st.sold) + (st.spare ? '. ' + qty(st.spare) + ' extra ' + (st.spare === 1 ? 'piece' : 'pieces') : '') + '.',
+        return listItem(x.m.name, 'Made ' + setsText(st.made, st.per) + ', sold ' + setsText(st.sold, st.per) + (st.spare ? '. ' + qty(st.spare) + ' extra ' + (st.spare === 1 ? 'piece' : 'pieces') : '') + '.',
           null, open, h('span', { class: 'left-tag ' + leftTone(st), text: leftText(st) }));
       }),
       h('p', { class: 'card-note', text: 'Goes down when sales are saved in Day Sales, or a receipt is also recorded in sales.' }));
@@ -688,7 +695,7 @@ var App = (function () {
     var w = (S.settings && S.settings.words) || {};
     return { items: w.items || 'Menu items', item: w.item || 'menu item', unit: w.unit || 'sold', expenses: w.expenses || [], bills: w.bills || [] };
   }
-  function sold(n) { return qty(n) + ' ' + words().unit; }
+  function sold(n) { return qty(Math.round(n * 10) / 10) + ' ' + words().unit; }
   function businessName() { return (S.settings && S.settings.business && S.settings.business.name) || S.businessName || ''; }
   function fillLogo(el) {
     clear(el);
@@ -1265,7 +1272,7 @@ var App = (function () {
     rows('Sales').forEach(function (l) {
       if (l.date < from || l.date > to) return;
       var k = weekdayIdx(l.date) + '|' + l.channelId;
-      grid[k] = (grid[k] || 0) + (Number(l.qty) || 0);
+      grid[k] = (grid[k] || 0) + Calc.soldQty(l);
     });
     return { chs: chs, grid: grid, from: from, to: to };
   }
@@ -1544,7 +1551,7 @@ var App = (function () {
   });
 
   return {
-    madeOn: madeOn, soldOn: soldOn, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
+    piecesText: piecesText, madeOn: madeOn, soldOn: soldOn, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
     removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,

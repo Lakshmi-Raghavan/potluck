@@ -115,12 +115,13 @@ var EDIT_RULES_ = {
     }
   },
   MenuItems: {
-    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets'],
+    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets', 'piecePrice'],
     check: function (r) {
       need_(r.name, 'the item name');
       r.piecesPerSet = wholeNumber_(r.piecesPerSet, 1000, 'how many pieces are in one set');
       r.lowSets = wholeNumber_(r.lowSets, 10000, 'when to warn you');
       r.shopPrice = money_(r.shopPrice, 'the shop price', true);
+      r.piecePrice = r.piecePrice ? money_(r.piecePrice, 'the price of one piece', true) : 0;
       var cp = {};
       if (r.channelPrices && typeof r.channelPrices === 'object') {
         Object.keys(r.channelPrices).forEach(function (k) {

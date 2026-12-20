@@ -237,7 +237,7 @@
       h('div', { class: 'day-more' }, h('div', null, breakdown,
       receiptLines.length ? h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', { text: 'Also from receipts on this day' })),
-        receiptLines.map(function (l) { return A.listItem(l.itemName, qty(l.qty) + ' × ' + money(l.price) + (l.note ? ', ' + l.note : ''), money(Calc.saleLine(l).gross)); })) : null),
+        receiptLines.map(function (l) { return A.listItem(l.itemName, (l.pieces ? A.piecesText(l.pieces) + ' × ' + money(Calc.round2(Calc.saleLine(l).gross / l.pieces)) : qty(l.qty) + ' × ' + money(l.price)) + (l.note ? ', ' + l.note : ''), money(Calc.saleLine(l).gross)); })) : null),
       h('div', null, dayPacking(date))),
       h('div', { class: 'actions-bar day-actions' }, totals, saveBtn));
   }
@@ -345,7 +345,7 @@
           if (!a) { note.textContent = 'No count typed.'; return; }
           var st = Calc.setsLeft({ piecesPerSet: b, lowSets: m.lowSets }, a, A.soldOn(m.id, date));
           note.classList.add(A.leftTone(st));
-          note.textContent = (b > 1 ? 'Makes ' + A.setsText(st.made, b) + '. ' : '') + 'Sold ' + qty(st.sold) + '. ' + A.leftText(st) + '.';
+          note.textContent = (b > 1 ? 'Makes ' + A.setsText(st.made, b) + '. ' : '') + 'Sold ' + A.setsText(st.sold, b) + '. ' + A.leftText(st) + '.';
         }
         [row.made, row.per].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('focus', function () { x.select(); }); });
         draw();
@@ -443,18 +443,19 @@
     A.rows('Sales').forEach(function (l) {
       if (l.date < from || l.date > to || (chId && l.channelId !== chId)) return;
       var offer = !l.menuItemId && l.price < 0; // the money taken off on a receipt
-      var key = JSON.stringify([by === 'day' ? l.date : '', l.menuItemId || l.itemName, l.price, by === 'day' ? l.channelId : '', by === 'day' ? l.receiptId || '' : '']);
-      var r = rows[key] = rows[key] || { date: l.date, id: l.menuItemId, name: l.itemName, price: l.price, offer: offer, qty: 0, total: 0,
+      var each = l.pieces ? Calc.round2(Calc.saleLine(l).gross / l.pieces) : l.price; // loose pieces: the price of one piece
+      var key = JSON.stringify([by === 'day' ? l.date : '', l.menuItemId || l.itemName, each, !!l.pieces, by === 'day' ? l.channelId : '', by === 'day' ? l.receiptId || '' : '']);
+      var r = rows[key] = rows[key] || { date: l.date, id: l.menuItemId, name: l.itemName, price: each, loose: !!l.pieces, offer: offer, qty: 0, total: 0,
         where: by === 'day' ? l.channelName + (l.receiptId && !offer ? ', ' + String(l.note || 'receipt').toLowerCase().replace(/\br-/, 'R-') : '') : '' };
-      r.qty += Number(l.qty) || 0;
+      r.qty += Number(l.pieces || l.qty) || 0;
       r.total += Calc.toPaise(Calc.saleLine(l).gross);
     });
     var list = Object.keys(rows).map(function (k) { return rows[k]; });
     function rank(r) { return r.offer ? 1e9 : r.id in order ? order[r.id] : 1e8; }
     list.sort(function (a, b) { return (by === 'day' && a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0) || rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : b.price - a.price); });
-    function sum(l) { return l.reduce(function (a, r) { a.qty += r.offer ? 0 : r.qty; a.total += r.total; return a; }, { qty: 0, total: 0 }); }
+    function sum(l) { return l.reduce(function (a, r) { if (r.loose) a.loose += r.qty; else a.qty += r.offer ? 0 : r.qty; a.total += r.total; return a; }, { qty: 0, loose: 0, total: 0 }); }
     function totalRow(label, s, cls) {
-      return h('tr', { class: cls }, h('th', { scope: 'row', text: label }), h('td', { class: 'num', text: qty(s.qty) }), h('td'), h('td', { class: 'num', text: money(s.total / 100) }));
+      return h('tr', { class: cls }, h('th', { scope: 'row', text: label }), h('td', { class: 'num', text: s.loose ? (s.qty ? qty(s.qty) + ' + ' : '') + A.piecesText(s.loose) : qty(s.qty) }), h('td'), h('td', { class: 'num', text: money(s.total / 100) }));
     }
     var body = h('tbody'), days = {};
     list.forEach(function (r) { (days[r.date] = days[r.date] || []).push(r); });
@@ -465,7 +466,7 @@
       var per = perSet[r.id] || 1;
       body.appendChild(h('tr', null,
         h('th', { scope: 'row' }, r.name, r.where || per > 1 ? h('span', { class: 'sub', text: [r.where, per > 1 ? '1 set = ' + per + ' pieces' : ''].filter(Boolean).join(', ') }) : null),
-        h('td', { class: 'num', text: r.offer ? '' : A.setsText(r.qty, per) }),
+        h('td', { class: 'num', text: r.offer ? '' : r.loose ? A.piecesText(r.qty) : A.setsText(r.qty, per) }),
         h('td', { class: 'num', text: r.offer ? '' : money(r.price) }),
         h('td', { class: 'num', text: (r.total < 0 ? '−' : '') + money(Math.abs(r.total) / 100) })));
       if (many && (!list[i + 1] || list[i + 1].date !== r.date)) body.appendChild(totalRow('Day total', sum(days[r.date]), 'st-sub'));
@@ -492,7 +493,7 @@
     var by = {};
     A.rows('Sales').forEach(function (l) {
       var d = by[l.date] = by[l.date] || { qty: 0, net: 0 };
-      d.qty += Number(l.qty) || 0;
+      d.qty += Calc.soldQty(l);
       d.net += Calc.toPaise(Calc.saleLine(l).net);
     });
     var dates = Object.keys(by).sort().reverse().slice(0, 60);
