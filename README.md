@@ -18,8 +18,11 @@ What it does:
 
 - **Day Sales**: choose the date, then add only the items you sold. For each item tap
   where it was sold (your shop, Instagram, WhatsApp, Swiggy… up to 10, or All) and
-  type how many. The rate is filled in and can be changed for that day. Underneath, a
-  live breakdown shows how many were sold and the money for each channel.
+  type how many and whether it was paid in Cash, GPay or both. The rate is filled in and
+  can be changed for that day. Save sales adds them to the day and empties the form for
+  the next item; what is saved is listed below, and a tap on a line changes it. The
+  **Sales table** shows the total split into cash, GPay and app money, and lets you
+  split older days by typing the GPay or the cash part.
 - **Expenses**, four kinds:
   - everyday expenses (count on that day)
   - monthly bills like rent (added automatically each month)
@@ -678,9 +681,9 @@ be changed.
    person, because many expenses are paid from the day's cash.
 3. **Other income** (catering advances, for example) counts in today's earning
    and monthly profit, shown as its own line.
-4. **Day Sales shows what is already saved** for that date, so opening
-   a past day lets you correct it. Saving only sends the boxes you changed, so
-   two people entering different channels on the same day don't overwrite each other.
+4. **Day Sales adds, it never replaces.** Each Save sales adds new lines to the
+   day, so two people can enter sales at once. To correct a saved line, tap it
+   in the list under Day Sales.
 5. **A receipt offer**, when the receipt is also recorded in sales, is saved
    as a separate "Offer on receipt R-…" sales line. This keeps sales totals
    equal to the money received.

@@ -563,6 +563,107 @@ function defineCoreHandlers_() {
   });
 
   /** Day Sales grid: set the quantity (and price) for each item x channel on one date. */
+  /**
+   * 2.4: one box of Day Sales, checked: { qty, price, pieces } as stored. Single pieces (unit 'piece')
+   * are typed as pieces and the price of one, and stored as that part of a set and the price of a set.
+   */
+  function saleCell_(c, m, ch) {
+    var qty = num_(c.qty), price, pieces = 0, per;
+    if (isNaN(qty) || qty < 0 || qty > 100000) throw userError_('Please check the quantity for ' + m.name + '.');
+    if (c.unit !== 'piece') return { qty: qty, pieces: 0, price: money_(c.price === '' || c.price === undefined ? Calc.priceFor(m, ch.id) : c.price, 'the price of ' + m.name, true) };
+    pieces = wholeNumber_(c.qty, 100000, 'how many single pieces of ' + m.name + ' were sold');
+    per = wholeNumber_(c.per, 1000, 'how many pieces are in one set of ' + m.name);
+    if (per < 2) throw userError_(m.name + ' is not sold in sets, so type it in the first box.');
+    price = money_(c.price === '' || c.price === undefined ? Calc.piecePrice(m, Calc.priceFor(m, ch.id)) : c.price, 'the price of one piece of ' + m.name, true);
+    return { qty: pieces / per, pieces: pieces, price: Math.round(price * per * 100) / 100 };
+  }
+  /** 2.4: Cash, UPI (GPay) or Both, with the GPay part. Apps pay into the bank, so they have none. */
+  function salePay_(c, ch, x, m) {
+    if (Calc.isPlatform(ch)) return { pay: '', upi: 0 };
+    var g = Calc.saleLine({ qty: x.qty, price: x.price }).gross;
+    if (!c.pay && !g) return { pay: '', upi: 0 };
+    if (['Cash', 'UPI', 'Both'].indexOf(c.pay) < 0) throw userError_('Please choose Cash, GPay or Both for ' + m.name + ' (' + ch.name + ').');
+    if (c.pay !== 'Both') return { pay: c.pay, upi: 0 };
+    var u = money_(c.upi, 'the GPay part of ' + m.name, true);
+    if (u > g) throw userError_('The GPay part of ' + m.name + ' is more than its total.');
+    return u === 0 ? { pay: 'Cash', upi: 0 } : u === g ? { pay: 'UPI', upi: 0 } : { pay: 'Both', upi: u };
+  }
+
+  /** 2.4: Day Sales adds sales: each save is added to the day. A line whose id is already saved is left alone (a retry). */
+  handler_('sales.add', {}, function (p, ctx) {
+    return withLock_(function () {
+      if (!Calc.isISODate(p.date)) throw userError_('Please choose a date.');
+      var user = ctx.user, now = Auth.stamp(), channels = {}, menu = {}, have = {};
+      Db.rows('Channels').forEach(function (c) { channels[c.id] = c; });
+      Db.rows('MenuItems').forEach(function (m) { menu[m.id] = m; });
+      Db.rows('Sales').forEach(function (r) { have[r.id] = true; });
+      var lines = p.lines || [];
+      if (!lines.length || lines.length > 200) throw userError_('Please type how many were sold.');
+      var recs = lines.map(function (c) {
+        var ch = channels[c.channelId], m = menu[c.menuItemId];
+        if (!ch || !m) throw userError_('That item or channel was not found. Please refresh.');
+        var x = saleCell_(c, m, ch);
+        if (!(x.qty > 0)) throw userError_('Please type how many ' + m.name + ' were sold.');
+        var paid = salePay_(c, ch, x, m), id = validId_(c.id);
+        return { id: id || Auth.randomId(), date: p.date, menuItemId: m.id, itemName: m.name, channelId: ch.id, channelName: ch.name,
+          qty: x.qty, price: x.price, pieces: x.pieces, commissionPct: ch.commissionPct, receiptId: '', note: '', pay: paid.pay, upi: paid.upi,
+          createdBy: user.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false };
+      }).filter(function (r) { return !have[r.id]; });
+      Db.insert('Sales', recs);
+      recs.forEach(function (r) { auditLater_(user, 'create', 'Sales', r.id, null, r); });
+      flushAudit_();
+      return { changes: { Sales: recs.map(clean_) } };
+    });
+  });
+
+  /** 2.4: change one saved sale: how many, the rate (of one piece, for single pieces) and how it was paid. */
+  handler_('sales.change', {}, function (p, ctx) {
+    return withLock_(function () {
+      var r = byId_('Sales', p.id);
+      if (!r || r.deleted) throw userError_('This sale was not found. It may have been deleted.');
+      if (r.receiptId) throw userError_('This sale came from a receipt. Change the receipt instead.');
+      var ch = byId_('Channels', r.channelId) || { id: r.channelId, name: r.channelName }, m = byId_('MenuItems', r.menuItemId) || { name: r.itemName };
+      var x = saleCell_({ qty: p.qty, price: p.price, unit: r.pieces ? 'piece' : '', per: r.pieces ? Math.round(r.pieces / r.qty) : 1 }, m, ch);
+      if (!(x.qty > 0)) throw userError_('Please type how many. To take this sale away, delete it.');
+      var paid = salePay_(p, ch, x, m), old = clean_(r);
+      r.qty = x.qty; r.price = x.price; r.pieces = x.pieces; r.pay = paid.pay; r.upi = paid.upi; r.updatedBy = ctx.user.id; r.updatedAt = Auth.stamp();
+      Db.update('Sales', [r]);
+      auditLater_(ctx.user, 'edit', 'Sales', r.id, old, clean_(r));
+      flushAudit_();
+      return { changes: { Sales: [clean_(r)] } };
+    });
+  });
+
+  /** 2.4: split days typed before Cash and GPay: [{ date, upi }] (upi null takes the split away). */
+  handler_('daymoney.save', {}, function (p, ctx) {
+    return withLock_(function () {
+      var user = ctx.user, now = Auth.stamp(), data = calcData_(), byDate = {}, ins = [], upd = [];
+      data.dayMoney = [];
+      liveRows_('DayMoney').forEach(function (d) { byDate[d.date] = d; });
+      (p.days || []).slice(0, 400).forEach(function (x) {
+        if (!Calc.isISODate(x.date)) throw userError_('Please choose a date.');
+        var d = byDate[x.date], old = d ? clean_(d) : null;
+        if (x.upi === null || x.upi === undefined || x.upi === '') {
+          if (d) { d.deleted = true; d.updatedBy = user.id; d.updatedAt = now; upd.push(d); auditLater_(user, 'delete', 'DayMoney', d.id, old, null); }
+          return;
+        }
+        var total = Calc.paySplit(data, x.date, x.date).open, upi = money_(x.upi, 'the GPay part on ' + Calc.formatDate(x.date), true);
+        if (!(total > 0)) throw userError_('Nothing is left to split on ' + Calc.formatDate(x.date) + '.');
+        if (upi > total) throw userError_('On ' + Calc.formatDate(x.date) + ', GPay is more than the ' + Calc.formatINR(total) + ' to split.');
+        if (d) { d.total = total; d.upi = upi; d.updatedBy = user.id; d.updatedAt = now; upd.push(d); auditLater_(user, 'edit', 'DayMoney', d.id, old, clean_(d)); }
+        else {
+          d = { id: Auth.randomId(), date: x.date, total: total, upi: upi, createdBy: user.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false };
+          byDate[x.date] = d; ins.push(d); auditLater_(user, 'create', 'DayMoney', d.id, null, clean_(d));
+        }
+      });
+      Db.update('DayMoney', upd);
+      Db.insert('DayMoney', ins);
+      flushAudit_();
+      return { changes: { DayMoney: upd.concat(ins).map(clean_) } };
+    });
+  });
+
+  /** Before 2.4 Day Sales sent every box of a day, which replaced what was there. A page still open from then uses this. */
   handler_('sales.saveDay', {}, function (p, ctx) {
     return withLock_(function () {
       if (!Calc.isISODate(p.date)) throw userError_('Please choose a date.');

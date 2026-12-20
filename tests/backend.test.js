@@ -528,3 +528,41 @@ test('loose pieces take no box from stock by the usage rules', () => {
     sales: [{ date: '2026-12-02', menuItemId: 'i', qty: 2, price: 30 }, { date: '2026-12-02', menuItemId: 'i', qty: 1 / 3, pieces: 1, price: 30 }] });
   assert.equal(C.stockAt(led, '2026-12-02')[0].onHand, 8);
 });
+
+test('Day Sales adds each save; Cash, GPay or both; one sale changed; old days split by hand', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc;
+  const t = ok(s.call(token, 'snapshot', {})).tables;
+  const shop = t.Channels.find((c) => c.isShop), app = t.Channels.find((c) => C.isPlatform(c));
+  const item = ok(s.call(token, 'save', { table: 'MenuItems', record: { name: 'Idli', shopPrice: 30, channelPrices: {}, piecesPerSet: 3 } })).changes.MenuItems[0];
+  const date = C.todayISO(), old = C.addDays(date, -3);
+  const add = (lines, d) => s.call(token, 'sales.add', { date: d || date, lines: lines.map((x) => Object.assign({ menuItemId: item.id, channelId: shop.id, price: 30 }, x)) });
+  const sales = () => ok(s.call(token, 'snapshot', {})).tables.Sales;
+  const split = (from, to) => C.paySplit(s.ctx.calcData_(), from || date, to || date);
+  ok(add([{ id: 'line-one-0001', qty: 10, pay: 'Cash' }, { qty: 2, price: 10, unit: 'piece', per: 3, pay: 'UPI' }]));
+  ok(add([{ qty: 5, pay: 'Both', upi: 100 }]));
+  ok(add([{ id: 'line-one-0001', qty: 10, pay: 'Cash' }])); // a retry adds nothing
+  assert.equal(sales().length, 3, 'each save is added, never replaces');
+  ok(add([{ channelId: app.id, qty: 4 }]));
+  let p = split();
+  assert.deepEqual([p.total, p.cash, p.upi, p.apps, p.open], [590, 350, 120, 120, 0]);
+  // what is wrong is refused
+  for (const bad of [{ qty: 1 }, { qty: 1, pay: 'Gold' }, { qty: 1, pay: 'Both', upi: 31 }, { qty: 0, pay: 'Cash' }]) assert.equal(add([bad]).ok, false);
+  // change one sale: count, rate and how it was paid
+  const five = sales().find((l) => l.qty === 5);
+  ok(s.call(token, 'sales.change', { id: five.id, qty: 6, price: 30, pay: 'UPI' }));
+  p = split();
+  assert.deepEqual([p.cash, p.upi], [300, 200]);
+  // a day typed before Cash and GPay: split by hand, and the other part is what is left
+  ok(s.call(token, 'sales.saveDay', { date: old, cells: [{ menuItemId: item.id, channelId: shop.id, qty: 20, price: 30 }] }));
+  assert.equal(split(old, old).open, 600);
+  ok(s.call(token, 'daymoney.save', { days: [{ date: old, upi: 250 }] }));
+  p = split(old, old);
+  assert.deepEqual([p.upi, p.cash, p.open, p.days[0].changed], [250, 350, 0, false]);
+  assert.equal(s.call(token, 'daymoney.save', { days: [{ date: old, upi: 601 }] }).ok, false);
+  ok(s.call(token, 'sales.saveDay', { date: old, cells: [{ menuItemId: item.id, channelId: shop.id, qty: 21, price: 30 }] }));
+  assert.ok(split(old, old).days[0].changed, 'sales changed after the split: asked to check');
+  ok(s.call(token, 'daymoney.save', { days: [{ date: old, upi: null }] }));
+  assert.equal(split(old, old).open, 630);
+  assert.equal(split(old, date).total, 630 + 620);
+});

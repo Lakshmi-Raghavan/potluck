@@ -37,39 +37,92 @@
 
   var draft = null; // Day Sales typed but not saved, so a look at another screen does not lose it
 
+  var PAY_WORDS = { Cash: 'Cash', UPI: 'GPay', Both: 'Cash and GPay', Card: 'Card' };
+  /** "GPay", "Cash", "Cash ₹100 + GPay ₹200", or '' when nobody said. */
+  function payText(l) {
+    var p = Calc.payOf(l, A.byId('Receipts', l.receiptId));
+    if (p !== 'Both') return PAY_WORDS[p] || '';
+    var g = Calc.saleLine(l).gross;
+    return 'Cash ' + money(Calc.round2(g - l.upi)) + ' + GPay ' + money(l.upi);
+  }
+  A.payText = payText;
+
   /**
-   * Day Sales, one item at a time: choose an item, tap where it was sold, and type how many.
-   * Only the chosen channels have boxes. The rate is filled in and can be changed for this day.
-   * cells['item|channel'] is the sets box, cells['item|channel|p'] the single pieces box.
+   * How a sale was paid: Cash, GPay or Both. With Both, type the cash or the GPay part and the
+   * other is worked out from the total. setTotal(paise) gives it the total; read() gives
+   * { pay, upiPaise } or { error }.
+   */
+  function payPicker(was, onChange, name) {
+    var st = { pay: was && was.pay || '', side: was && was.side || 'upi', val: was && was.val || '' }, total = 0;
+    var seg = h('div', { class: 'chips pay-chips', role: 'group', 'aria-label': 'How ' + name + ' was paid' });
+    var cashIn = A.moneyInput('', { 'aria-label': 'Cash part of ' + name }), upiIn = A.moneyInput('', { 'aria-label': 'GPay part of ' + name });
+    var both = h('div', { class: 'ds-boxes pay-both' }, h('label', null, h('span', { text: 'Cash ₹' }), cashIn), h('label', null, h('span', { text: 'GPay ₹' }), upiIn));
+    function fill() {
+      var mine = st.side === 'upi' ? upiIn : cashIn, other = st.side === 'upi' ? cashIn : upiIn;
+      if (document.activeElement !== mine) mine.value = st.val;
+      var v = A.parseNum(st.val), left = total - Calc.toPaise(v);
+      other.value = st.val.trim() !== '' && v >= 0 && left >= 0 ? String(left / 100) : '';
+    }
+    function draw() {
+      A.clear(seg);
+      [['Cash', 'Cash'], ['UPI', 'GPay'], ['Both', 'Both']].forEach(function (o) {
+        var on = st.pay === o[0];
+        seg.appendChild(h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: o[1],
+          onclick: function () { st.pay = on ? '' : o[0]; draw(); onChange(); if (st.pay === 'Both') upiIn.focus(); } }));
+      });
+      both.classList.toggle('hidden', st.pay !== 'Both');
+      fill();
+    }
+    cashIn.addEventListener('input', function () { st.side = 'cash'; st.val = cashIn.value; fill(); onChange(); });
+    upiIn.addEventListener('input', function () { st.side = 'upi'; st.val = upiIn.value; fill(); onChange(); });
+    [cashIn, upiIn].forEach(function (x) { x.addEventListener('focus', function () { x.select(); }); });
+    draw();
+    return {
+      el: h('div', { class: 'pay-pick' }, h('span', { class: 'pay-label', text: 'Paid by' }), seg, both),
+      state: st,
+      setTotal: function (p) { total = p; fill(); },
+      read: function () {
+        if (!total) return { pay: '', upiPaise: 0 };
+        if (!st.pay) return { error: 'Tap Cash, GPay or Both for ' + name + '.' };
+        if (st.pay !== 'Both') return { pay: st.pay, upiPaise: st.pay === 'UPI' ? total : 0 };
+        var v = A.parseNum(st.val), p = Calc.toPaise(v);
+        if (st.val.trim() === '' || !(v >= 0) || p > total) return { error: 'Please check the cash and GPay parts for ' + name + '. Together they make ' + money(total / 100) + '.' };
+        var upi = st.side === 'upi' ? p : total - p;
+        return { pay: upi === 0 ? 'Cash' : upi === total ? 'UPI' : 'Both', upiPaise: upi };
+      }
+    };
+  }
+  /** Shares a GPay part over a sale's lines (sets first, then pieces). */
+  function sharePay(lines, pay, upiPaise) {
+    var left = upiPaise;
+    lines.forEach(function (l) {
+      var g = Calc.toPaise(Calc.saleLine({ qty: l.unit === 'piece' ? l.qty / l.per : l.qty, price: l.unit === 'piece' ? Calc.round2(l.price * l.per) : l.price }).gross);
+      if (pay !== 'Both') { l.pay = pay; l.upi = 0; return; }
+      var u = Math.min(left, g); left -= u;
+      l.pay = u === 0 ? 'Cash' : u === g ? 'UPI' : 'Both'; l.upi = l.pay === 'Both' ? u / 100 : 0;
+    });
+  }
+
+  /**
+   * Day Sales, one item at a time: choose an item, tap where it was sold, type how many and how it
+   * was paid, then Save sales. Each save is added to the day, and the form starts empty again.
+   * What is saved is listed below it, only to look at; tap a line to change it.
    */
   function dayGrid(date) {
     var chs = A.channels();
-    var all = A.menuItems(true);
-    var existing = {};
-    var receiptLines = [];
-    A.rows('Sales').forEach(function (l) {
-      if (l.date !== date) return;
-      if (l.receiptId) { receiptLines.push(l); return; }
-      // single pieces have their own box: k ends in |p, qty is in pieces and price is for one piece
-      var k = l.menuItemId + '|' + l.channelId + (l.pieces ? '|p' : '');
-      var per = l.pieces ? Math.round(l.pieces / l.qty) : 1;
-      var e = existing[k] = existing[k] || { qty: 0, price: Calc.round2(l.price / per), pct: l.commissionPct, per: per };
-      e.qty += Number(l.pieces || l.qty) || 0;
-    });
-    function has(m, c) { return !!(existing[m.id + '|' + c.id] || existing[m.id + '|' + c.id + '|p']); }
-    // Items that can be added, plus any inactive item that already has sales on this day.
-    var items = all.filter(function (m) { return m.active !== false || chs.some(function (c) { return has(m, c); }); });
+    var items = A.menuItems();
+    var saved = A.rows('Sales').filter(function (l) { return l.date === date; })
+      .sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : (a.createdAt || '') > (b.createdAt || '') ? 1 : 0; });
     if (draft && draft.date !== date) draft = null;
     var kept = draft;
 
     var dateIn = A.dateInput(date);
-    var cells = {}, cards = {}, shown = [];
-    var dirty = false;
+    var cards = {}, shown = [], typed = false;
     dateIn.addEventListener('change', function () {
       var v = dateIn.value;
       if (!v) return;
-      if (!dirty) { go('sales', { view: 'day', date: v }, { replace: true }); return; }
-      A.confirmBox('You have changes that are not saved. Leave them?', 'Leave', true).then(function (yes) {
+      if (!typed) { go('sales', { view: 'day', date: v }, { replace: true }); return; }
+      A.confirmBox('You have sales typed but not saved. Leave them?', 'Leave', true).then(function (yes) {
         if (yes) { draft = null; go('sales', { view: 'day', date: v }, { replace: true }); } else dateIn.value = date;
       });
     });
@@ -82,45 +135,42 @@
 
     var totals = h('div', { class: 'totals-bar', role: 'status', 'aria-live': 'polite' });
     var breakdown = h('section', { class: 'card breakdown', 'aria-label': 'Sales by channel' });
-
-    // A payout already entered for this date? Then reports use it, not the estimate below.
     var paidOut = {};
     A.rows('Payouts').forEach(function (p) { if (date >= p.fromDate && date <= (p.toDate || p.fromDate)) paidOut[p.channelId] = true; });
+
     /** What a box counts as: nothing when its channel is not chosen. NaN when it is not a number. */
-    function amount(cell) { return !cell.on || cell.q.value.trim() === '' ? 0 : A.parseNum(cell.q.value); }
-    function eachCell(fn) { Object.keys(cells).forEach(function (k) { fn(cells[k], k); }); }
-    /**
-     * For each channel, from what is typed now (in paise): what customers paid (g), what is taken
-     * off (c) and plates (n). A direct channel takes off its fee (usually none); a platform takes
-     * off the ESTIMATED fees and taxes from its default rates (More › Sales channels).
-     */
+    function amount(cell) { return !cell || !cell.on || cell.q.value.trim() === '' ? 0 : A.parseNum(cell.q.value); }
+    function eachCell(fn) { shown.forEach(function (id) { cards[id].rows.forEach(function (r) { fn(r.a, r); if (r.b) fn(r.b, r); }); }); }
+    /** The lines a box makes: qty and price as stored (a single piece is that part of a set). */
+    function lineOf(cell, q) { return { qty: q / cell.per, price: Calc.round2(A.parseNum(cell.p.value) * cell.per), commissionPct: cell.c.commissionPct }; }
     function sums() {
-      var by = {}, lines = {}, all = { n: 0, g: 0, c: 0, sets: 0, loose: 0 };
+      var by = {}, lines = {}, all = { n: 0, g: 0, c: 0 }, now = { sets: 0, loose: 0, g: 0 };
       chs.forEach(function (c) { by[c.id] = { n: 0, g: 0, c: 0 }; lines[c.id] = []; });
+      saved.forEach(function (l) { if (lines[l.channelId]) lines[l.channelId].push(l); });
       eachCell(function (cell) {
-        var q = amount(cell), pr = A.parseNum(cell.p.value);
-        if (!(q > 0) || isNaN(pr)) return;
-        if (cell.loose) all.loose += q; else all.sets += q;
-        lines[cell.c.id].push({ qty: q / cell.per, price: Calc.round2(pr * cell.per), commissionPct: cell.pct });
+        var q = amount(cell);
+        if (!(q > 0) || isNaN(A.parseNum(cell.p.value))) return;
+        var l = lineOf(cell, q);
+        if (cell.loose) now.loose += q; else now.sets += q;
+        now.g += Calc.toPaise(Calc.saleLine(l).gross);
+        lines[cell.c.id].push(l);
       });
       chs.forEach(function (c) {
         var b = by[c.id];
         lines[c.id].forEach(function (l) {
           var t = Calc.saleLine(l);
-          b.n += l.qty; b.g += Calc.toPaise(t.gross); if (!Calc.isPlatform(c)) b.c += Calc.toPaise(t.commission);
+          b.n += Calc.soldQty(l); b.g += Calc.toPaise(t.gross); if (!Calc.isPlatform(c)) b.c += Calc.toPaise(t.commission);
         });
         if (Calc.isPlatform(c) && lines[c.id].length) b.c = b.g - Calc.toPaise(Calc.estimatePayout(lines[c.id], c).net);
         all.n += b.n; all.g += b.g; all.c += b.c;
       });
-      return { by: by, all: all };
+      return { by: by, all: all, now: now };
     }
-    // No percentages here: the family does not need them (the Admin sees them in More › Sales channels).
     function feesText(c) {
       if (!Calc.isPlatform(c)) return Number(c.commissionPct) ? 'after fees' : '';
       if (paidOut[c.id]) return 'a payout covers this day, so reports use the payout';
       return 'after the app\'s fees and taxes, an estimate';
     }
-    function plates(n) { return A.sold(n); }
     function bdRow(name, sub, s, cls) {
       return h('div', { class: 'bd-row' + (cls ? ' ' + cls : '') },
         h('div', { class: 'bd-name' }, h('b', { text: name }), h('span', { text: sub })),
@@ -131,48 +181,43 @@
     }
 
     /** One box to type in. inSet: 0 for the normal box, or the pieces in a set for the single pieces box. */
-    function makeCell(m, c, inSet) {
-      var k = m.id + '|' + c.id + (inSet ? '|p' : ''), e = existing[k], was = kept && kept.cells[k];
-      var per = inSet ? (e ? e.per : inSet) : 1;
-      var normal = Calc.priceFor(m, c.id);
+    function makeCell(m, c, inSet, keep) {
+      var k = m.id + '|' + c.id + (inSet ? '|p' : ''), was = keep && keep.cells[k];
+      var per = inSet || 1, normal = Calc.priceFor(m, c.id);
       if (inSet) normal = Calc.piecePrice({ piecesPerSet: per, piecePrice: m.piecePrice }, normal);
-      var set = inSet && existing[m.id + '|' + c.id]; // a set rate changed for this day is shared out too
-      var price = e ? e.price : set ? Calc.piecePrice({ piecesPerSet: per, piecePrice: m.piecePrice }, set.price) : normal, on = ' on ' + c.name;
-      var cell = { loose: !!inSet, per: per, m: m, c: c, on: was ? was.on : has(m, c), auto: was ? was.auto : !e, normal: normal,
-        pct: e ? e.pct : c.commissionPct, orig: { qty: e ? e.qty : 0, price: price } };
+      var on = ' on ' + c.name;
+      var cell = { k: k, loose: !!inSet, per: per, m: m, c: c, on: was ? was.on : false, auto: was ? was.auto : true, normal: normal };
       cell.q = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '0',
-        'aria-label': (inSet ? 'Single pieces of ' : '') + m.name + ' sold' + on, value: was ? was.q : e && e.qty ? String(e.qty) : inSet ? '0' : '' });
+        'aria-label': (inSet ? 'Single pieces of ' : '') + m.name + ' sold' + on, value: was ? was.q : inSet ? '0' : '' });
       cell.p = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off',
-        'aria-label': 'Price of ' + (inSet ? 'one piece of ' : '') + m.name + on + ' for this day', value: was ? was.p : String(price) });
+        'aria-label': 'Price of ' + (inSet ? 'one piece of ' : '') + m.name + on + ' for this day', value: was ? was.p : String(normal) });
       cell.q.addEventListener('input', recompute);
-      cell.p.addEventListener('input', function () {
-        cell.auto = false;
-        // a new set price is shared out to the piece price too, until someone types a piece price
-        var one = !inSet && cells[k + '|p'];
-        if (one && one.auto && A.parseNum(cell.p.value) >= 0) one.p.value = String(Calc.piecePrice({ piecesPerSet: one.per, piecePrice: m.piecePrice }, A.parseNum(cell.p.value)));
-        recompute();
-      });
       [cell.q, cell.p].forEach(function (x) { x.addEventListener('focus', function () { x.select(); }); });
-      // single pieces show 0 until someone types a number
       if (inSet) cell.q.addEventListener('blur', function () { if (!cell.q.value.trim()) { cell.q.value = '0'; recompute(); } });
-      cells[k] = cell;
       return cell;
     }
     function box(label, input) { return h('label', null, h('span', { text: label }), input); }
 
     /** The card of one item: where it was sold, and the boxes for those channels only. */
-    function makeCard(m) {
+    function makeCard(m, keep) {
       var card = { m: m, rows: [] }, inSet = A.perOn(m, date);
       chs.forEach(function (c) {
-        var a = makeCell(m, c, 0), b = null;
-        if (inSet > 1 || existing[m.id + '|' + c.id + '|p']) b = makeCell(m, c, inSet);
+        var a = makeCell(m, c, 0, keep), b = inSet > 1 ? makeCell(m, c, inSet, keep) : null;
+        a.p.addEventListener('input', function () {
+          a.auto = false;
+          // a new set price is shared out to the piece price too, until someone types a piece price
+          if (b && b.auto && A.parseNum(a.p.value) >= 0) b.p.value = String(Calc.piecePrice({ piecesPerSet: b.per, piecePrice: m.piecePrice }, A.parseNum(a.p.value)));
+          recompute();
+        });
+        if (b) b.p.addEventListener('input', function () { b.auto = false; recompute(); });
         var row = { c: c, a: a, b: b, amt: h('span', { class: 'num' }), note: h('p', { class: 'muted small' }) };
+        row.pay = Calc.isPlatform(c) ? null : payPicker(keep && keep.pay[m.id + '|' + c.id], recompute, m.name + ' (' + c.name + ')');
         row.el = h('div', { class: 'ds-ch' },
           h('div', { class: 'ds-ch-head' }, h('b', { text: c.name }), row.amt),
           h('div', { class: 'ds-boxes' + (b ? ' four' : '') },
             box(b ? 'Sets' : 'How many', a.q), box(b ? 'Set ₹' : 'Rate ₹', a.p),
             b ? [box('Pieces', b.q), box('Piece ₹', b.p)] : null),
-          row.note);
+          row.note, row.pay ? row.pay.el : h('p', { class: 'muted small', text: c.name + ' pays into the bank, so no cash or GPay here.' }));
         card.rows.push(row);
       });
       function choose(list, on) {
@@ -192,15 +237,15 @@
       card.el = h('section', { class: 'card ds-item', 'aria-label': m.name },
         h('div', { class: 'card-head' }, h('h2', { text: m.name }),
           h('button', { class: 'x-btn', type: 'button', 'aria-label': 'Remove ' + m.name, onclick: function () {
-            card.rows.forEach(function (r) { [r.a, r.b].forEach(function (x) { if (x) { x.on = false; x.q.value = x.loose ? '0' : ''; } }); });
             shown.splice(shown.indexOf(m.id), 1);
+            delete cards[m.id];
             card.el.remove();
             recompute(); drawPicker();
           } }, A.icon('x'))),
         card.tag,
         h('div', { class: 'chips', role: 'group', 'aria-label': 'Where ' + m.name + ' was sold' }, card.chips, card.allBtn),
         card.ask, card.rows.map(function (r) { return r.el; }));
-      if (chs.length === 1) { card.rows[0].a.on = true; if (card.rows[0].b) card.rows[0].b.on = true; }
+      if (chs.length === 1 && !keep) { card.rows[0].a.on = true; if (card.rows[0].b) card.rows[0].b.on = true; }
       return card;
     }
     function drawCard(card) {
@@ -210,9 +255,9 @@
         [r.a, r.b].forEach(function (x) {
           if (!x) return;
           var q = amount(x), pr = A.parseNum(x.p.value);
-          extra += ((q > 0 ? q : 0) - x.orig.qty) / x.per;
+          if (q > 0) extra += q / x.per;
           x.q.classList.toggle('has', q > 0);
-          if (q > 0 && pr >= 0) paise += Calc.toPaise(q / x.per * Calc.round2(pr * x.per));
+          if (q > 0 && pr >= 0) paise += Calc.toPaise(Calc.saleLine(lineOf(x, q)).gross);
           if (q > 0) count += x.loose ? q : q * (r.b ? r.b.per : 1);
           if (!isNaN(pr) && pr !== x.normal) normal.push((x.loose ? 'one piece ' : r.b ? 'one set ' : '') + money(x.normal));
         });
@@ -221,6 +266,7 @@
         card.chips[i].classList.toggle('on', on);
         card.chips[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         r.amt.textContent = paise ? money(paise / 100) : '';
+        if (r.pay) { r.pay.setTotal(paise); r.pay.el.classList.toggle('hidden', !paise); }
         r.note.textContent = [r.b ? '1 set = ' + qty(r.b.per) + ' pieces.' + (count ? ' In all ' + A.piecesText(count) + '.' : '') : '',
           normal.length ? 'Changed for this day only. Normal rate: ' + normal.join(', ') + '.' : ''].filter(Boolean).join(' ');
       });
@@ -237,8 +283,8 @@
 
     var list = h('div', { class: 'ds-list' });
     var picker = h('div', { class: 'ds-add' });
-    function addItem(m) {
-      if (!cards[m.id]) cards[m.id] = makeCard(m);
+    function addItem(m, keep) {
+      cards[m.id] = makeCard(m, keep);
       shown.push(m.id);
       list.appendChild(cards[m.id].el);
     }
@@ -256,87 +302,188 @@
         var f = el.querySelector('.chip');
         if (f) f.focus({ preventScroll: true });
       });
-      picker.appendChild(A.field(shown.length ? 'Add another item' : 'Add an item', sel));
+      picker.appendChild(A.field(shown.length ? 'Add another item' : 'Add an item you sold', sel));
     }
 
     function recompute() {
-      dirty = false;
-      eachCell(function (cell) {
-        var q = amount(cell), pr = A.parseNum(cell.p.value);
-        cell.changed = isNaN(q) || q !== cell.orig.qty || (q > 0 && pr !== cell.orig.price);
-        if (cell.changed) dirty = true;
-      });
       shown.forEach(function (id) { drawCard(cards[id]); });
+      typed = false;
+      eachCell(function (cell) { if (amount(cell)) typed = true; });
       draft = null;
-      if (dirty) {
-        draft = { date: date, shown: shown.slice(), cells: {} };
-        eachCell(function (c, k) { draft.cells[k] = { q: c.q.value, p: c.p.value, on: c.on, auto: c.auto }; });
+      if (shown.length) {
+        draft = { date: date, shown: shown.slice(), cells: {}, pay: {} };
+        eachCell(function (c, r) {
+          draft.cells[c.k] = { q: c.q.value, p: c.p.value, on: c.on, auto: c.auto };
+          if (r.pay) draft.pay[c.m.id + '|' + r.c.id] = Object.assign({}, r.pay.state);
+        });
       }
       var s = sums();
       A.clear(totals);
-      A.add(totals, [
+      A.add(totals, typed ? [
         h('div', { class: 'totals-main' },
-          h('span', null, h('b', { class: 'num', text: qty(s.all.sets) }), ' ' + A.words().unit + (s.all.loose ? ' + ' + A.piecesText(s.all.loose) : '')),
-          h('span', null, 'We get ', h('span', { class: 'num net', text: money((s.all.g - s.all.c) / 100) }))),
-        s.all.c ? h('div', { class: 'totals-sub' }, h('span', { class: 'num', text: money(s.all.g / 100) }), ' less ', h('span', { class: 'num', text: money(s.all.c / 100) }), ' fees and taxes (estimate)') : null,
-        dirty ? h('div', { class: 'unsaved' }, A.icon('alert'), 'Not saved yet. Tap Save sales.') : null
-      ]);
+          h('span', null, h('b', { class: 'num', text: qty(s.now.sets) }), ' ' + A.words().unit + (s.now.loose ? ' + ' + A.piecesText(s.now.loose) : '')),
+          h('span', null, 'Total ', h('span', { class: 'num net', text: money(s.now.g / 100) }))),
+        h('div', { class: 'unsaved' }, A.icon('alert'), 'Not saved yet. Tap Save sales.')
+      ] : [h('div', { class: 'totals-main' }, h('span', { text: shown.length ? 'Type how many were sold.' : 'Choose an item to add a sale.' }),
+        h('span', null, 'Saved ', h('span', { class: 'num net', text: money(s.all.g / 100) })))]);
+      saveBtn.disabled = !shown.length;
       A.clear(breakdown);
       A.add(breakdown, [
-        h('div', { class: 'card-head' }, h('h2', { text: 'By channel' })),
+        h('div', { class: 'card-head' }, h('h2', { text: 'By channel, this day' })),
         chs.map(function (c) {
           var ft = feesText(c);
-          return bdRow(c.name, plates(s.by[c.id].n) + (ft ? ', ' + ft : ''), s.by[c.id]);
+          return bdRow(c.name, A.sold(s.by[c.id].n) + (ft ? ', ' + ft : ''), s.by[c.id]);
         }),
-        bdRow('All channels', plates(s.all.n), s.all, 'bd-total'),
-        h('p', { class: 'card-note', text: 'Updates as you type. For apps like Swiggy and Zomato this is an estimate from their usual rates. When you enter the real payout (Sales › Payouts), reports use that instead.' })
+        bdRow('All channels', A.sold(s.all.n), s.all, 'bd-total'),
+        h('p', { class: 'card-note', text: 'What is saved, with what is typed now. For apps like Swiggy and Zomato this is an estimate from their usual rates. When you enter the real payout (Sales › Payouts), reports use that instead.' })
       ]);
     }
 
     var saveBtn = h('button', { class: 'btn primary block big', type: 'button', text: 'Save sales' });
     saveBtn.addEventListener('click', function () {
-      var changed = [], bad = null;
+      var lines = [], bad = null;
       shown.forEach(function (id) {
-        var card = cards[id], on = card.rows.filter(function (r) { return r.a.on; });
-        var some = on.some(function (r) { return amount(r.a) || (r.b && amount(r.b)); });
-        var had = card.rows.some(function (r) { return r.a.orig.qty || (r.b && r.b.orig.qty); });
-        if (!on.length && !had) bad = bad || 'Tap where ' + card.m.name + ' was sold, or remove it.';
-        else if (!some && !had) bad = bad || 'Type how many ' + card.m.name + ' were sold, or remove it.';
-      });
-      eachCell(function (cell) {
-        var q = amount(cell), pr = A.parseNum(cell.p.value);
-        if (cell.loose && q >= 0 && Math.floor(q) !== q) bad = bad || 'Single pieces of ' + cell.m.name + ' must be a whole number.';
-        if (isNaN(q) || q < 0) bad = bad || 'Please check the number for ' + cell.m.name + ' (' + cell.c.name + ').';
-        if (q > 0 && (isNaN(pr) || pr < 0)) bad = bad || 'Please check the rate for ' + cell.m.name + ' (' + cell.c.name + ').';
-        if (cell.changed) changed.push({ menuItemId: cell.m.id, channelId: cell.c.id, qty: q, price: q > 0 ? pr : cell.orig.price, loose: cell.loose, per: cell.per, cell: cell });
+        var card = cards[id], some = false;
+        card.rows.forEach(function (r) {
+          if (!r.a.on) return;
+          var mine = [];
+          [r.a, r.b].forEach(function (cell) {
+            if (!cell) return;
+            var q = amount(cell), pr = A.parseNum(cell.p.value);
+            if (cell.loose && q >= 0 && Math.floor(q) !== q) bad = bad || 'Single pieces of ' + cell.m.name + ' must be a whole number.';
+            if (isNaN(q) || q < 0) bad = bad || 'Please check the number for ' + cell.m.name + ' (' + cell.c.name + ').';
+            if (q > 0 && (isNaN(pr) || pr < 0)) bad = bad || 'Please check the rate for ' + cell.m.name + ' (' + cell.c.name + ').';
+            if (q > 0) mine.push({ id: A.newId(), menuItemId: cell.m.id, channelId: cell.c.id, qty: q, price: pr, unit: cell.loose ? 'piece' : '', per: cell.per, cell: cell });
+          });
+          if (!mine.length) return;
+          some = true;
+          var paid = r.pay ? r.pay.read() : { pay: '', upiPaise: 0 };
+          if (paid.error) bad = bad || paid.error;
+          else sharePay(mine, paid.pay, paid.upiPaise);
+          lines = lines.concat(mine);
+        });
+        if (!some) bad = bad || (card.rows.some(function (r) { return r.a.on; }) ? 'Type how many ' + card.m.name + ' were sold, or remove it.' : 'Tap where ' + card.m.name + ' was sold, or remove it.');
       });
       if (bad) return fail(bad);
-      if (!changed.length) { A.toast('Nothing has changed.'); return; }
-      draft = null;
-      saveDay(date, changed);
+      if (!lines.length) return fail('Choose an item and type how many were sold.');
+      addSales(date, lines, draft);
     });
 
-    items.forEach(function (m) {
-      if (kept ? kept.shown.indexOf(m.id) >= 0 : chs.some(function (c) { return has(m, c); })) addItem(m);
-      // saved before, and taken off in the unsaved changes: still has to be removed when saving
-      else if (kept && chs.some(function (c) { return has(m, c); })) cards[m.id] = makeCard(m);
-    });
-    kept = null;
+    if (kept) kept.shown.forEach(function (id) { var m = A.byId('MenuItems', id); if (m) addItem(m, kept); });
     recompute(); drawPicker();
+
+    // What is saved for this day: only to look at. Tap a line to change it.
+    var savedCard = h('section', { class: 'card ds-saved' },
+      h('div', { class: 'card-head' }, h('h2', { text: 'Saved for ' + (date === A.today() ? 'today' : fdate(date)) }), saved.length ? h('span', { class: 'num', text: money(saved.reduce(function (a, l) { return a + Calc.toPaise(Calc.saleLine(l).gross); }, 0) / 100) }) : null),
+      saved.length ? [saved.map(function (l) {
+        var r = l.receiptId && A.byId('Receipts', l.receiptId), offer = !l.menuItemId && l.price < 0;
+        var n = l.pieces ? A.piecesText(l.pieces) + ' × ' + money(Calc.round2(Calc.saleLine(l).gross / l.pieces)) : qty(l.qty) + ' × ' + money(l.price);
+        var meta = [l.channelName, offer ? '' : n, payText(l) || (Calc.isPlatform(A.byId('Channels', l.channelId)) ? '' : 'not split yet'), r ? 'receipt ' + r.number : ''].filter(Boolean).join(', ');
+        return A.listItem(l.itemName + (l.pieces ? ' (single pieces)' : ''), meta, money(Calc.saleLine(l).gross),
+          r ? function () { go('receipt.view', { id: r.id }); } : function () { go('sale.edit', { id: l.id, from: A.here() }); });
+      }), h('p', { class: 'card-note', text: 'Tap a line to change or delete it. Sales from a receipt are changed on the receipt.' })]
+        : h('p', { class: 'muted small', text: 'Nothing saved for this day yet.' }));
+
     return h('div', { class: 'wide day-sales' },
       h('div', { class: 'day-head' }, A.field('Date', dateIn),
-        h('p', { class: 'muted small', text: 'Add only the items you sold. Tap where each one was sold, then type how many. A rate changed here is for this day only.' })),
+        h('p', { class: 'muted small', text: 'Choose an item, tap where it was sold, type how many and how it was paid, then Save sales. The form empties for the next one.' })),
       list, picker,
+      h('div', { class: 'actions-bar day-actions' }, totals, saveBtn),
+      savedCard,
       A.iconBtn('btn block count-btn', 'sales', (items.some(function (m) { return A.madeOn(m.id, date); }) ? 'Change' : 'Enter') + (date === A.today() ? ' today\'s count' : ' the count for this day'),
         function () { go('count', { date: date, from: A.here() }); }),
       A.isAdmin() ? A.iconBtn('btn ghost add-chan', 'plus', 'Add channel', function () { go('channel', { from: A.here() }); }) : null,
-      h('div', { class: 'day-more' }, h('div', null, breakdown,
-      receiptLines.length ? h('section', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h2', { text: 'Also from receipts on this day' })),
-        receiptLines.map(function (l) { return A.listItem(l.itemName, (l.pieces ? A.piecesText(l.pieces) + ' × ' + money(Calc.round2(Calc.saleLine(l).gross / l.pieces)) : qty(l.qty) + ' × ' + money(l.price)) + (l.note ? ', ' + l.note : ''), money(Calc.saleLine(l).gross)); })) : null),
-      h('div', null, dayPacking(date))),
-      h('div', { class: 'actions-bar day-actions' }, totals, saveBtn));
+      h('div', { class: 'day-more' }, h('div', null, breakdown), h('div', null, dayPacking(date))));
   }
+
+  /** Save new sales. They are added to the day; the form empties at once. If saving fails, what was typed comes back. */
+  function addSales(date, lines, typedBefore) {
+    var S = A.S, stamp = A.nowStamp();
+    var recs = lines.map(function (x) {
+      var loose = x.unit === 'piece';
+      return { id: x.id, date: date, menuItemId: x.menuItemId, itemName: x.cell.m.name, channelId: x.channelId, channelName: x.cell.c.name,
+        qty: loose ? x.qty / x.per : x.qty, price: loose ? Calc.round2(x.price * x.per) : x.price, pieces: loose ? x.qty : 0,
+        commissionPct: x.cell.c.commissionPct, receiptId: '', note: '', pay: x.pay || '', upi: x.upi || 0, createdBy: S.me.id, createdAt: stamp };
+    });
+    recs.forEach(function (r) { A.upsertLocal('Sales', r); });
+    draft = null;
+    var p = A.track(A.call('sales.add', { date: date, lines: lines.map(function (x) {
+      return { id: x.id, menuItemId: x.menuItemId, channelId: x.channelId, qty: x.qty, price: x.price, unit: x.unit, per: x.per, pay: x.pay, upi: x.upi };
+    }) })).then(function (d) { A.applyChanges(d.changes); return d; }, function (e) {
+      recs.forEach(function (r) { A.removeLocal('Sales', r.id); });
+      draft = typedBefore;
+      if (S.route.name === 'sales') A.render();
+      A.toastError(e);
+      throw e;
+    });
+    p.catch(function () { /* shown */ });
+    A.render();
+    window.scrollTo(0, 0);
+    var seen = {}, low = [];
+    if (date === A.today()) lines.forEach(function (x) {
+      if (seen[x.menuItemId]) return;
+      seen[x.menuItemId] = true;
+      var st = A.leftFor(x.cell.m, date);
+      if (st && st.low) low.push(x.cell.m.name + ': ' + A.leftText(st).toLowerCase() + '.');
+    });
+    A.toast('Saved. Choose the next item.' + (low.length ? ' ' + low.join(' ') : ''), {
+      undo: function () {
+        p.then(function () { return A.track(A.call('remove', { table: 'Sales', ids: recs.map(function (r) { return r.id; }) })); })
+          .then(function (d) { A.applyChanges(d.changes); if (S.route.name === 'sales') A.render(); A.toast('Undone'); })
+          .catch(A.toastError);
+      }
+    });
+  }
+
+  /** Change or delete one saved sale. */
+  A.route('sale.edit', {
+    title: 'Change a sale', tab: 'sales',
+    back: function (p) { var l = A.byId('Sales', p.id); return ['sales', { view: 'day', date: l ? l.date : A.today() }]; },
+    render: function (p) {
+      var l = A.byId('Sales', p.id);
+      if (!l) return A.empty('search', 'This sale was not found. It may have been deleted.');
+      if (l.receiptId) return A.empty('receipt', 'This sale came from a receipt. Change the receipt instead.');
+      var ch = A.byId('Channels', l.channelId), loose = !!l.pieces, per = loose ? Math.round(l.pieces / l.qty) : 1;
+      var q = A.qtyInput(loose ? l.pieces : l.qty), r = A.moneyInput(loose ? Calc.round2(l.price / per) : l.price);
+      var amt = h('span', { class: 'num strong' });
+      var name = l.itemName + (loose ? ' (single pieces)' : '');
+      var pay = Calc.isPlatform(ch) ? null : payPicker({ pay: l.pay || '', side: 'upi', val: l.pay === 'Both' ? String(l.upi) : '' }, draw, name);
+      function total() {
+        var n = A.parseNum(q.value), pr = A.parseNum(r.value);
+        return n > 0 && pr >= 0 ? Calc.toPaise(Calc.saleLine({ qty: n / per, price: Calc.round2(pr * per) }).gross) : 0;
+      }
+      function draw() { var t = total(); amt.textContent = money(t / 100); if (pay) pay.setTotal(t); }
+      [q, r].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('focus', function () { x.select(); }); });
+      draw();
+      var save = h('button', { class: 'btn primary block big', type: 'button', text: 'Save' });
+      save.addEventListener('click', function () {
+        var n = A.parseNum(q.value), pr = A.parseNum(r.value);
+        if (!(n > 0) || (loose && Math.floor(n) !== n)) return fail('Please check how many. To take this sale away, tap Delete.');
+        if (!(pr >= 0)) return fail('Please check the rate.');
+        var paid = pay ? pay.read() : { pay: '', upiPaise: 0 };
+        if (paid.error) return fail(paid.error);
+        A.busy(save, true, 'Saving…');
+        A.track(A.call('sales.change', { id: l.id, qty: n, price: pr, pay: paid.pay, upi: paid.pay === 'Both' ? paid.upiPaise / 100 : 0 })).then(function (d) {
+          A.applyChanges(d.changes); A.toast('Sale changed');
+          A.leave('sales', { view: 'day', date: l.date });
+        }).catch(function (e) { A.busy(save, false); A.toastError(e); });
+      });
+      return h('div', null,
+        h('section', { class: 'card' }, kv('Item', name), kv('Date', fdate(l.date)), kv('Sold on', l.channelName)),
+        h('div', { class: 'inline-fields' }, A.field(loose ? 'Single pieces' : per > 1 || (A.byId('MenuItems', l.menuItemId) || {}).piecesPerSet > 1 ? 'Sets' : 'How many', q),
+          A.field(loose ? 'Price of one piece (₹)' : 'Rate (₹)', r)),
+        h('div', { class: 'kv total' }, h('span', { text: 'Total' }), amt),
+        pay ? pay.el : null,
+        h('div', { class: 'actions-bar' }, save),
+        h('button', { class: 'btn danger block delete-btn', type: 'button', text: 'Delete', onclick: function () {
+          confirmDelete('this sale').then(function (yes) {
+            if (!yes) return;
+            A.removeRecords('Sales', [l.id], { msg: 'Sale deleted' });
+            A.leave('sales', { view: 'day', date: l.date }, { deleted: true });
+          });
+        } }));
+    }
+  });
 
   /**
    * A list of packing items with a quantity each: [{stockItemId, qty}].
@@ -473,54 +620,6 @@
     }
   });
 
-  /** Save the changed cells. The screen updates now; the server catches up. */
-  function saveDay(date, changed) {
-    var S = A.S;
-    var backup = S.tables.Sales.slice();
-    var stamp = A.nowStamp();
-    changed.forEach(function (x) {
-      S.tables.Sales = S.tables.Sales.filter(function (l) {
-        return !(l.date === date && !l.receiptId && l.menuItemId === x.menuItemId && l.channelId === x.channelId && !!l.pieces === x.loose);
-      });
-      if (x.qty > 0) {
-        S.tables.Sales.push({
-          id: 'tmp' + A.newId(), _tmp: true, date: date, menuItemId: x.menuItemId, itemName: x.cell.m.name, channelId: x.channelId,
-          channelName: x.cell.c.name, qty: x.qty / x.per, price: Calc.round2(x.price * x.per), pieces: x.loose ? x.qty : 0, commissionPct: x.cell.pct, receiptId: '',
-          createdBy: S.me.id, createdAt: stamp
-        });
-      }
-    });
-    S.version++;
-    var cells = changed.map(function (x) { return { menuItemId: x.menuItemId, channelId: x.channelId, qty: x.qty, price: x.price, unit: x.loose ? 'piece' : '', per: x.per }; });
-    var p = A.track(A.call('sales.saveDay', { date: date, cells: cells })).then(function (d) {
-      S.tables.Sales = S.tables.Sales.filter(function (l) { return !l._tmp; });
-      A.applyChanges(d.changes);
-      return d;
-    }, function (e) {
-      S.tables.Sales = backup; S.version++;
-      if (S.route.name === 'sales') A.render();
-      A.toastError(e);
-      throw e;
-    });
-    p.catch(function () { /* shown */ });
-    A.render();
-    // Warn about what is running out today.
-    var seen = {}, low = [];
-    if (date === A.today()) changed.forEach(function (x) {
-      if (seen[x.menuItemId]) return;
-      seen[x.menuItemId] = true;
-      var st = A.leftFor(x.cell.m, date);
-      if (st && st.low) low.push(x.cell.m.name + ': ' + A.leftText(st).toLowerCase() + '.');
-    });
-    A.toast('Sales saved for ' + fdate(date) + (low.length ? '. ' + low.join(' ') : ''), {
-      undo: function () {
-        p.then(function (d) { return A.track(A.call('sales.saveDay', { date: date, cells: d.previous })); })
-          .then(function (d2) { A.applyChanges(d2.changes); if (S.route.name === 'sales') A.render(); A.toast('Undone'); })
-          .catch(A.toastError);
-      }
-    });
-  }
-
   /** Every sale in a table, only to look at: quantity, price for one, and total. Nothing can be changed here. */
   function salesTable(p) {
     var t = A.today();
@@ -541,9 +640,10 @@
       if (l.date < from || l.date > to || (chId && l.channelId !== chId)) return;
       var offer = !l.menuItemId && l.price < 0; // the money taken off on a receipt
       var each = l.pieces ? Calc.round2(Calc.saleLine(l).gross / l.pieces) : l.price; // loose pieces: the price of one piece
-      var key = JSON.stringify([by === 'day' ? l.date : '', l.menuItemId || l.itemName, each, !!l.pieces, by === 'day' ? l.channelId : '', by === 'day' ? l.receiptId || '' : '']);
+      var pt = by === 'day' && !offer ? payText(l) : '';
+      var key = JSON.stringify([by === 'day' ? l.date : '', l.menuItemId || l.itemName, each, !!l.pieces, by === 'day' ? l.channelId : '', by === 'day' ? l.receiptId || '' : '', pt]);
       var r = rows[key] = rows[key] || { date: l.date, id: l.menuItemId, name: l.itemName, price: each, loose: !!l.pieces, offer: offer, qty: 0, total: 0,
-        where: by === 'day' ? l.channelName + (l.receiptId && !offer ? ', ' + String(l.note || 'receipt').toLowerCase().replace(/\br-/, 'R-') : '') : '' };
+        where: by === 'day' ? l.channelName + (l.receiptId && !offer ? ', ' + String(l.note || 'receipt').toLowerCase().replace(/\br-/, 'R-') : '') + (pt ? ', ' + pt : '') : '' };
       r.qty += Number(l.pieces || l.qty) || 0;
       r.total += Calc.toPaise(Calc.saleLine(l).gross);
     });
@@ -569,7 +669,7 @@
       if (many && (!list[i + 1] || list[i + 1].date !== r.date)) body.appendChild(totalRow('Day total', sum(days[r.date]), 'st-sub'));
     });
     return h('div', null,
-      h('p', { class: 'muted', text: 'Only for looking. Nothing here can be changed by mistake. To type or correct sales, use Day Sales.' }),
+      h('p', { class: 'muted', text: 'Only for looking. To type or correct sales, use Day Sales.' }),
       h('div', { class: 'chips' }, quick.map(function (q) {
         var on = from === q[1] && to === q[2];
         return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: q[0], onclick: function () { open({ from: q[1], to: q[2] }); } });
@@ -583,7 +683,61 @@
           h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Item' }), h('th', { scope: 'col', class: 'num', text: 'Quantity' }), h('th', { scope: 'col', class: 'num', text: 'Price for one' }), h('th', { scope: 'col', class: 'num', text: 'Total price' }))),
           body, h('tfoot', null, totalRow('Total', sum(list), 'st-total')))),
           h('p', { class: 'card-note', text: 'What customers paid, before any app fees and taxes. If an item is sold as a set, the price is for one set.' })]
-          : A.empty('sales', 'No sales for these dates.')));
+          : A.empty('sales', 'No sales for these dates.')),
+      list.length ? paidCard(from, to, chId) : null);
+  }
+
+  /**
+   * How the money came: cash, GPay, card, through the apps, and what nobody split yet.
+   * Days with sales from before Cash and GPay can be split here: type one part, the other fills itself.
+   */
+  function paidCard(from, to, chId) {
+    var ps = Calc.paySplit(A.calcData(), from, to, chId);
+    var rows = [kv('Total', money(ps.total), 'total')];
+    if (ps.cash) rows.push(kv('Cash', money(ps.cash)));
+    if (ps.upi) rows.push(kv('GPay', money(ps.upi)));
+    if (ps.card) rows.push(kv('Card', money(ps.card)));
+    if (ps.apps) rows.push(kv('Through apps (paid into the bank)', money(ps.apps)));
+    if (ps.open) rows.push(h('div', { class: 'kv warn-text' }, h('span', { text: 'Not split yet' }), h('span', { class: 'num', text: money(ps.open) })));
+    var days = ps.days.filter(function (d) { return d.amount > 0; });
+    var boxes = [], form = null;
+    if (!chId && days.length) {
+      form = h('div', null, days.map(function (d) {
+        var u = A.moneyInput(d.split ? d.upi : '', { 'aria-label': 'GPay on ' + fdate(d.date) }), c = A.moneyInput(d.split ? d.cash : '', { 'aria-label': 'Cash on ' + fdate(d.date) });
+        var tot = Calc.toPaise(d.amount), hint = h('p', { class: 'muted small', text: d.changed ? 'Sales on this day changed after it was split. Please check.' : '' });
+        function other(from, to) {
+          var v = A.parseNum(from.value);
+          to.value = from.value.trim() === '' ? '' : v >= 0 && Calc.toPaise(v) <= tot ? String((tot - Calc.toPaise(v)) / 100) : '';
+        }
+        u.addEventListener('input', function () { other(u, c); });
+        c.addEventListener('input', function () { other(c, u); });
+        [u, c].forEach(function (x) { x.addEventListener('focus', function () { x.select(); }); });
+        boxes.push({ d: d, u: u, c: c, tot: tot });
+        return h('div', { class: 'split-day' },
+          h('div', { class: 'ds-ch-head' }, h('b', { text: fdate(d.date) }), h('span', { class: 'num', text: money(d.amount) })),
+          h('div', { class: 'ds-boxes' }, h('label', null, h('span', { text: 'GPay ₹' }), u), h('label', null, h('span', { text: 'Cash ₹' }), c)), hint);
+      }));
+      var save = h('button', { class: 'btn primary block mt', type: 'button', text: 'Save the split' });
+      save.addEventListener('click', function () {
+        var send = [], bad = null;
+        boxes.forEach(function (b) {
+          var uv = b.u.value.trim(), cv = b.c.value.trim();
+          if (uv === '' && cv === '') { if (b.d.split) send.push({ date: b.d.date, upi: null }); return; }
+          var up = Calc.toPaise(A.parseNum(uv)), cp = Calc.toPaise(A.parseNum(cv));
+          if (!(up >= 0) || !(cp >= 0) || up + cp !== b.tot) { bad = bad || 'On ' + fdate(b.d.date) + ', GPay and cash must add up to ' + money(b.d.amount) + '.'; return; }
+          if (!b.d.split || up !== Calc.toPaise(b.d.upi) || b.d.changed) send.push({ date: b.d.date, upi: up / 100 });
+        });
+        if (bad) return fail(bad);
+        if (!send.length) { A.toast('Nothing has changed.'); return; }
+        A.busy(save, true, 'Saving…');
+        A.track(A.call('daymoney.save', { days: send })).then(function (d) { A.applyChanges(d.changes); A.toast('Split saved'); A.render(); })
+          .catch(function (e) { A.busy(save, false); A.toastError(e); });
+      });
+      form = [h('h3', { class: 'mt', text: 'Split sales from before' }),
+        h('p', { class: 'muted small', text: 'For days typed before Cash and GPay could be chosen. Type the GPay part or the cash part; the other fills itself.' }), form, save];
+    }
+    return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How the money came' })), rows,
+      h('p', { class: 'card-note', text: 'What customers paid. New sales say Cash or GPay when they are typed; receipts use their payment mode.' }), form);
   }
 
   function pastDays() {

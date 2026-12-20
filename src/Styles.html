@@ -466,6 +466,15 @@ textarea { min-height: 96px; resize: vertical; }
 .ds-boxes input { width: 100%; min-height: 54px; text-align: center; font-size: var(--text-lg); font-weight: 750; padding: var(--space-2xs); font-variant-numeric: tabular-nums; }
 .ds-boxes input.has { background: var(--color-accent-soft); }
 .ds-ch > p { margin: var(--space-2xs) 0 0; }
+/* how a sale was paid, and the saved list under Day Sales */
+.pay-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); }
+.pay-pick .chips { margin: 0; }
+.pay-pick .chip { min-height: var(--tap); }
+.pay-label { font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); }
+.pay-both { flex-basis: 100%; max-width: 20rem; margin-top: 0; }
+.ds-saved { margin-top: var(--space-md); }
+.split-day { border-top: 1px solid var(--color-rule); padding-top: var(--space-sm); margin-top: var(--space-sm); }
+.kv.warn-text { color: var(--color-warn); font-weight: 600; }
 
 /* the live per-channel breakdown under the items */
 .bd-row { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); }

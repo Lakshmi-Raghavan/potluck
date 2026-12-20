@@ -22,9 +22,13 @@ clear it at the end.
 
 - [ ] **Add Sales**: choose an item, tap where it was sold (or All), and type how many.
       Only those channels have boxes. Add a few more items. The totals bar
-      (how many sold and the money we get) changes as you type. Tap **Save sales**.
-- [ ] The toast *"Sales saved for …"* has **Undo**. Tap Undo: the numbers go back.
-      Save again.
+      changes as you type. Saving without Cash, GPay or Both asks for it. Tap **Both**,
+      type the GPay part: the cash part fills itself. Tap **Save sales**.
+- [ ] The form empties and the sale shows under **Saved for …**. The toast has **Undo**.
+      Tap Undo: the sale goes. Save again.
+- [ ] Tap a saved line: change how many or Cash/GPay, Save. Delete works too.
+- [ ] **Sales › Sales table** shows *How the money came*: cash, GPay, apps, and what is not
+      split yet. Split an older day by typing its GPay part; the cash part fills itself.
 - [ ] Each channel you tap has its own rate filled in (Shop ₹49, Swiggy ₹59…), with no
       commission %.
 - [ ] An item sold in sets also has **Pieces** (0 until you type) and **Piece ₹**.

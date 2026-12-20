@@ -54,8 +54,12 @@ var SCHEMA = {
     qty: 'num', price: 'num', commissionPct: 'num', receiptId: 'text', note: 'text',
     // 2.2: loose pieces sold (on a receipt, or in Day Sales). qty is then that part of a set (1 of 2 pieces = 0.5) and price is for a full set,
     // so every total, count and report adds up without knowing about pieces.
-    pieces: 'num'
+    pieces: 'num',
+    // 2.4: how it was paid: 'Cash', 'UPI' (GPay), 'Both' (upi = the GPay part in ₹), or '' (not said; apps, receipts and older sales).
+    pay: 'text', upi: 'num'
   } },
+  // 2.4: a day's sales typed before Cash and GPay could be chosen, split by hand. total = what was split.
+  DayMoney: { cols: { id: 'text', date: 'date', total: 'num', upi: 'num' } },
   OtherIncome: { cols: { id: 'text', date: 'date', description: 'text', amount: 'num' } },
   Expenses: { cols: {
     id: 'text', date: 'date', kind: 'text', description: 'text', amount: 'num', months: 'num', paidBy: 'text'
@@ -95,7 +99,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.3';
+var SCHEMA_VERSION = '2.4';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

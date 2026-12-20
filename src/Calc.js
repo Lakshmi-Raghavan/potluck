@@ -204,6 +204,51 @@ function CalcFactory() {
     return a + (loose ? (a ? ' and ' : '') + formatQty(loose) + (loose === 1 ? ' piece' : ' pieces') : '');
   }
 
+  /** 2.4: how a sales line was paid: 'Cash', 'UPI', 'Both', 'Card', or '' when nobody said. A receipt's lines take its payment mode. */
+  function payOf(line, receipt) {
+    if (line.receiptId) { var m = receipt && receipt.paymentMode; return m === 'Cash' || m === 'UPI' || m === 'Card' ? m : ''; }
+    return line.pay === 'Cash' || line.pay === 'UPI' || line.pay === 'Both' ? line.pay : '';
+  }
+  /**
+   * 2.4: how the money came, from what customers paid: cash, GPay (upi), card, through the apps,
+   * and what is not split yet. Days with no way of paying can be split by hand (DayMoney).
+   * chId: one channel only. days: [{ date, amount (not said, before the split), split, upi, cash, changed }].
+   */
+  function paySplit(data, from, to, chId) {
+    var ch = {}, rc = {}, out = { total: 0, cash: 0, upi: 0, card: 0, apps: 0, open: 0 }, open = {}, openAll = {};
+    (data.channels || []).forEach(function (c) { ch[c.id] = c; });
+    (data.receipts || []).forEach(function (r) { rc[r.id] = r; });
+    live(data.sales).forEach(function (l) {
+      if (l.date < from || l.date > to) return;
+      var g = toPaise(saleLine(l).gross), p = payOf(l, rc[l.receiptId]), mine = !chId || l.channelId === chId;
+      if (isPlatform(ch[l.channelId])) { if (mine) { out.total += g; out.apps += g; } return; }
+      if (!p) openAll[l.date] = (openAll[l.date] || 0) + g;
+      if (!mine) return;
+      out.total += g;
+      if (p === 'Cash') out.cash += g;
+      else if (p === 'UPI') out.upi += g;
+      else if (p === 'Card') out.card += g;
+      else if (p === 'Both') { var u = Math.max(0, Math.min(toPaise(line(l)), g)); out.upi += u; out.cash += g - u; }
+      else open[l.date] = (open[l.date] || 0) + g;
+    });
+    function line(l) { return l.upi; }
+    var dm = {};
+    live(data.dayMoney).forEach(function (d) { if (d.date >= from && d.date <= to) dm[d.date] = d; });
+    var days = Object.keys(open).concat(Object.keys(dm).filter(function (d) { return !(d in open); })).sort().map(function (d) {
+      var amt = open[d] || 0, s = dm[d], x = { date: d, amount: fromPaise(amt), split: false, upi: 0, cash: 0, changed: false };
+      // a split is for all of a day's direct sales, so with one channel chosen it applies only when that is all of them
+      if (s && amt > 0 && amt === (openAll[d] || 0)) {
+        var u = Math.min(Math.max(0, toPaise(s.upi)), amt);
+        out.upi += u; out.cash += amt - u;
+        x.split = true; x.upi = fromPaise(u); x.cash = fromPaise(amt - u); x.changed = toPaise(s.total) !== amt;
+      } else out.open += amt;
+      return x;
+    });
+    Object.keys(out).forEach(function (k) { out[k] = fromPaise(out[k]); });
+    out.days = days;
+    return out;
+  }
+
   /** Default price of a menu item on a channel. */
   function priceFor(menuItem, channelId) {
     var cp = menuItem && menuItem.channelPrices;
@@ -803,7 +848,7 @@ function CalcFactory() {
     formatINR: formatINR, formatQty: formatQty, formatDate: formatDate, formatMonth: formatMonth, MONTHS: MONTHS,
     todayISO: todayISO, monthOf: monthOf, addMonths: addMonths, compareMonths: compareMonths, monthsRange: monthsRange,
     daysInMonth: daysInMonth, addDays: addDays, isISODate: isISODate, isMonth: isMonth,
-    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, homeFood: homeFood, setsAndPieces: setsAndPieces, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
+    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, homeFood: homeFood, payOf: payOf, paySplit: paySplit, setsAndPieces: setsAndPieces, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,
