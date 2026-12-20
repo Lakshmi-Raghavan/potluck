@@ -1490,7 +1490,7 @@
       onclick = function () { go('sales', { view: 'day', date: x.date }); };
     } else if (x.kind === 'receipt') {
       title = 'Packing used (receipt ' + r.number + ')';
-      meta = fdate(r.date) + ', ' + (r.time || '') + '. Made by ' + A.userName(r.createdBy) + '.';
+      meta = fdate(r.date) + '. Made by ' + A.userName(r.createdBy) + '.';
       onclick = function () { go('receipt.view', { id: r.id, from: A.here() }); };
     } else if (x.kind === 'extra') {
       title = 'Extra packing used';

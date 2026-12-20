@@ -386,14 +386,13 @@ test('receipts: an earlier date, and changing a receipt keeps its number and cou
   const idli = t.MenuItems[0];
   const line = (qty) => [{ menuItemId: idli.id, description: 'Idli plate', qty, rate: 45 }];
   const long = 'A Long Engineering Company Name, Block 1C, Some Business Park, Chennai 600 089, Tamil Nadu';
-  const a = ok(s.call(token, 'receipt.make', { date: '2026-12-01', time: '09:30', lines: line(25), customerName: long, recordSales: true, offer: { type: 'flat', value: 10 } })).receipt;
-  assert.equal(a.date, '2026-12-01'); assert.equal(a.time, '09:30'); assert.equal(a.customerName, long);
+  const a = ok(s.call(token, 'receipt.make', { date: '2026-12-01', lines: line(25), customerName: long, recordSales: true, offer: { type: 'flat', value: 10 } })).receipt;
+  assert.equal(a.date, '2026-12-01'); assert.equal(a.customerName, long);
   const live = () => ok(s.call(token, 'snapshot', {})).tables;
   assert.ok(live().Sales.every((l) => l.date === '2026-12-01'));
   assert.equal(s.call(token, 'receipt.make', { date: '2999-01-01', lines: line(1) }).ok, false);
-  assert.equal(s.call(token, 'receipt.make', { time: '25:00', lines: line(1) }).ok, false);
 
-  const d = ok(s.call(token, 'receipt.make', { id: a.id, date: '2026-12-02', time: '10:00', lines: line(20), recordSales: true }));
+  const d = ok(s.call(token, 'receipt.make', { id: a.id, date: '2026-12-02', lines: line(20), recordSales: true }));
   assert.equal(d.receipt.number, a.number); assert.equal(d.receipt.total, 900); assert.equal(d.receipt.createdAt, a.createdAt);
   let x = live();
   assert.equal(x.Receipts.length, 1);

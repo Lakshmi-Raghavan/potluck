@@ -92,7 +92,7 @@ clear it at the end.
 - [ ] **Void** that receipt: its packing goes back into stock.
 - [ ] Tap **Make receipt (PDF)**. The PDF downloads. Open it:
   - [ ] business name (large, bold, centred), then address and extra details, small and centred
-  - [ ] date and time on one line, then the **Receipt No.** in a highlighted box
+  - [ ] the date, then the **Receipt No.** in a highlighted box
   - [ ] Customer, Phone, Payment mode and Made by as label-left, value-right rows with thin dashed lines
   - [ ] your logo above the business name (if you have one and "Show logo on receipts" is on)
   - [ ] the items (description left; qty, rate and amount right), subtotal, the offer line and a bold Total

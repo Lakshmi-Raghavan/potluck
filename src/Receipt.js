@@ -11,8 +11,7 @@
  *            the paper size.
  *
  * Both are drawn from the same layout (receiptLayout_), so they match:
- * a bold centred business name, address and extra details, the date and time
- * on one line, the receipt number in a highlighted box, label / value rows,
+ * a bold centred business name, address and extra details, the date, the receipt number in a highlighted box, label / value rows,
  * the items with numbers in a fixed-width font, the totals, the amount in
  * words, and the footer. The packing used is for the business only and is
  * never part of the layout.
@@ -92,14 +91,6 @@ function receiptPaid_(r) {
   return out;
 }
 
-/** 13:19 -> "1:19 pm" */
-function receiptTime_(t) {
-  var m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
-  if (!m) return String(t || '');
-  var hh = Number(m[1]);
-  return (hh % 12 || 12) + ':' + m[2] + (hh < 12 ? ' am' : ' pm');
-}
-
 /**
  * Everything printed on a receipt, in order. Both PDF methods draw this.
  * Money is written without the ₹ sign in the columns (the heading says ₹),
@@ -121,7 +112,7 @@ function receiptLayout_(r) {
   return {
     isVoid: r.status === 'void', voidReason: r.voidReason || '',
     name: b.name || '', address: String(b.address || ''), extra: String(r.extraDetails || ''),
-    when: Calc.formatDate(r.date) + '   ' + receiptTime_(r.time),
+    when: Calc.formatDate(r.date), // only the date: a receipt can be made for an earlier day
     number: r.number,
     info: info,
     items: (r.lines || []).map(function (l, i) {
@@ -452,12 +443,11 @@ function defineReceiptHandlers_() {
       var totals = Calc.receiptTotals(lines, { type: offerType, value: offerValue });
       var business = getSetting_('business', {});
       var now = new Date(), today = Db.fmtDate(now, 'yyyy-MM-dd');
-      // The date and time can be chosen (a receipt for an earlier day), but not a day that has not come yet.
+      // The date can be chosen (a receipt for an earlier day), but not a day that has not come yet.
       var date = p.date || (was ? was.date : today);
       if (!Calc.isISODate(date)) throw userError_('Please choose the receipt date.');
       if (date > today) throw userError_('The receipt date cannot be in the future.');
-      var time = p.time || (was ? was.time : Db.fmtDate(now, 'HH:mm'));
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) throw userError_('Please check the receipt time.');
+      var time = was ? was.time : Db.fmtDate(now, 'HH:mm'); // when it was typed in; kept in the Sheet, never shown or printed
       var seq = was ? was.seq : Number(getSetting_('receiptSeq', 0)) + 1;
       if (!was) setSetting_('receiptSeq', seq);
       var pageSize = ['A5', 'A4', '80mm'].indexOf(p.pageSize) >= 0 ? p.pageSize : getSetting_('pageSize', 'A5');

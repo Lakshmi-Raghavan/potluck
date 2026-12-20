@@ -212,9 +212,6 @@
         : [{ description: '', qty: 1, rate: '', menuItemId: '' }];
       var dateIn = A.dateInput(r ? r.date : A.today());
       dateIn.max = A.today();
-      var timeIn = h('input', { type: 'time', value: r ? r.time : A.nowStamp().slice(11, 16) });
-      var timeTouched = !!r;
-      timeIn.addEventListener('input', function () { timeTouched = true; });
       var linesBox = h('div');
       var totalBox = h('div', { class: 'card receipt-preview' });
       // The offer: a label (editable), Flat ₹ or Percent %, and the number.
@@ -412,7 +409,7 @@
         var c = cashNow();
         A.busy(makeBtn, true, 'Making the PDF… (a few seconds)');
         A.track(A.call('receipt.make', {
-          id: r ? r.id : null, date: dateIn.value, time: timeTouched ? timeIn.value : '',
+          id: r ? r.id : null, date: dateIn.value,
           lines: clean.map(function (l) { return { description: l.description, qty: A.parseNum(l.qty), rate: A.parseNum(l.rate), menuItemId: l.menuItemId }; }),
           offer: offerNow(), paymentMode: mode, cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
           extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
@@ -429,7 +426,7 @@
 
       return A.split([datalist,
         h('p', { class: 'muted', text: r ? 'The receipt keeps its number, ' + r.number + '. If you already gave the old one to the customer, send them the new PDF.' : 'This is a simple receipt, not a GST tax invoice.' }),
-        h('div', { class: 'inline-fields' }, A.field('Receipt date', dateIn), A.field('Time', timeIn)),
+        A.field('Receipt date', dateIn),
         linesBox, leftBox,
         A.iconBtn('btn block', 'plus', 'Add line', function () { lines.push({ description: '', qty: 1, rate: '', menuItemId: '' }); drawLines(); }),
         h('section', { class: 'card offer-card mt' },
@@ -460,7 +457,7 @@
         h('div', { class: 'top-actions' }, A.iconBtn('btn primary block big', 'receipt', 'Make a new receipt', function () { go('receipt.new'); })),
         h('div', { class: 'card mt as-table' }, list.length ? [A.listHead('Receipt', 'When', 'Total')].concat(list.slice(0, 200).map(function (r) {
           var isVoid = r.status === 'void';
-          return A.listItem(r.number + (r.customerName ? ' for ' + r.customerName : ''), fdate(r.date) + ' ' + r.time + ', made by ' + A.userName(r.createdBy),
+          return A.listItem(r.number + (r.customerName ? ' for ' + r.customerName : ''), fdate(r.date) + ', made by ' + A.userName(r.createdBy),
             h('div', { class: 'item-tags' }, h('span', { class: 'num' + (isVoid ? ' muted' : ''), style: isVoid ? 'text-decoration:line-through' : null, text: money(r.total) }), isVoid ? h('span', { class: 'pill bad', text: 'Void' }) : null),
             function () { go('receipt.view', { id: r.id }); });
         })) : A.empty('receipt', 'No receipts yet.')));
@@ -483,7 +480,7 @@
       return h('div', { class: r.status === 'void' ? 'is-void' : null },
         r.status === 'void' ? h('div', { class: 'card bad void-stamp', role: 'note' }, A.icon('x'), h('div', null, h('b', { text: 'This receipt is void.' }), h('div', { text: 'Reason: ' + r.voidReason }))) : null,
         h('div', { class: 'card' },
-          kv('Receipt No.', r.number), kv('Date and time', fdate(r.date) + ' ' + r.time),
+          kv('Receipt No.', r.number), kv('Date', fdate(r.date)),
           r.customerName ? kv('Customer', r.customerName) : null, r.customerPhone ? kv('Phone', r.customerPhone) : null,
           kv('Made by', A.userName(r.createdBy)), r.updatedBy && r.status !== 'void' ? kv('Changed by', A.userName(r.updatedBy) + ', ' + A.whenText(r.updatedAt)) : null, r.paymentMode ? kv('Paid by', r.paymentMode) : null,
           r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived != null ? [kv('Cash received', money(r.cashReceived)), kv('Change returned', money(r.changeReturned || 0))] : null,
