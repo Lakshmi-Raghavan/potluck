@@ -199,19 +199,28 @@
   }
 
   A.route('receipt.new', {
-    title: 'Make receipt', tab: 'more', back: 'receipts',
-    render: function () {
+    title: function (p) { var r = p.id && A.byId('Receipts', p.id); return r ? 'Change receipt ' + r.number : 'Make receipt'; }, tab: 'more', back: 'receipts',
+    render: function (p) {
+      var r = p.id ? A.byId('Receipts', p.id) : null; // changing a receipt already made
+      if (p.id && !r) return A.empty('search', 'This receipt was not found.');
+      if (r && r.status === 'void') return A.empty('receipt', 'This receipt is void, so it cannot be changed.');
       var B = A.S.settings.business || {};
       var menu = A.menuItems();
       var listId = 'menu-names';
       var datalist = h('datalist', { id: listId }, menu.map(function (m) { return h('option', { value: m.name }); }));
-      var lines = [{ description: '', qty: 1, rate: '', menuItemId: '' }];
+      var lines = r ? r.lines.map(function (l) { return { description: l.description, qty: l.qty, rate: String(l.rate), menuItemId: l.menuItemId || '' }; })
+        : [{ description: '', qty: 1, rate: '', menuItemId: '' }];
+      var dateIn = A.dateInput(r ? r.date : A.today());
+      dateIn.max = A.today();
+      var timeIn = h('input', { type: 'time', value: r ? r.time : A.nowStamp().slice(11, 16) });
+      var timeTouched = !!r;
+      timeIn.addEventListener('input', function () { timeTouched = true; });
       var linesBox = h('div');
       var totalBox = h('div', { class: 'card receipt-preview' });
       // The offer: a label (editable), Flat ₹ or Percent %, and the number.
-      var offer = { type: 'flat', label: 'Offer at' };
+      var offer = { type: r && r.offerType === 'percent' ? 'percent' : 'flat', label: (r && r.offerLabel) || 'Offer at' };
       var offerLabel = A.textInput(offer.label, { maxlength: 40, 'aria-label': 'Offer label' });
-      var offerValue = A.moneyInput('', { placeholder: 'None', 'aria-label': 'Offer amount' });
+      var offerValue = A.moneyInput(r ? (r.offerType ? r.offerValue : r.discount) || '' : '', { placeholder: 'None', 'aria-label': 'Offer amount' });
       var offerUnit = h('span', { class: 'offer-unit', 'aria-hidden': 'true', text: '₹' });
       var offerSeg = h('div', { class: 'mini-seg', role: 'group', 'aria-label': 'Offer type' });
       var offerHint = h('span', { class: 'hint' });
@@ -225,13 +234,13 @@
         offerValue.classList.toggle('pct', offer.type === 'percent');
       }
       function offerNow() { return { type: offer.type, value: A.parseNum(offerValue.value) || 0, label: offerLabel.value }; }
-      var mode = '';
-      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }], '', function (v) {
+      var mode = (r && r.paymentMode) || '';
+      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }], mode, function (v) {
         mode = v; cashCard.classList.toggle('hidden', v !== 'Cash'); drawChange();
         if (v === 'Cash') setTimeout(function () { received.focus(); }, 30);
       });
       // 2.0: cash change. What the customer handed over, and the change to give back, worked out as you type.
-      var received = A.moneyInput('', { placeholder: '₹', 'aria-label': 'Amount received from customer', class: 'cash-in' });
+      var received = A.moneyInput(r && r.cashReceived !== '' && r.cashReceived != null && mode === 'Cash' ? r.cashReceived : '', { placeholder: '₹', 'aria-label': 'Amount received from customer', class: 'cash-in' });
       var changeOut = h('div', { class: 'change-out', 'aria-live': 'polite' });
       function totalNow() {
         return Calc.receiptTotals(lines.map(function (l) { return { qty: A.parseNum(l.qty) || 0, rate: A.parseNum(l.rate) || 0 }; }), offerNow()).total;
@@ -256,7 +265,7 @@
         }
       }
       received.addEventListener('input', drawChange);
-      var cashCard = h('section', { class: 'card cash-card hidden' },
+      var cashCard = h('section', { class: 'card cash-card' + (mode === 'Cash' ? '' : ' hidden') },
         h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Amount received from customer' }), received),
         h('div', { class: 'note-row', role: 'group', 'aria-label': 'Quick amounts' },
           [50, 100, 200, 500, 2000].map(function (n) {
@@ -264,20 +273,23 @@
           }),
           h('button', { type: 'button', class: 'chip', text: 'Exact amount', onclick: function () { received.value = String(totalNow()); drawChange(); } })),
         changeOut);
-      var cname = A.textInput('', { placeholder: 'Optional', maxlength: 80 });
-      var cphone = h('input', { type: 'tel', placeholder: 'Optional', maxlength: 20, autocomplete: 'off' });
-      var extra = h('textarea', { rows: 3, maxlength: 600, value: B.extra || '' });
-      var size = A.select([{ value: 'A5', label: 'A5 (half page)' }, { value: 'A4', label: 'A4 (full page)' }, { value: '80mm', label: '80 mm roll (thermal printer)' }], A.S.settings.pageSize || 'A5');
-      var record = h('input', { type: 'checkbox' });
+      var cname = A.textInput(r ? r.customerName : '', { placeholder: 'Optional', maxlength: 200 });
+      var cphone = h('input', { type: 'tel', value: r ? r.customerPhone : '', placeholder: 'Optional', maxlength: 20, autocomplete: 'off' });
+      var extra = h('textarea', { rows: 3, maxlength: 600, value: (r ? r.extraDetails : B.extra) || '' });
+      var size = A.select([{ value: 'A5', label: 'A5 (half page)' }, { value: 'A4', label: 'A4 (full page)' }, { value: '80mm', label: '80 mm roll (thermal printer)' }], (r && r.pageSize) || A.S.settings.pageSize || 'A5');
+      var record = h('input', { type: 'checkbox', checked: !!(r && r.recordSales) });
 
       // Packing used: only for us, never printed. Filled in from the usage rules until someone changes it.
-      var packing = [];
-      var packTouched = false;
+      var packing = r && Array.isArray(r.packing) ? r.packing.map(function (x) { return { stockItemId: x.stockItemId, qty: x.qty }; }) : [];
+      // Changing a receipt: keep its packing as it was chosen, unless it is just what the rules give.
+      var packTouched = !!r && JSON.stringify(packing) !== JSON.stringify(Calc.packingFromRules(r.lines, A.rows('UsageRules')));
+      var oldPacking = !!r && !Array.isArray(r.packing); // made before packing could be chosen: leave that alone
+      if (oldPacking) packTouched = true;
       var packNote = h('p', { class: 'muted small' });
       var refill = h('button', { class: 'btn ghost hidden', type: 'button', text: 'Fill in from the usage rules again' });
-      var packEditor = A.ui.packingEditor(packing, function () { packTouched = true; drawPackNote(); });
+      var packEditor = A.ui.packingEditor(packing, function () { packTouched = true; oldPacking = false; drawPackNote(); });
       function drawPackNote() {
-        packNote.textContent = packTouched ? 'Changed by hand. Only this is taken from stock for this receipt.'
+        packNote.textContent = oldPacking ? 'Worked out from the usage rules. Choose something here only to change it.' : packTouched ? 'Changed by hand. Only this is taken from stock for this receipt.'
           : packing.length ? 'Filled in from the usage rules. Change it if you used something else.'
           : 'Choose the boxes and covers you used. They are taken from stock when you make the receipt.';
         refill.classList.toggle('hidden', !packTouched);
@@ -288,7 +300,7 @@
           .filter(function (p) { return A.byId('StockItems', p.stockItemId); });
         packing.length = 0;
         fromRules.forEach(function (p) { packing.push(p); });
-        if (force) packTouched = false;
+        if (force) { packTouched = false; oldPacking = false; }
         packEditor.redraw(); drawPackNote();
       }
       refill.addEventListener('click', function () { autoPack(true); });
@@ -297,10 +309,14 @@
       /** Today's count: warn when an item on this receipt is running out. Never stops the receipt. */
       var leftBox = h('div', { class: 'left-note hidden', role: 'status', 'aria-live': 'polite' });
       function drawLeft() {
-        var want = {}, out = [];
-        lines.forEach(function (l) { if (l.menuItemId) want[l.menuItemId] = (want[l.menuItemId] || 0) + (A.parseNum(l.qty) || 0); });
+        var want = {}, out = [], mine = {};
+        if (dateIn.value === A.today()) {
+          // changing a receipt: what it already took off today's count is its own
+          if (r) A.rows('Sales').forEach(function (l) { if (l.receiptId === r.id && l.date === A.today()) mine[l.menuItemId] = (mine[l.menuItemId] || 0) + l.qty; });
+        }
+        if (dateIn.value === A.today()) lines.forEach(function (l) { if (l.menuItemId) want[l.menuItemId] = (want[l.menuItemId] || 0) + (A.parseNum(l.qty) || 0); });
         menu.forEach(function (m) {
-          var st = want[m.id] ? A.leftFor(m, A.today()) : null;
+          var st = want[m.id] ? A.leftFor(m, A.today(), -(mine[m.id] || 0)) : null;
           if (!st) return;
           if (want[m.id] > st.left) out.push(m.name + ': you typed ' + qty(want[m.id]) + ', but ' + (st.left > 0 ? 'only ' + A.setsText(st.left, st.per) + ' left today.' : 'none are left today.'));
           else if (st.left - want[m.id] <= (m.lowSets || Calc.DEFAULT_LOW_SETS)) out.push(m.name + ': ' + A.setsText(st.left - want[m.id], st.per) + ' left after this receipt.');
@@ -371,12 +387,15 @@
       offerValue.addEventListener('input', drawTotal);
       offerLabel.addEventListener('input', drawTotal);
       cname.addEventListener('input', drawTotal);
+      dateIn.addEventListener('change', drawTotal);
       drawOfferSeg(); drawLines(); drawTotal();
 
-      var makeBtn = A.iconBtn('btn primary block big', 'receipt', 'Make receipt (PDF)');
+      var makeBtn = A.iconBtn('btn primary block big', r ? 'check' : 'receipt', r ? 'Save changes (PDF)' : 'Make receipt (PDF)');
       makeBtn.addEventListener('click', function () {
         var clean = lines.filter(function (l) { return String(l.description).trim(); });
         if (!clean.length) return A.ui.fail('Please add at least one line.');
+        if (!dateIn.value) return A.ui.fail('Please choose the receipt date.');
+        if (dateIn.value > A.today()) return A.ui.fail('The receipt date cannot be in the future.');
         var ov = A.parseNum(offerValue.value);
         if (offerValue.value.trim() && (isNaN(ov) || ov < 0)) return A.ui.fail('Please check the offer.');
         if (offer.type === 'percent' && ov > 100) return A.ui.fail('A percent offer can be from 0 to 100%.');
@@ -386,17 +405,18 @@
         }
         var c = cashNow();
         if (mode === 'Cash' && received.value.trim() && !c) return A.ui.fail('Please check the amount received.');
-        var ask = c && c.short ? A.confirmBox('The customer gave ' + money(c.received) + ', which is short by ' + money(c.short) + '. Make the receipt anyway?', 'Make it anyway', true) : Promise.resolve(true);
+        var ask = c && c.short ? A.confirmBox('The customer gave ' + money(c.received) + ', which is short by ' + money(c.short) + (r ? '. Save it anyway?' : '. Make the receipt anyway?'), r ? 'Save it anyway' : 'Make it anyway', true) : Promise.resolve(true);
         ask.then(function (yes) { if (yes) send(clean); }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
       });
       function send(clean) {
         var c = cashNow();
         A.busy(makeBtn, true, 'Making the PDF… (a few seconds)');
         A.track(A.call('receipt.make', {
+          id: r ? r.id : null, date: dateIn.value, time: timeTouched ? timeIn.value : '',
           lines: clean.map(function (l) { return { description: l.description, qty: A.parseNum(l.qty), rate: A.parseNum(l.rate), menuItemId: l.menuItemId }; }),
           offer: offerNow(), paymentMode: mode, cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
           extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
-          packing: packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
+          packing: oldPacking ? null : packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
         })).then(function (d) {
           A.applyChanges(d.changes);
           // It is saved: open it first, so a download problem never looks like a receipt that was not made.
@@ -408,7 +428,8 @@
       }
 
       return A.split([datalist,
-        h('p', { class: 'muted', text: 'This is a simple receipt, not a GST tax invoice.' }),
+        h('p', { class: 'muted', text: r ? 'The receipt keeps its number, ' + r.number + '. If you already gave the old one to the customer, send them the new PDF.' : 'This is a simple receipt, not a GST tax invoice.' }),
+        h('div', { class: 'inline-fields' }, A.field('Receipt date', dateIn), A.field('Time', timeIn)),
         linesBox, leftBox,
         A.iconBtn('btn block', 'plus', 'Add line', function () { lines.push({ description: '', qty: 1, rate: '', menuItemId: '' }); drawLines(); }),
         h('section', { class: 'card offer-card mt' },
@@ -426,7 +447,7 @@
         A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
         A.field('Paper size', size),
         h('label', { class: 'check' }, record, h('span', null, h('b', { text: 'Also record these items in sales' }), h('br'),
-          h('span', { class: 'muted small', text: 'Adds them as ' + receiptChannelName() + ' sales, reduces stock and takes them off today\'s count. Leave this off if you also enter these in Day Sales, or they will be counted twice.' })))],
+          h('span', { class: 'muted small', text: 'Adds them as ' + receiptChannelName() + ' sales on the receipt date, reduces stock and takes them off today\'s count. Leave this off if you also enter these in Day Sales, or they will be counted twice.' })))],
         [totalBox, h('div', { class: 'actions-bar' }, makeBtn)], { label: 'Receipt preview' });
     }
   });
@@ -464,7 +485,7 @@
         h('div', { class: 'card' },
           kv('Receipt No.', r.number), kv('Date and time', fdate(r.date) + ' ' + r.time),
           r.customerName ? kv('Customer', r.customerName) : null, r.customerPhone ? kv('Phone', r.customerPhone) : null,
-          kv('Made by', A.userName(r.createdBy)), r.paymentMode ? kv('Paid by', r.paymentMode) : null,
+          kv('Made by', A.userName(r.createdBy)), r.updatedBy && r.status !== 'void' ? kv('Changed by', A.userName(r.updatedBy) + ', ' + A.whenText(r.updatedAt)) : null, r.paymentMode ? kv('Paid by', r.paymentMode) : null,
           r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived != null ? [kv('Cash received', money(r.cashReceived)), kv('Change returned', money(r.changeReturned || 0))] : null,
           kv('Recorded in sales', r.recordSales ? 'Yes' : 'No')),
         h('div', { class: 'card' },
@@ -485,6 +506,7 @@
             : h('p', { class: 'muted small', text: r.recordSales ? 'Worked out from the usage rules (this receipt was made before packing could be chosen).' : 'None recorded.' }),
           r.status === 'void' && Array.isArray(r.packing) && r.packing.length ? h('p', { class: 'card-note', text: 'This receipt is void, so its packing is back in stock.' }) : null),
         dl,
+        r.status !== 'void' ? A.iconBtn('btn block mt', 'edit', 'Change this receipt', function () { go('receipt.new', { id: r.id, from: A.here() }); }) : null,
         r.status !== 'void' ? h('button', { class: 'btn danger block mt', type: 'button', text: 'Void this receipt', onclick: function () {
           A.promptBox('Void receipt ' + r.number, 'Why is it being cancelled?', { okText: 'Void receipt', danger: true, placeholder: 'e.g. Customer cancelled' }).then(function (reason) {
             if (!reason) return;

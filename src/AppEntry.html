@@ -25,8 +25,9 @@
     live: function (p) { return (p.view || 'day') !== 'day'; },
     render: function (p) {
       var view = p.view || 'day';
-      var tabs = A.seg([{ value: 'day', label: 'Day Sales' }, { value: 'payouts', label: 'Payouts' }, { value: 'income', label: 'Other income' }, { value: 'days', label: 'Past days' }],
+      var tabs = A.seg([{ value: 'day', label: 'Day Sales' }, { value: 'table', label: 'Sales table' }, { value: 'payouts', label: 'Payouts' }, { value: 'income', label: 'Other income' }, { value: 'days', label: 'Past days' }],
         view, function (v) { go('sales', { view: v, date: p.date, month: p.month }); });
+      if (view === 'table') return h('div', { class: 'wide mid' }, tabs, salesTable(p));
       if (view === 'payouts') return h('div', null, tabs, payoutsView());
       if (view === 'income') return h('div', null, tabs, incomeList(p.month));
       if (view === 'days') return h('div', null, tabs, pastDays());
@@ -421,6 +422,70 @@
           .catch(A.toastError);
       }
     });
+  }
+
+  /** Every sale in a table, only to look at: quantity, price for one, and total. Nothing can be changed here. */
+  function salesTable(p) {
+    var t = A.today();
+    var from = p.from || p.date || t, to = p.to || p.date || t, by = p.by === 'item' ? 'item' : 'day', chId = p.ch || '';
+    function open(x) { go('sales', Object.assign({ view: 'table', from: from, to: to, by: by, ch: chId }, x), { replace: true }); }
+    var week = Calc.addDays(t, -6), yest = Calc.addDays(t, -1);
+    var quick = [['Today', t, t], ['Yesterday', yest, yest], ['Last 7 days', week, t], ['This month', t.slice(0, 8) + '01', t]];
+    var f = A.dateInput(from), e = A.dateInput(to);
+    f.addEventListener('change', function () { if (f.value) open({ from: f.value, to: to < f.value ? f.value : to }); });
+    e.addEventListener('change', function () { if (e.value) open({ to: e.value, from: from > e.value ? e.value : from }); });
+    var ch = A.select([{ value: '', label: 'All channels' }].concat(A.channels(true).map(function (c) { return { value: c.id, label: c.name }; })), chId);
+    ch.addEventListener('change', function () { open({ ch: ch.value }); });
+
+    // One line for each item at one price (for each day and channel too, unless added up by item).
+    var rows = {}, perSet = {}, order = {};
+    A.menuItems(true).forEach(function (m, i) { perSet[m.id] = m.piecesPerSet || 1; order[m.id] = i; });
+    A.rows('Sales').forEach(function (l) {
+      if (l.date < from || l.date > to || (chId && l.channelId !== chId)) return;
+      var offer = !l.menuItemId && l.price < 0; // the money taken off on a receipt
+      var key = JSON.stringify([by === 'day' ? l.date : '', l.menuItemId || l.itemName, l.price, by === 'day' ? l.channelId : '', by === 'day' ? l.receiptId || '' : '']);
+      var r = rows[key] = rows[key] || { date: l.date, id: l.menuItemId, name: l.itemName, price: l.price, offer: offer, qty: 0, total: 0,
+        where: by === 'day' ? l.channelName + (l.receiptId && !offer ? ', ' + String(l.note || 'receipt').toLowerCase().replace(/\br-/, 'R-') : '') : '' };
+      r.qty += Number(l.qty) || 0;
+      r.total += Calc.toPaise(Calc.saleLine(l).gross);
+    });
+    var list = Object.keys(rows).map(function (k) { return rows[k]; });
+    function rank(r) { return r.offer ? 1e9 : r.id in order ? order[r.id] : 1e8; }
+    list.sort(function (a, b) { return (by === 'day' && a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0) || rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : b.price - a.price); });
+    function sum(l) { return l.reduce(function (a, r) { a.qty += r.offer ? 0 : r.qty; a.total += r.total; return a; }, { qty: 0, total: 0 }); }
+    function totalRow(label, s, cls) {
+      return h('tr', { class: cls }, h('th', { scope: 'row', text: label }), h('td', { class: 'num', text: qty(s.qty) }), h('td'), h('td', { class: 'num', text: money(s.total / 100) }));
+    }
+    var body = h('tbody'), days = {};
+    list.forEach(function (r) { (days[r.date] = days[r.date] || []).push(r); });
+    var many = by === 'day' && Object.keys(days).length > 1, last = '';
+    list.forEach(function (r, i) {
+      if (many && r.date !== last) body.appendChild(h('tr', { class: 'st-day' }, h('th', { scope: 'colgroup', colspan: 4, text: fdate(r.date) })));
+      last = r.date;
+      var per = perSet[r.id] || 1;
+      body.appendChild(h('tr', null,
+        h('th', { scope: 'row' }, r.name, r.where || per > 1 ? h('span', { class: 'sub', text: [r.where, per > 1 ? '1 set = ' + per + ' pieces' : ''].filter(Boolean).join(', ') }) : null),
+        h('td', { class: 'num', text: r.offer ? '' : A.setsText(r.qty, per) }),
+        h('td', { class: 'num', text: r.offer ? '' : money(r.price) }),
+        h('td', { class: 'num', text: (r.total < 0 ? '−' : '') + money(Math.abs(r.total) / 100) })));
+      if (many && (!list[i + 1] || list[i + 1].date !== r.date)) body.appendChild(totalRow('Day total', sum(days[r.date]), 'st-sub'));
+    });
+    return h('div', null,
+      h('p', { class: 'muted', text: 'Only for looking. Nothing here can be changed by mistake. To type or correct sales, use Day Sales.' }),
+      h('div', { class: 'chips' }, quick.map(function (q) {
+        var on = from === q[1] && to === q[2];
+        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: q[0], onclick: function () { open({ from: q[1], to: q[2] }); } });
+      })),
+      h('div', { class: 'inline-fields mt' }, A.field('From', f), A.field('To', e)),
+      A.field('Channel', ch),
+      A.seg([{ value: 'day', label: 'Every sale' }, { value: 'item', label: 'Added up by item' }], by, function (v) { open({ by: v }); }),
+      h('section', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', { text: from === to ? 'Sales on ' + fdate(from) : 'Sales, ' + fdate(from) + ' to ' + fdate(to) })),
+        list.length ? [h('div', { class: 'table-wrap' }, h('table', { class: 'sheet' },
+          h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Item' }), h('th', { scope: 'col', class: 'num', text: 'Quantity' }), h('th', { scope: 'col', class: 'num', text: 'Price for one' }), h('th', { scope: 'col', class: 'num', text: 'Total price' }))),
+          body, h('tfoot', null, totalRow('Total', sum(list), 'st-total')))),
+          h('p', { class: 'card-note', text: 'What customers paid, before any app fees and taxes. If an item is sold as a set, the price is for one set.' })]
+          : A.empty('sales', 'No sales for these dates.')));
   }
 
   function pastDays() {

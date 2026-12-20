@@ -222,7 +222,8 @@ function receiptHtml_(r) {
 function receiptRollHeight_(r, L) {
   var extraLines = String(L.extra || '').split('\n').length + String(L.address || '').split('\n').length;
   var nameLines = L.items.reduce(function (a, it) { return a + Math.ceil(String(it.name).length / 30); }, 0);
-  return Math.round(118 + 5 * extraLines + 6.5 * L.info.length + 5 * nameLines + 5.5 * L.items.length + 6 * L.totals.length +
+  var infoWraps = L.info.reduce(function (a, x) { return a + Math.ceil(String(x[1]).length / 20) - 1; }, 0); // a long customer name
+  return Math.round(118 + 5 * extraLines + 6.5 * L.info.length + 5 * infoWraps + 5 * nameLines + 5.5 * L.items.length + 6 * L.totals.length +
     (L.footer ? 6 : 0) + (L.isVoid ? 12 : 0));
 }
 
@@ -405,9 +406,14 @@ function receiptPdfDoc_(r) {
 // --------------------------------------------------------------- handlers
 function defineReceiptHandlers_() {
 
+  // Makes a receipt, or (with p.id) changes one that was already made. A changed receipt keeps its number.
   handler_('receipt.make', {}, function (p, ctx) {
     var user = ctx.user;
     var result = withLock_(function () {
+      var was = p.id ? byId_('Receipts', p.id) : null;
+      if (p.id && !was) throw userError_('Receipt not found.');
+      if (was && was.status === 'void') throw userError_('This receipt is void, so it cannot be changed.');
+      var old = was ? clean_(was) : null;
       var lines = (p.lines || []).filter(function (l) { return l && String(l.description || '').trim(); }).map(function (l) {
         var qty = num_(l.qty), rate = num_(l.rate);
         if (isNaN(qty) || qty <= 0 || qty > 100000) throw userError_('Please check the quantity for ' + cleanText_(l.description, 40) + '.');
@@ -445,9 +451,15 @@ function defineReceiptHandlers_() {
       }
       var totals = Calc.receiptTotals(lines, { type: offerType, value: offerValue });
       var business = getSetting_('business', {});
-      var seq = Number(getSetting_('receiptSeq', 0)) + 1;
-      setSetting_('receiptSeq', seq);
-      var now = new Date();
+      var now = new Date(), today = Db.fmtDate(now, 'yyyy-MM-dd');
+      // The date and time can be chosen (a receipt for an earlier day), but not a day that has not come yet.
+      var date = p.date || (was ? was.date : today);
+      if (!Calc.isISODate(date)) throw userError_('Please choose the receipt date.');
+      if (date > today) throw userError_('The receipt date cannot be in the future.');
+      var time = p.time || (was ? was.time : Db.fmtDate(now, 'HH:mm'));
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) throw userError_('Please check the receipt time.');
+      var seq = was ? was.seq : Number(getSetting_('receiptSeq', 0)) + 1;
+      if (!was) setSetting_('receiptSeq', seq);
       var pageSize = ['A5', 'A4', '80mm'].indexOf(p.pageSize) >= 0 ? p.pageSize : getSetting_('pageSize', 'A5');
       var mode = ['Cash', 'UPI', 'Card'].indexOf(p.paymentMode) >= 0 ? p.paymentMode : '';
       // 2.0: cash received and change. Only for cash, and only if a number was typed.
@@ -459,25 +471,40 @@ function defineReceiptHandlers_() {
       }
       var stamp = Auth.stamp();
       var r = {
-        id: Auth.randomId(), number: Calc.receiptNumber(business.prefix, seq), seq: seq,
-        date: Db.fmtDate(now, 'yyyy-MM-dd'), time: Db.fmtDate(now, 'HH:mm'),
-        customerName: cleanText_(p.customerName, 80), customerPhone: cleanText_(p.customerPhone, 20),
+        id: was ? was.id : Auth.randomId(), number: was ? was.number : Calc.receiptNumber(business.prefix, seq), seq: seq,
+        date: date, time: time,
+        customerName: cleanText_(p.customerName, 200), customerPhone: cleanText_(p.customerPhone, 20),
         lines: lines, discount: totals.discount, total: totals.total, paymentMode: mode,
         offerType: totals.discount ? offerType : '', offerValue: totals.discount ? totals.offerValue : 0, offerLabel: totals.discount ? offerLabel : '',
         extraDetails: cleanText_(p.extraDetails === undefined ? business.extra : p.extraDetails, 600),
-        business: { name: business.name, address: business.address, footer: business.footer,
+        business: was ? was.business : { name: business.name, address: business.address, footer: business.footer,
           logo: getSetting_('receiptLogo', true) !== false && logoMeta_() ? (function (m) { return { id: m.id, mime: m.mime, w: m.w, h: m.h }; })(logoMeta_()) : null },
         pageSize: pageSize, recordSales: !!p.recordSales, status: 'active', voidReason: '', packing: packing,
         cashReceived: cash ? cash.received : '', changeReturned: cash ? cash.change : '',
-        createdBy: user.id, createdAt: stamp, updatedBy: '', updatedAt: '', deleted: false, isSample: false
+        createdBy: was ? was.createdBy : user.id, createdAt: was ? was.createdAt : stamp,
+        updatedBy: was ? user.id : '', updatedAt: was ? stamp : '', deleted: false, isSample: was ? !!was.isSample : false
       };
-      Db.insert('Receipts', [r]);
-      auditLater_(user, 'create', 'Receipts', r.id, null, clean_(r));
-      var changes = { Receipts: [clean_(r)] };
+      var changes = {}, gone = [], oldSale = null;
+      if (was) {
+        Object.keys(r).forEach(function (k) { was[k] = r[k]; });
+        Db.update('Receipts', [was]);
+        auditLater_(user, 'edit', 'Receipts', r.id, old, clean_(r));
+        // Its old sales lines go, and the new ones are added below, so nothing counts twice.
+        var lines0 = liveRows_('Sales').filter(function (s) { return s.receiptId === r.id; });
+        oldSale = lines0[0] || null;
+        if (lines0.length) gone = removeRecords_('Sales', lines0.map(function (s) { return s.id; }), user, { internal: true }).Sales;
+      } else {
+        Db.insert('Receipts', [r]);
+        auditLater_(user, 'create', 'Receipts', r.id, null, clean_(r));
+      }
+      changes.Receipts = [clean_(r)];
+      if (gone.length) changes.Sales = gone;
 
       if (r.recordSales) {
         var shop = liveRows_('Channels').filter(function (c) { return c.isShop; })[0] || liveRows_('Channels')[0];
         if (!shop) throw userError_('Please add a sales channel first.');
+        // A changed receipt stays in the channel (and fee) it was first recorded in.
+        if (oldSale) shop = { id: oldSale.channelId, name: oldSale.channelName, commissionPct: oldSale.commissionPct };
         var sales = lines.map(function (l) {
           var mi = l.menuItemId ? byId_('MenuItems', l.menuItemId) : null;
           return {
@@ -497,7 +524,7 @@ function defineReceiptHandlers_() {
         }
         Db.insert('Sales', sales);
         sales.forEach(function (s) { auditLater_(user, 'create', 'Sales', s.id, null, s); });
-        changes.Sales = sales.map(clean_);
+        changes.Sales = gone.concat(sales.map(clean_));
       }
       flushAudit_();
       return { receipt: r, changes: changes };

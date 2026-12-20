@@ -820,7 +820,9 @@ function defineCoreHandlers_() {
   handler_('deleted.list', { admin: true }, function () {
     var out = [];
     Object.keys(EDIT_RULES_).forEach(function (t) {
-      Db.rows(t).forEach(function (r) { if (r.deleted) out.push({ table: t, record: clean_(r) }); });
+      Db.rows(t).forEach(function (r) {
+        if (r.deleted && !(t === 'Sales' && r.receiptId)) out.push({ table: t, record: clean_(r) }); // a receipt's own sales cannot be restored
+      });
     });
     out.sort(function (a, b) { return (b.record.updatedAt || '') < (a.record.updatedAt || '') ? -1 : 1; });
     return out.slice(0, 300);

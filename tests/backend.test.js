@@ -379,3 +379,33 @@ test('a Sheet from before today\'s count gets the new tab and columns by itself'
   ok(s.call(token, 'counts.save', { date: '2026-12-21', items: [{ menuItemId: snap.tables.MenuItems[0].id, pieces: 10, perSet: 2 }] }));
   assert.equal(ok(s.call(token, 'snapshot', {})).tables.MenuItems[0].piecesPerSet, 2);
 });
+
+test('receipts: an earlier date, and changing a receipt keeps its number and counts once', () => {
+  const { s, token } = setupServer();
+  const t = ok(s.call(token, 'snapshot', {})).tables;
+  const idli = t.MenuItems[0];
+  const line = (qty) => [{ menuItemId: idli.id, description: 'Idli plate', qty, rate: 45 }];
+  const long = 'A Long Engineering Company Name, Block 1C, Some Business Park, Chennai 600 089, Tamil Nadu';
+  const a = ok(s.call(token, 'receipt.make', { date: '2026-12-01', time: '09:30', lines: line(25), customerName: long, recordSales: true, offer: { type: 'flat', value: 10 } })).receipt;
+  assert.equal(a.date, '2026-12-01'); assert.equal(a.time, '09:30'); assert.equal(a.customerName, long);
+  const live = () => ok(s.call(token, 'snapshot', {})).tables;
+  assert.ok(live().Sales.every((l) => l.date === '2026-12-01'));
+  assert.equal(s.call(token, 'receipt.make', { date: '2999-01-01', lines: line(1) }).ok, false);
+  assert.equal(s.call(token, 'receipt.make', { time: '25:00', lines: line(1) }).ok, false);
+
+  const d = ok(s.call(token, 'receipt.make', { id: a.id, date: '2026-12-02', time: '10:00', lines: line(20), recordSales: true }));
+  assert.equal(d.receipt.number, a.number); assert.equal(d.receipt.total, 900); assert.equal(d.receipt.createdAt, a.createdAt);
+  let x = live();
+  assert.equal(x.Receipts.length, 1);
+  assert.deepEqual(x.Sales.map((l) => [l.date, l.qty, l.price]), [['2026-12-02', 20, 45]]);
+  assert.equal(d.changes.Sales.filter((l) => l.deleted).length, 2, 'the phone is told to drop the old lines');
+  assert.equal(ok(s.call(token, 'deleted.list', {})).length, 0);
+  // no longer recorded in sales
+  ok(s.call(token, 'receipt.make', { id: a.id, lines: line(20), recordSales: false }));
+  x = live();
+  assert.equal(x.Sales.length, 0); assert.equal(x.Receipts[0].date, '2026-12-02', 'the date stays when none is sent');
+  // the next receipt gets the next number; a void receipt cannot be changed
+  assert.equal(ok(s.call(token, 'receipt.make', { lines: line(1) })).receipt.seq, a.seq + 1);
+  ok(s.call(token, 'receipt.void', { id: a.id, reason: 'test' }));
+  assert.equal(s.call(token, 'receipt.make', { id: a.id, lines: line(1) }).ok, false);
+});
