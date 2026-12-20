@@ -547,7 +547,9 @@ test('Day Sales adds each save; Cash, GPay or both; one sale changed; old days s
   let p = split();
   assert.deepEqual([p.total, p.cash, p.upi, p.apps, p.open], [590, 350, 120, 120, 0]);
   // what is wrong is refused
-  for (const bad of [{ qty: 1 }, { qty: 1, pay: 'Gold' }, { qty: 1, pay: 'Both', upi: 31 }, { qty: 0, pay: 'Cash' }]) assert.equal(add([bad]).ok, false);
+  ok(add([{ qty: 1 }], old)); // Cash or GPay is not a must
+  ok(s.call(token, 'remove', { table: 'Sales', ids: [sales().find((l) => l.date === old).id] }));
+  for (const bad of [{ qty: 1, pay: 'Gold' }, { qty: 1, pay: 'Both', upi: 31 }, { qty: 0, pay: 'Cash' }]) assert.equal(add([bad]).ok, false);
   // change one sale: count, rate and how it was paid
   const five = sales().find((l) => l.qty === 5);
   ok(s.call(token, 'sales.change', { id: five.id, qty: 6, price: 30, pay: 'UPI' }));

@@ -22,7 +22,8 @@ clear it at the end.
 
 - [ ] **Add Sales**: choose an item, tap where it was sold (or All), and type how many.
       Only those channels have boxes. Add a few more items. The totals bar
-      changes as you type. Saving without Cash, GPay or Both asks for it. Tap **Both**,
+      changes as you type. Cash, GPay or Both is optional (a past day has none on each item; it has *Paid by, for
+      this day* at the end instead). Tap **Both**,
       type the GPay part: the cash part fills itself. Tap **Save sales**.
 - [ ] The form empties and the sale shows under **Saved for …**. The toast has **Undo**.
       Tap Undo: the sale goes. Save again.

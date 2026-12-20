@@ -18,7 +18,8 @@ What it does:
 
 - **Day Sales**: choose the date, then add only the items you sold. For each item tap
   where it was sold (your shop, Instagram, WhatsApp, Swiggy… up to 10, or All) and
-  type how many and whether it was paid in Cash, GPay or both. The rate is filled in and
+  type how many and, if you like, whether it was paid in Cash, GPay or both (for a
+  past day, once for the day's total instead). The rate is filled in and
   can be changed for that day. Save sales adds them to the day and empties the form for
   the next item; what is saved is listed below, and a tap on a line changes it. The
   **Sales table** shows the total split into cash, GPay and app money, and lets you

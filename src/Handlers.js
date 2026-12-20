@@ -581,7 +581,7 @@ function defineCoreHandlers_() {
   function salePay_(c, ch, x, m) {
     if (Calc.isPlatform(ch)) return { pay: '', upi: 0 };
     var g = Calc.saleLine({ qty: x.qty, price: x.price }).gross;
-    if (!c.pay && !g) return { pay: '', upi: 0 };
+    if (!c.pay) return { pay: '', upi: 0 }; // not said: it can be split for the whole day later
     if (['Cash', 'UPI', 'Both'].indexOf(c.pay) < 0) throw userError_('Please choose Cash, GPay or Both for ' + m.name + ' (' + ch.name + ').');
     if (c.pay !== 'Both') return { pay: c.pay, upi: 0 };
     var u = money_(c.upi, 'the GPay part of ' + m.name, true);

@@ -78,12 +78,12 @@
     [cashIn, upiIn].forEach(function (x) { x.addEventListener('focus', function () { x.select(); }); });
     draw();
     return {
-      el: h('div', { class: 'pay-pick' }, h('span', { class: 'pay-label', text: 'Paid by' }), seg, both),
+      el: h('div', { class: 'pay-pick' }, h('span', { class: 'pay-label', text: 'Paid by (if you know)' }), seg, both),
       state: st,
       setTotal: function (p) { total = p; fill(); },
       read: function () {
         if (!total) return { pay: '', upiPaise: 0 };
-        if (!st.pay) return { error: 'Tap Cash, GPay or Both for ' + name + '.' };
+        if (!st.pay) return { pay: '', upiPaise: 0 }; // not said: it can be split for the whole day later
         if (st.pay !== 'Both') return { pay: st.pay, upiPaise: st.pay === 'UPI' ? total : 0 };
         var v = A.parseNum(st.val), p = Calc.toPaise(v);
         if (st.val.trim() === '' || !(v >= 0) || p > total) return { error: 'Please check the cash and GPay parts for ' + name + '. Together they make ' + money(total / 100) + '.' };
@@ -114,6 +114,7 @@
     var saved = A.rows('Sales').filter(function (l) { return l.date === date; })
       .sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : (a.createdAt || '') > (b.createdAt || '') ? 1 : 0; });
     if (draft && draft.date !== date) draft = null;
+    var past = date < A.today(); // for a past day, Cash and GPay are split once for the day's total, below
     var kept = draft;
 
     var dateIn = A.dateInput(date);
@@ -211,13 +212,13 @@
         });
         if (b) b.p.addEventListener('input', function () { b.auto = false; recompute(); });
         var row = { c: c, a: a, b: b, amt: h('span', { class: 'num' }), note: h('p', { class: 'muted small' }) };
-        row.pay = Calc.isPlatform(c) ? null : payPicker(keep && keep.pay[m.id + '|' + c.id], recompute, m.name + ' (' + c.name + ')');
+        row.pay = Calc.isPlatform(c) || past ? null : payPicker(keep && keep.pay[m.id + '|' + c.id], recompute, m.name + ' (' + c.name + ')');
         row.el = h('div', { class: 'ds-ch' },
           h('div', { class: 'ds-ch-head' }, h('b', { text: c.name }), row.amt),
           h('div', { class: 'ds-boxes' + (b ? ' four' : '') },
             box(b ? 'Sets' : 'How many', a.q), box(b ? 'Set ₹' : 'Rate ₹', a.p),
             b ? [box('Pieces', b.q), box('Piece ₹', b.p)] : null),
-          row.note, row.pay ? row.pay.el : h('p', { class: 'muted small', text: c.name + ' pays into the bank, so no cash or GPay here.' }));
+          row.note, row.pay ? row.pay.el : Calc.isPlatform(c) ? h('p', { class: 'muted small', text: c.name + ' pays into the bank, so no cash or GPay here.' }) : null);
         card.rows.push(row);
       });
       function choose(list, on) {
@@ -378,7 +379,7 @@
       saved.length ? [saved.map(function (l) {
         var r = l.receiptId && A.byId('Receipts', l.receiptId), offer = !l.menuItemId && l.price < 0;
         var n = l.pieces ? A.piecesText(l.pieces) + ' × ' + money(Calc.round2(Calc.saleLine(l).gross / l.pieces)) : qty(l.qty) + ' × ' + money(l.price);
-        var meta = [l.channelName, offer ? '' : n, payText(l) || (Calc.isPlatform(A.byId('Channels', l.channelId)) ? '' : 'not split yet'), r ? 'receipt ' + r.number : ''].filter(Boolean).join(', ');
+        var meta = [l.channelName, offer ? '' : n, payText(l), r ? 'receipt ' + r.number : ''].filter(Boolean).join(', ');
         return A.listItem(l.itemName + (l.pieces ? ' (single pieces)' : ''), meta, money(Calc.saleLine(l).gross),
           r ? function () { go('receipt.view', { id: r.id }); } : function () { go('sale.edit', { id: l.id, from: A.here() }); });
       }), h('p', { class: 'card-note', text: 'Tap a line to change or delete it. Sales from a receipt are changed on the receipt.' })]
@@ -386,10 +387,11 @@
 
     return h('div', { class: 'wide day-sales' },
       h('div', { class: 'day-head' }, A.field('Date', dateIn),
-        h('p', { class: 'muted small', text: 'Choose an item, tap where it was sold, type how many and how it was paid, then Save sales. The form empties for the next one.' })),
+        h('p', { class: 'muted small', text: past ? 'Choose an item, tap where it was sold and type how many, then Save sales. The form empties for the next one. Cash and GPay for the whole day can be split at the end, if you know it.' : 'Choose an item, tap where it was sold and type how many, then Save sales. The form empties for the next one. Cash or GPay is up to you.' })),
       list, picker,
       h('div', { class: 'actions-bar day-actions' }, totals, saveBtn),
       savedCard,
+      past ? daySplit(date) : null,
       A.iconBtn('btn block count-btn', 'sales', (items.some(function (m) { return A.madeOn(m.id, date); }) ? 'Change' : 'Enter') + (date === A.today() ? ' today\'s count' : ' the count for this day'),
         function () { go('count', { date: date, from: A.here() }); }),
       A.isAdmin() ? A.iconBtn('btn ghost add-chan', 'plus', 'Add channel', function () { go('channel', { from: A.here() }); }) : null,
@@ -702,7 +704,25 @@
     var days = ps.days.filter(function (d) { return d.amount > 0; });
     var boxes = [], form = null;
     if (!chId && days.length) {
-      form = h('div', null, days.map(function (d) {
+      form = [h('h3', { class: 'mt', text: 'Split sales from before' }),
+        h('p', { class: 'muted small', text: 'Only if you know it. Type the GPay part or the cash part; the other fills itself. You can leave a day empty.' }), splitForm(days)];
+    }
+    return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How the money came' })), rows,
+      h('p', { class: 'card-note', text: 'What customers paid. Sales say Cash or GPay when someone chose it; receipts use their payment mode.' }), form);
+  }
+
+  /** Paid by for one past day's total, in Day Sales: only if you know it. */
+  function daySplit(date) {
+    var d = Calc.paySplit(A.calcData(), date, date).days.filter(function (x) { return x.amount > 0; })[0];
+    if (!d) return null;
+    return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Paid by, for this day (optional)' })),
+      h('p', { class: 'muted small', text: 'If you know how much came by GPay or in cash, type one; the other fills itself. Or leave it empty.' }), splitForm([d], true));
+  }
+
+  /** Boxes to split days' totals into GPay and cash, with their Save button. */
+  function splitForm(days, one) {
+    var boxes = [], form;
+    form = h('div', null, days.map(function (d) {
         var u = A.moneyInput(d.split ? d.upi : '', { 'aria-label': 'GPay on ' + fdate(d.date) }), c = A.moneyInput(d.split ? d.cash : '', { 'aria-label': 'Cash on ' + fdate(d.date) });
         var tot = Calc.toPaise(d.amount), hint = h('p', { class: 'muted small', text: d.changed ? 'Sales on this day changed after it was split. Please check.' : '' });
         function other(from, to) {
@@ -714,7 +734,7 @@
         [u, c].forEach(function (x) { x.addEventListener('focus', function () { x.select(); }); });
         boxes.push({ d: d, u: u, c: c, tot: tot });
         return h('div', { class: 'split-day' },
-          h('div', { class: 'ds-ch-head' }, h('b', { text: fdate(d.date) }), h('span', { class: 'num', text: money(d.amount) })),
+          h('div', { class: 'ds-ch-head' }, h('b', { text: one ? 'This day\'s total' : fdate(d.date) }), h('span', { class: 'num', text: money(d.amount) })),
           h('div', { class: 'ds-boxes' }, h('label', null, h('span', { text: 'GPay ₹' }), u), h('label', null, h('span', { text: 'Cash ₹' }), c)), hint);
       }));
       var save = h('button', { class: 'btn primary block mt', type: 'button', text: 'Save the split' });
@@ -733,11 +753,7 @@
         A.track(A.call('daymoney.save', { days: send })).then(function (d) { A.applyChanges(d.changes); A.toast('Split saved'); A.render(); })
           .catch(function (e) { A.busy(save, false); A.toastError(e); });
       });
-      form = [h('h3', { class: 'mt', text: 'Split sales from before' }),
-        h('p', { class: 'muted small', text: 'For days typed before Cash and GPay could be chosen. Type the GPay part or the cash part; the other fills itself.' }), form, save];
-    }
-    return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How the money came' })), rows,
-      h('p', { class: 'card-note', text: 'What customers paid. New sales say Cash or GPay when they are typed; receipts use their payment mode.' }), form);
+    return [form, save];
   }
 
   function pastDays() {
