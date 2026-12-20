@@ -624,6 +624,13 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   receipt puts the packing back. Receipts made before version 1.1 still use the rules.
 - **Extra packing on Day Sales** is taken from stock on that day and counted as
   packing used (not as damaged or wasted). It works alongside the usage rules.
+- **Single pieces** (an item sold in sets, like 3 idlis): type them under
+  *Single pieces* in Day Sales, or *Single pcs* on a receipt. One piece costs the set
+  price ÷ pieces in a set, unless the item has its own piece price. Usage rules do
+  not take a box for single pieces; add one by hand if you used it.
+- **Taken home**: pieces in Today's count minus pieces sold, at the normal shop price.
+  It is never part of sales, profit or partner shares. The Day and Month reports show
+  the result without it and with it, and make a PDF of either.
 - **Damaged or wasted stock** (a minus adjustment) counts as packing used. A recount
   that finds extra pieces brings that cost back. This way, what you paid for
   packing always equals packing used plus what is still on the shelf.

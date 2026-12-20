@@ -43,13 +43,15 @@
     A.rows('Sales').forEach(function (l) {
       if (l.date !== date) return;
       if (l.receiptId) { receiptLines.push(l); return; }
-      var k = l.menuItemId + '|' + l.channelId;
-      var e = existing[k] = existing[k] || { qty: 0, price: l.price, pct: l.commissionPct };
-      e.qty += Number(l.qty) || 0;
+      // single pieces have their own box: k ends in |p, qty is in pieces and price is for one piece
+      var k = l.menuItemId + '|' + l.channelId + (l.pieces ? '|p' : '');
+      var per = l.pieces ? Math.round(l.pieces / l.qty) : 1;
+      var e = existing[k] = existing[k] || { qty: 0, price: Calc.round2(l.price / per), pct: l.commissionPct, per: per };
+      e.qty += Number(l.pieces || l.qty) || 0;
     });
     // Show active items, plus any inactive item that already has sales on this day.
     var items = all.filter(function (m) {
-      return m.active !== false || chs.some(function (c) { return existing[m.id + '|' + c.id]; });
+      return m.active !== false || chs.some(function (c) { return existing[m.id + '|' + c.id] || existing[m.id + '|' + c.id + '|p']; });
     });
 
     var dateIn = A.dateInput(date);
@@ -83,13 +85,14 @@
      * off the ESTIMATED fees and taxes from its default rates (More › Sales channels).
      */
     function sums() {
-      var by = {}, lines = {}, all = { n: 0, g: 0, c: 0 };
+      var by = {}, lines = {}, all = { n: 0, g: 0, c: 0, sets: 0, loose: 0 };
       chs.forEach(function (c) { by[c.id] = { n: 0, g: 0, c: 0 }; lines[c.id] = []; });
       Object.keys(cells).forEach(function (k) {
         var cell = cells[k];
         var q = A.parseNum(cell.q.value), pr = A.parseNum(cell.p.value);
         if (!(q > 0) || isNaN(pr)) return;
-        lines[cell.c.id].push({ qty: q, price: pr, commissionPct: cell.pct });
+        if (cell.loose) all.loose += q; else all.sets += q;
+        lines[cell.c.id].push({ qty: q / cell.per, price: Calc.round2(pr * cell.per), commissionPct: cell.pct });
       });
       chs.forEach(function (c) {
         var b = by[c.id];
@@ -124,8 +127,12 @@
       items.forEach(function (m) {
         var extra = 0;
         chs.forEach(function (c) {
-          var cell = cells[m.id + '|' + c.id], q = A.parseNum(cell.q.value);
-          extra += (q > 0 ? q : 0) - cell.orig.qty;
+          ['', '|p'].forEach(function (x) {
+            var cell = cells[m.id + '|' + c.id + x];
+            if (!cell) return;
+            var q = A.parseNum(cell.q.value);
+            extra += ((q > 0 ? q : 0) - cell.orig.qty) / cell.per;
+          });
         });
         var st = A.leftFor(m, date, extra), tag = leftTags[m.id];
         tag.className = 'left-tag' + (st ? ' ' + A.leftTone(st) : ' hidden');
@@ -150,7 +157,7 @@
       A.clear(totals);
       A.add(totals, [
         h('div', { class: 'totals-main' },
-          h('span', null, h('b', { class: 'num', text: qty(s.all.n) }), ' ' + A.words().unit),
+          h('span', null, h('b', { class: 'num', text: qty(s.all.sets) }), ' ' + A.words().unit + (s.all.loose ? ' + ' + A.piecesText(s.all.loose) : '')),
           h('span', null, 'We get ', h('span', { class: 'num net', text: money((s.all.g - s.all.c) / 100) }))),
         h('div', { class: 'totals-sub' }, h('span', { class: 'num', text: money(s.all.g / 100) }), ' less ', h('span', { class: 'num', text: money(s.all.c / 100) }), ' fees and taxes (estimate)'),
         dirty ? h('div', { class: 'unsaved' }, A.icon('alert'), 'Not saved yet. Tap Save sales.') : null
@@ -174,25 +181,40 @@
     items.forEach(function (m) {
       leftTags[m.id] = h('span', { class: 'left-tag hidden' });
       var tr = h('tr', null, h('td', { class: 'name' }, m.name, leftTags[m.id]));
-      chs.forEach(function (c) {
-        var k = m.id + '|' + c.id;
-        var e = existing[k];
-        var normal = Calc.priceFor(m, c.id);
-        var price = e ? e.price : normal;
-        var q = h('input', {
-          type: 'text', inputmode: 'numeric', autocomplete: 'off', 'aria-label': m.name + ' sold on ' + c.name,
-          value: e && e.qty ? String(e.qty) : '', placeholder: '0'
-        });
-        var p = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'hidden', 'aria-label': 'Price of ' + m.name + ' on ' + c.name + ' for this day', value: String(price) });
-        var pv = h('span', { class: 'pv num' });
-        q.addEventListener('input', recompute);
-        p.addEventListener('input', recompute);
-        q.addEventListener('focus', function () { q.select(); });
-        cells[k] = { m: m, c: c, q: q, p: p, pv: pv, normal: normal, pct: e ? e.pct : c.commissionPct, orig: { qty: e ? e.qty : 0, price: price } };
-        tr.appendChild(h('td', null, q, h('div', { class: 'cell-price' }, pv, p)));
-      });
       table.appendChild(tr);
+      chs.forEach(function (c) { addCell(tr, m, c, 0); });
+      // Items sold in sets get a second row for pieces sold on their own.
+      var inSet = A.perOn(m, date);
+      if (!(inSet > 1) && !chs.some(function (c) { return existing[m.id + '|' + c.id + '|p']; })) return;
+      tr.classList.add('has-loose');
+      tr.firstChild.insertBefore(h('span', { class: 'unit-note', text: inSet > 1 ? 'Sets of ' + inSet : 'Sets' }), leftTags[m.id]);
+      var tr2 = h('tr', { class: 'loose-row' }, h('td', { class: 'name' }, h('span', { class: 'unit-note', text: 'Single pieces' })));
+      table.appendChild(tr2);
+      chs.forEach(function (c) { addCell(tr2, m, c, inSet); });
     });
+    /** One box to type in. inSet: 0 for the normal box, or the pieces in a set for the single pieces box. */
+    function addCell(tr, m, c, inSet) {
+      var k = m.id + '|' + c.id + (inSet ? '|p' : '');
+      var e = existing[k];
+      var per = inSet ? (e ? e.per : inSet) : 1;
+      if (inSet && per < 2) { tr.appendChild(h('td')); return; }
+      var normal = Calc.priceFor(m, c.id);
+      if (inSet) normal = Calc.piecePrice({ piecesPerSet: per, piecePrice: m.piecePrice }, normal);
+      var price = e ? e.price : normal;
+      var q = h('input', {
+        type: 'text', inputmode: 'numeric', autocomplete: 'off', 'aria-label': (inSet ? 'Single pieces of ' : '') + m.name + ' sold on ' + c.name,
+        value: e && e.qty ? String(e.qty) : inSet ? '0' : '', placeholder: '0'
+      });
+      var p = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'hidden', 'aria-label': 'Price of ' + (inSet ? 'one piece of ' : '') + m.name + ' on ' + c.name + ' for this day', value: String(price) });
+      var pv = h('span', { class: 'pv num' });
+      q.addEventListener('input', recompute);
+      p.addEventListener('input', recompute);
+      q.addEventListener('focus', function () { q.select(); });
+      // single pieces show 0 until someone types a number
+      if (inSet) q.addEventListener('blur', function () { if (!q.value.trim()) { q.value = '0'; recompute(); } });
+      cells[k] = { loose: !!inSet, per: per, m: m, c: c, q: q, p: p, pv: pv, normal: normal, pct: e ? e.pct : c.commissionPct, orig: { qty: e ? e.qty : 0, price: price } };
+      tr.appendChild(h('td', null, q, h('div', { class: 'cell-price' }, pv, p)));
+    }
 
     var priceToggle = h('button', { class: 'btn ghost', type: 'button', text: 'Change prices for this day only' });
     priceToggle.addEventListener('click', function () {
@@ -210,10 +232,11 @@
         var cell = cells[k];
         var q = cell.q.value.trim() === '' ? 0 : A.parseNum(cell.q.value);
         var pr = A.parseNum(cell.p.value);
+        if (cell.loose && q >= 0 && Math.floor(q) !== q) bad = bad || 'Single pieces of ' + cell.m.name + ' must be a whole number.';
         if (isNaN(q) || q < 0) bad = bad || 'Please check the number for ' + cell.m.name + ' (' + cell.c.name + ').';
         if (q > 0 && (isNaN(pr) || pr < 0)) bad = bad || 'Please check the price for ' + cell.m.name + ' (' + cell.c.name + ').';
         if (q !== cell.orig.qty || (q > 0 && pr !== cell.orig.price)) {
-          changed.push({ menuItemId: cell.m.id, channelId: cell.c.id, qty: q, price: pr, cell: cell });
+          changed.push({ menuItemId: cell.m.id, channelId: cell.c.id, qty: q, price: pr, loose: cell.loose, per: cell.per, cell: cell });
         }
       });
       if (bad) return fail(bad);
@@ -224,7 +247,7 @@
     recompute();
     return h('div', { class: 'wide day-sales' },
       h('div', { class: 'day-head' }, A.field('Date', dateIn),
-        h('p', { class: 'muted small', text: 'Type how many were sold on each channel. The price for that channel is under each box.' })),
+        h('p', { class: 'muted small', text: 'Type how many were sold on each channel. The price for that channel is under each box.' + (items.some(function (m) { return A.perOn(m, date) > 1; }) ? ' Sold one or two pieces on their own? Type them under Single pieces.' : '') })),
       h('div', { class: 'grid-wrap' }, table),
       A.iconBtn('btn block count-btn', 'sales', (items.some(function (m) { return A.madeOn(m.id, date); }) ? 'Change' : 'Enter') + (date === A.today() ? ' today\'s count' : ' the count for this day'), function () {
         var open = function () { go('count', { date: date, from: A.here() }); };
@@ -333,7 +356,7 @@
         h('button', { class: 'btn primary', text: 'Add a ' + A.words().item, onclick: function () { go('menu.edit', {}); } }));
       function whole(v, blank) { var n = v.trim() === '' ? blank : A.parseNum(v); return n >= 0 && Math.floor(n) === n ? n : NaN; }
       var list = items.map(function (m) {
-        var made = A.madeOn(m.id, date), per = m.piecesPerSet || 1;
+        var made = A.madeOn(m.id, date), per = A.perOn(m, date);
         var row = { m: m, made0: made, per0: per,
           made: h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', value: made ? String(made) : '', placeholder: '0', 'aria-label': 'Pieces of ' + m.name + ' made' }),
           per: h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', value: String(per), 'aria-label': 'Pieces in one set of ' + m.name }) };
@@ -345,7 +368,8 @@
           if (!a) { note.textContent = 'No count typed.'; return; }
           var st = Calc.setsLeft({ piecesPerSet: b, lowSets: m.lowSets }, a, A.soldOn(m.id, date));
           note.classList.add(A.leftTone(st));
-          note.textContent = (b > 1 ? 'Makes ' + A.setsText(st.made, b) + '. ' : '') + 'Sold ' + A.setsText(st.sold, b) + '. ' + A.leftText(st) + '.';
+          var odd = a - st.made * b; // pieces that do not fill a set: 40 idlis = 13 sets and 1 extra piece
+          note.textContent = (b > 1 ? 'Makes ' + A.setsText(st.made, b) + (odd ? ', and ' + A.extraText(odd) + ' not in a set' : '') + '. ' : '') + 'Sold ' + A.setsText(st.sold, b) + '. ' + A.leftText(st) + '.';
         }
         [row.made, row.per].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('focus', function () { x.select(); }); });
         draw();
@@ -370,7 +394,7 @@
         }).catch(function (e) { A.busy(saveBtn, false); A.toastError(e); });
       });
       return h('div', null,
-        h('p', { class: 'muted', text: 'Type how many pieces you made. One set is what you sell as one, like 3 idlis or 2 chapatis. If you make more later, change it to the new total.' }),
+        h('p', { class: 'muted', text: 'Type how many pieces you made. One set is what you sell as one, like 3 idlis or 2 chapatis. If you make more later, change it to the new total. What is not sold by the end of the day is counted as taken home, and shown in Reports.' }),
         list.map(function (r) { return r.el; }),
         h('div', { class: 'actions-bar' }, saveBtn));
     }
@@ -383,18 +407,18 @@
     var stamp = A.nowStamp();
     changed.forEach(function (x) {
       S.tables.Sales = S.tables.Sales.filter(function (l) {
-        return !(l.date === date && !l.receiptId && l.menuItemId === x.menuItemId && l.channelId === x.channelId);
+        return !(l.date === date && !l.receiptId && l.menuItemId === x.menuItemId && l.channelId === x.channelId && !!l.pieces === x.loose);
       });
       if (x.qty > 0) {
         S.tables.Sales.push({
           id: 'tmp' + A.newId(), _tmp: true, date: date, menuItemId: x.menuItemId, itemName: x.cell.m.name, channelId: x.channelId,
-          channelName: x.cell.c.name, qty: x.qty, price: x.price, commissionPct: x.cell.pct, receiptId: '',
+          channelName: x.cell.c.name, qty: x.qty / x.per, price: Calc.round2(x.price * x.per), pieces: x.loose ? x.qty : 0, commissionPct: x.cell.pct, receiptId: '',
           createdBy: S.me.id, createdAt: stamp
         });
       }
     });
     S.version++;
-    var cells = changed.map(function (x) { return { menuItemId: x.menuItemId, channelId: x.channelId, qty: x.qty, price: x.price }; });
+    var cells = changed.map(function (x) { return { menuItemId: x.menuItemId, channelId: x.channelId, qty: x.qty, price: x.price, unit: x.loose ? 'piece' : '', per: x.per }; });
     var p = A.track(A.call('sales.saveDay', { date: date, cells: cells })).then(function (d) {
       S.tables.Sales = S.tables.Sales.filter(function (l) { return !l._tmp; });
       A.applyChanges(d.changes);

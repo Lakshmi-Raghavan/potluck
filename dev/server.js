@@ -125,6 +125,13 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end(token);
     return;
   }
+  // Dev only: see a report PDF as a page.  /report?view=day&date=2026-12-21&home=1
+  if (req.method === 'GET' && req.url.startsWith('/report?')) {
+    const q = Object.fromEntries(new URL(req.url, 'http://x').searchParams);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(server.ctx.reportHtml_(server.ctx.reportLayout_(q)));
+    return;
+  }
   // Dev only: see how the latest receipt looks.  /receipt?size=A5|A4|80mm
   if (req.method === 'GET' && req.url.startsWith('/receipt')) {
     const size = (new URL(req.url, 'http://x').searchParams.get('size')) || '';

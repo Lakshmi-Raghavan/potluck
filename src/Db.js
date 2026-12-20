@@ -47,11 +47,12 @@ var SCHEMA = {
   MenuItems: { cols: { id: 'text', name: 'text', shopPrice: 'num', channelPrices: 'json', active: 'bool', sortOrder: 'num',
     piecesPerSet: 'num', lowSets: 'num', piecePrice: 'num' } }, // 2.2: piecePrice = price of one loose piece; 0 = set price / pieces
   // 2.1: how many PIECES of an item were made on a day (one row for each day and item). Sales take sets away from it.
-  DayCounts: { cols: { id: 'text', date: 'date', menuItemId: 'text', pieces: 'num' } },
+  // 2.3: perSet, setPrice and piecePrice are that day's own, so food taken home keeps its cost when the menu changes later. 0 = use the menu.
+  DayCounts: { cols: { id: 'text', date: 'date', menuItemId: 'text', pieces: 'num', perSet: 'num', setPrice: 'num', piecePrice: 'num' } },
   Sales: { cols: {
     id: 'text', date: 'date', menuItemId: 'text', itemName: 'text', channelId: 'text', channelName: 'text',
     qty: 'num', price: 'num', commissionPct: 'num', receiptId: 'text', note: 'text',
-    // 2.2: loose pieces sold on a receipt. qty is then that part of a set (1 of 2 pieces = 0.5) and price is for a full set,
+    // 2.2: loose pieces sold (on a receipt, or in Day Sales). qty is then that part of a set (1 of 2 pieces = 0.5) and price is for a full set,
     // so every total, count and report adds up without knowing about pieces.
     pieces: 'num'
   } },
@@ -94,7 +95,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.2';
+var SCHEMA_VERSION = '2.3';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

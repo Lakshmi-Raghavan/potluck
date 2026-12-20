@@ -17,7 +17,7 @@ var App = (function () {
   var TABLE_KEYS = {
     Channels: 'channels', MenuItems: 'menuItems', Sales: 'sales', OtherIncome: 'otherIncome', Expenses: 'expenses',
     BillTemplates: 'billTemplates', Bills: 'bills', StockItems: 'stockItems', StockPurchases: 'stockPurchases',
-    StockAdjust: 'stockAdjust', UsageRules: 'usageRules', Receipts: 'receipts', Payouts: 'payouts'
+    StockAdjust: 'stockAdjust', UsageRules: 'usageRules', Receipts: 'receipts', Payouts: 'payouts', DayCounts: 'dayCounts'
   };
   var TOKEN_KEY = 'potluck.token';
 
@@ -260,24 +260,29 @@ var App = (function () {
   function soldOn(itemId, date) {
     return rows('Sales').reduce(function (a, l) { return a + (l.menuItemId === itemId && l.date === date ? Number(l.qty) || 0 : 0); }, 0);
   }
+  /** Pieces in one set on a day: an earlier day keeps the number it had. */
+  function perOn(m, date) {
+    var c = date < today() && rows('DayCounts').filter(function (x) { return x.menuItemId === m.id && x.date === date && x.perSet; })[0];
+    return (c && c.perSet) || m.piecesPerSet || 1;
+  }
   /** What is left to sell (see Calc.setsLeft), or null when no count was typed. extra = sets typed but not saved yet. */
   function leftFor(m, date, extra) {
     var pieces = madeOn(m.id, date);
-    return pieces ? Calc.setsLeft(m, pieces, soldOn(m.id, date) + (extra || 0)) : null;
+    return pieces ? Calc.setsLeft({ piecesPerSet: perOn(m, date), lowSets: m.lowSets }, pieces, soldOn(m.id, date) + (extra || 0)) : null;
   }
   function piecesText(n) { return qty(n) + (n === 1 ? ' piece' : ' pieces'); }
   /** "4 sets", or with loose pieces "4 sets and 1 piece" (n is in sets, so 4.5 when 2 pieces make a set). */
   function setsText(n, per) {
     if (!(per > 1)) return qty(n);
-    var all = Math.round(n * per * 1000) / 1000, sets = Math.floor(all / per), loose = Calc.round2(all - sets * per);
-    var out = sets || !loose ? qty(sets) + (sets === 1 ? ' set' : ' sets') : '';
-    return out + (loose ? (out ? ' and ' : '') + piecesText(loose) : '');
+    var all = Math.round(n * per * 1000) / 1000, sets = Math.floor(all / per);
+    return Calc.setsAndPieces(sets, Calc.round2(all - sets * per), per);
   }
-  /** "Only 4 more sets to sell" */
+  function extraText(n) { return qty(n) + ' extra ' + (n === 1 ? 'piece' : 'pieces'); }
+  /** "Only 4 more sets to sell, and 1 extra piece" */
   function leftText(st) {
-    if (st.left < 0) return setsText(-st.left, st.per) + ' more sold than made';
+    if (st.left < 0) return setsText(-st.left - st.spare / st.per, st.per) + ' more sold than made';
     if (st.left === 0) return st.spare ? 'Only ' + piecesText(st.spare) + ' left to sell' : 'None left to sell';
-    return (st.low ? 'Only ' + qty(st.left) : qty(st.left)) + ' more ' + (st.per > 1 ? (st.left === 1 ? 'set ' : 'sets ') : '') + 'to sell';
+    return (st.low ? 'Only ' + qty(st.left) : qty(st.left)) + ' more ' + (st.per > 1 ? (st.left === 1 ? 'set ' : 'sets ') : '') + 'to sell' + (st.spare ? ', and ' + extraText(st.spare) : '');
   }
   function leftTone(st) { return st.left <= 0 ? 'bad' : st.low ? 'warn' : 'good'; }
   /** Home: what is left to sell today, the lowest first. Before the count is typed, a way to type it. */
@@ -294,14 +299,17 @@ var App = (function () {
         iconBtn('btn block', 'plus', 'Enter today\'s count', open));
     }
     var anyLow = list.some(function (x) { return x.st.low; });
+    var home = Calc.homeFood(calcData(), d, d);
     return h('section', { class: 'card left-card' + (anyLow ? ' warn' : '') },
       h('div', { class: 'card-head' }, icon(anyLow ? 'warning' : 'sales'), h('h2', { text: 'Left to sell today' })),
       list.map(function (x) {
         var st = x.st;
-        return listItem(x.m.name, 'Made ' + setsText(st.made, st.per) + ', sold ' + setsText(st.sold, st.per) + (st.spare ? '. ' + qty(st.spare) + ' extra ' + (st.spare === 1 ? 'piece' : 'pieces') : '') + '.',
+        return listItem(x.m.name, 'Made ' + (st.per > 1 ? piecesText(st.pieces) + ' (' + setsText(st.pieces / st.per, st.per) + ')' : qty(st.pieces)) + ', sold ' + setsText(st.sold, st.per) + '.',
           null, open, h('span', { class: 'left-tag ' + leftTone(st), text: leftText(st) }));
       }),
-      h('p', { class: 'card-note', text: 'Goes down when sales are saved in Day Sales, or a receipt is also recorded in sales.' }));
+      h('p', { class: 'card-note', text: 'Goes down when sales are saved in Day Sales, or a receipt is also recorded in sales.' +
+        (home.total ? ' What is still left at the end of the day is counted as taken home: ' + money(home.total) + ' if nothing more is sold.' : '') }),
+      home.total ? iconBtn('btn block', 'home', 'See what goes home', function () { go('reports', { view: 'day', date: d }); }) : null);
   }
 
   // ---------------------------------------------------------- save helpers
@@ -695,7 +703,8 @@ var App = (function () {
     var w = (S.settings && S.settings.words) || {};
     return { items: w.items || 'Menu items', item: w.item || 'menu item', unit: w.unit || 'sold', expenses: w.expenses || [], bills: w.bills || [] };
   }
-  function sold(n) { return qty(Math.round(n * 10) / 10) + ' ' + words().unit; }
+  // Single pieces make this a part of a set; a short line shows the nearest whole number (Reports list the pieces).
+  function sold(n) { n = n > 0 ? Math.max(1, Math.round(n)) : Math.round(n); return qty(n) + ' ' + words().unit; }
   function businessName() { return (S.settings && S.settings.business && S.settings.business.name) || S.businessName || ''; }
   function fillLogo(el) {
     clear(el);
@@ -1297,6 +1306,7 @@ var App = (function () {
     ['Make a receipt', 'receipt bill invoice pdf customer', 'receipt.new', {}],
     ['Receipts', 'receipts history pdf void', 'receipts', {}],
     ['Day report', 'report today earning day', 'reports', { view: 'day' }],
+    ['Taken home', 'home leftover leftovers left over consumed food cost', 'reports', { view: 'day' }],
     ['Month report', 'report profit month partners shares', 'reports', { view: 'month' }],
     ['Every entry', 'latest recent entries log all', 'entries', {}],
     [words().items, 'menu items products courses prices swiggy zomato', 'menu', {}],
@@ -1551,7 +1561,7 @@ var App = (function () {
   });
 
   return {
-    piecesText: piecesText, madeOn: madeOn, soldOn: soldOn, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
+    piecesText: piecesText, extraText: extraText, madeOn: madeOn, perOn: perOn, soldOn: soldOn, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
     removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,

@@ -149,3 +149,13 @@ for (const size of ['A5', 'A4', '80mm']) {
     }
   });
 }
+
+test('Google Doc report runs with only real Docs methods', () => {
+  const s = createServer(null);
+  const docs = strictDocs();
+  s.ctx.DocumentApp = docs.DocumentApp;
+  s.ctx.DriveApp = docs.DriveApp;
+  s.ctx.reportPdfDocGoogle_({ business: 'Test Kitchen', title: 'Day report, 21-12-2026', sub: 'With food taken home', file: 'x.pdf',
+    sections: [{ title: 'Sales', rows: [['Shop', '₹10.00', ''], ['Total', '₹10.00', 'total']], note: 'A note' }] });
+  for (const x of ['Test Kitchen', 'With food taken home', 'Shop', '₹10.00', 'A note']) assert.ok(docs.texts.includes(x), x);
+});

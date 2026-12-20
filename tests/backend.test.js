@@ -441,3 +441,90 @@ test('receipts: sets and single pieces, the price of one piece, and no PDF unles
   assert.equal(C.setsLeft({ piecesPerSet: 3 }, 6, e.changes.Sales.reduce((a, l) => a + l.qty, 0)).left, 1);
   assert.equal(e.changes.Sales.reduce((a, l) => a + C.toPaise(C.saleLine(l).gross), 0), 5001);
 });
+
+test('Day Sales: single pieces beside sets, changed, undone and cleared on their own', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc;
+  const shop = ok(s.call(token, 'snapshot', {})).tables.Channels.find((c) => c.isShop);
+  const item = ok(s.call(token, 'save', { table: 'MenuItems', record: { name: 'Idli', shopPrice: 50, channelPrices: {}, piecesPerSet: 3 } })).changes.MenuItems[0];
+  const date = C.todayISO();
+  const cell = (x) => Object.assign({ menuItemId: item.id, channelId: shop.id }, x);
+  const save = (cells) => ok(s.call(token, 'sales.saveDay', { date, cells }));
+  const live = () => ok(s.call(token, 'snapshot', {})).tables.Sales;
+  save([cell({ qty: 12, price: 50 }), cell({ qty: 2, price: 17, unit: 'piece', per: 3 })]);
+  assert.equal(live().length, 2);
+  const gross = () => C.round2(live().reduce((a, l) => a + C.saleLine(l).gross, 0));
+  assert.equal(gross(), 634);
+  // sets change, pieces stay; and the other way round
+  save([cell({ qty: 10, price: 50 })]);
+  assert.equal(live().find((l) => l.pieces).pieces, 2); assert.equal(gross(), 534);
+  const d = save([cell({ qty: 1, price: 17, unit: 'piece', per: 3 })]);
+  assert.equal(live().length, 2); assert.equal(gross(), 517);
+  assert.equal(d.previous[0].qty, 2); assert.equal(d.previous[0].price, 17); assert.equal(d.previous[0].unit, 'piece');
+  save(d.previous);
+  assert.equal(gross(), 534);
+  save([cell({ qty: 0, unit: 'piece', per: 3 })]);
+  assert.deepEqual(live().map((l) => l.qty), [10]);
+  for (const bad of [{ qty: 1.5, per: 3 }, { qty: -1, per: 3 }, { qty: 1, per: 1 }]) {
+    assert.equal(s.call(token, 'sales.saveDay', { date, cells: [cell(Object.assign({ unit: 'piece' }, bad))] }).ok, false);
+  }
+});
+
+test('food taken home: kept out of sales and profit, shown both ways, old days keep their price', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc;
+  const t = ok(s.call(token, 'snapshot', {})).tables;
+  const shop = t.Channels.find((c) => c.isShop);
+  const today = C.todayISO(), yest = C.addDays(today, -1);
+  const item = ok(s.call(token, 'save', { table: 'MenuItems', record: { name: 'Idli', shopPrice: 30, channelPrices: {}, piecesPerSet: 3 } })).changes.MenuItems[0];
+  const count = (date, pieces, perSet) => ok(s.call(token, 'counts.save', { date, items: [{ menuItemId: item.id, pieces, perSet: perSet || 3 }] }));
+  const sell = (date, sets, loose) => ok(s.call(token, 'sales.saveDay', { date, cells: [
+    { menuItemId: item.id, channelId: shop.id, qty: sets, price: 30 },
+    { menuItemId: item.id, channelId: shop.id, qty: loose, price: 10, unit: 'piece', per: 3 }] }));
+  const rep = (date) => C.dayReport(s.ctx.calcData_(), date);
+  // 40 idlis are 13 sets and 1 extra piece
+  const st = C.setsLeft(item, 40, 0);
+  assert.equal(st.left, 13); assert.equal(st.spare, 1);
+  count(yest, 40); count(today, 40);
+  sell(yest, 10, 2); sell(today, 13, 1);
+  let r = rep(yest); // 40 - 30 - 2 = 8 pieces: 2 sets and 2 pieces
+  assert.deepEqual([r.home.items[0].sets, r.home.items[0].loose, r.home.total], [2, 2, 80]);
+  assert.equal(r.salesMoney, 320, 'not in sales');
+  assert.equal(r.earning, 320); assert.equal(r.earningWithHome, 400);
+  r = rep(today);
+  assert.equal(r.home.total, 0); assert.ok(r.home.counted);
+  // a new price and set size: today follows, yesterday stays
+  sell(today, 12, 1);
+  ok(s.call(token, 'save', { table: 'MenuItems', record: { id: item.id, shopPrice: 60 } }));
+  assert.equal(rep(today).home.total, 60); assert.equal(rep(yest).home.total, 80);
+  // correcting yesterday's set size leaves the menu alone
+  count(yest, 41, 3); count(yest, 41, 4);
+  assert.equal(ok(s.call(token, 'snapshot', {})).tables.MenuItems.find((m) => m.id === item.id).piecesPerSet, 3);
+  count(yest, 40, 3);
+  // more sold than made: nothing goes home
+  sell(today, 20, 0); assert.equal(rep(today).home.total, 0);
+  // no count typed
+  assert.equal(rep(C.addDays(today, -2)).home.counted, false);
+
+  // the PDFs
+  const text = (p) => JSON.stringify(s.ctx.reportLayout_(p));
+  const without = text({ view: 'day', date: yest }), withHome = text({ view: 'day', date: yest, home: true });
+  assert.ok(!without.includes('Total cost') && without.includes('Without food taken home') && without.includes('₹320.00'));
+  assert.ok(withHome.includes('Idli: 2 sets and 2 pieces') && withHome.includes('₹400.00'));
+  ok(s.call(token, 'partners.save', { mode: 'equal', partners: [{ name: 'Asha' }, { name: 'Ravi' }] }));
+  const m = s.ctx.reportLayout_({ view: 'month', month: yest.slice(0, 7), home: true });
+  assert.ok(m.sections.some((x) => x.title === 'Partner shares'));
+  const html = s.ctx.reportHtml_(s.ctx.reportLayout_({ view: 'day', date: yest, home: true }));
+  assert.ok(html.includes('With food taken home'));
+  assert.ok(ok(s.call(token, 'report.pdf', { view: 'day', date: yest, home: true })).file.base64);
+  assert.equal(s.call(token, 'report.pdf', { view: 'day', date: 'x' }).ok, false);
+  assert.equal(s.call(null, 'report.pdf', { view: 'day', date: yest }).ok, false, 'only after login');
+});
+
+test('loose pieces take no box from stock by the usage rules', () => {
+  const C = createServer(null).ctx.Calc;
+  const led = C.stockLedger({ stockItems: [{ id: 'b', name: 'Box' }], stockPurchases: [{ stockItemId: 'b', date: '2026-12-01', qty: 10, totalCost: 50 }],
+    usageRules: [{ menuItemId: 'i', stockItemId: 'b', qtyPerUnit: 1 }],
+    sales: [{ date: '2026-12-02', menuItemId: 'i', qty: 2, price: 30 }, { date: '2026-12-02', menuItemId: 'i', qty: 1 / 3, pieces: 1, price: 30 }] });
+  assert.equal(C.stockAt(led, '2026-12-02')[0].onHand, 8);
+});

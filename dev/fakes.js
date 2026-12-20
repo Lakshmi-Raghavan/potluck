@@ -200,6 +200,8 @@ function createServer(dataFile) {
   vm.runInContext(`
     receiptPdfDocGoogle_ = receiptPdfDoc_;       // kept for the strict Google Docs test
     receiptPdfDoc_ = receiptPdfHtml_;            // preview shows the receipt as HTML
+    reportPdfDocGoogle_ = reportPdfDoc_;
+    reportPdfDoc_ = reportPdfHtml_;
     exportExcel_ = function () {                 // preview gives a .json instead of Excel
       var out = {};
       DATA_TABLES.forEach(function (t) { out[t] = Db.rows(t).map(clean_); });

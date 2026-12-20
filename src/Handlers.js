@@ -130,6 +130,15 @@ var EDIT_RULES_ = {
         });
       }
       r.channelPrices = cp;
+    },
+    // Today's count keeps in step with the menu's prices and set size. Earlier days keep their own.
+    after: function (m, changes, user) {
+      var t = Calc.todayISO();
+      var rows = liveRows_('DayCounts').filter(function (c) { return c.menuItemId === m.id && c.date >= t && dayPrices_(c, m, m.piecesPerSet || 1); });
+      if (!rows.length) return;
+      rows.forEach(function (c) { c.updatedBy = user.id; c.updatedAt = Auth.stamp(); });
+      Db.update('DayCounts', rows);
+      changes.DayCounts = rows.map(clean_);
     }
   },
   Sales: {
@@ -306,6 +315,14 @@ function saveRecord_(table, input, user) {
   changes[table] = [clean_(rec)];
   if (rule.after) rule.after(rec, changes, user);
   return changes;
+}
+
+/** Copy an item's set size and prices onto a day's count. True when something changed. */
+function dayPrices_(c, m, per) {
+  var piece = Calc.piecePrice({ piecesPerSet: per, piecePrice: m.piecePrice }, m.shopPrice);
+  if (c.perSet === per && c.setPrice === m.shopPrice && c.piecePrice === piece) return false;
+  c.perSet = per; c.setPrice = m.shopPrice; c.piecePrice = piece;
+  return true;
 }
 
 /** Soft-delete records. Call inside a lock. */
@@ -558,17 +575,29 @@ function defineCoreHandlers_() {
       (p.cells || []).forEach(function (c) {
         var ch = channels[c.channelId], m = menu[c.menuItemId];
         if (!ch || !m) return;
+        // 2.3: single pieces are kept on their own line: typed as pieces and the price of one,
+        // stored as that part of a set and the price of a set (see Sales in Db.js).
+        var loose = c.unit === 'piece', per = 1, pieces = 0, price;
         var qty = num_(c.qty);
         if (isNaN(qty) || qty < 0 || qty > 100000) throw userError_('Please check the quantity for ' + m.name + '.');
-        var price = money_(c.price === '' || c.price === undefined ? Calc.priceFor(m, ch.id) : c.price, 'the price of ' + m.name, true);
+        if (loose) {
+          pieces = wholeNumber_(c.qty, 100000, 'how many single pieces of ' + m.name + ' were sold');
+          per = wholeNumber_(c.per, 1000, 'how many pieces are in one set of ' + m.name);
+          if (per < 2) throw userError_(m.name + ' is not sold in sets, so type it in the first box.');
+          price = money_(c.price === '' || c.price === undefined ? Calc.piecePrice(m, Calc.priceFor(m, ch.id)) : c.price, 'the price of one piece of ' + m.name, true);
+          qty = pieces / per; price = Math.round(price * per * 100) / 100;
+        } else price = money_(c.price === '' || c.price === undefined ? Calc.priceFor(m, ch.id) : c.price, 'the price of ' + m.name, true);
         var same = rows.filter(function (r) {
-          return !r.deleted && !r.receiptId && r.date === p.date && r.menuItemId === m.id && r.channelId === ch.id;
+          return !r.deleted && !r.receiptId && r.date === p.date && r.menuItemId === m.id && r.channelId === ch.id && !!r.pieces === loose;
         });
-        previous.push({
-          menuItemId: m.id, channelId: ch.id,
-          qty: same.reduce(function (a, r) { return a + r.qty; }, 0),
-          price: same.length ? same[0].price : price
-        });
+        var was = { menuItemId: m.id, channelId: ch.id,
+          qty: same.reduce(function (a, r) { return a + (loose ? r.pieces : r.qty); }, 0),
+          price: same.length ? same[0].price : price };
+        if (loose) {
+          was.unit = 'piece'; was.per = same.length ? Math.round(same[0].pieces / same[0].qty) : per;
+          was.price = Math.round(was.price / was.per * 100) / 100;
+        }
+        previous.push(was);
         var keep = qty > 0 ? same[0] : null;
         same.forEach(function (r) {
           if (r === keep) return;
@@ -576,15 +605,15 @@ function defineCoreHandlers_() {
           updates.push(r); auditLater_(user, 'delete', 'Sales', r.id, clean_(r), null);
         });
         if (keep) {
-          if (keep.qty !== qty || keep.price !== price) {
+          if (keep.qty !== qty || keep.price !== price || (keep.pieces || 0) !== pieces) {
             var old = clean_(keep);
-            keep.qty = qty; keep.price = price; keep.updatedBy = user.id; keep.updatedAt = now;
+            keep.qty = qty; keep.price = price; keep.pieces = pieces; keep.updatedBy = user.id; keep.updatedAt = now;
             updates.push(keep); auditLater_(user, 'edit', 'Sales', keep.id, old, clean_(keep));
           }
         } else if (qty > 0) {
           var rec = {
             id: Auth.randomId(), date: p.date, menuItemId: m.id, itemName: m.name, channelId: ch.id, channelName: ch.name,
-            qty: qty, price: price, commissionPct: ch.commissionPct, receiptId: '', note: '',
+            qty: qty, price: price, pieces: pieces, commissionPct: ch.commissionPct, receiptId: '', note: '',
             createdBy: user.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false
           };
           inserts.push(rec); auditLater_(user, 'create', 'Sales', rec.id, null, rec);
@@ -612,20 +641,25 @@ function defineCoreHandlers_() {
         return { m: m, pieces: wholeNumber_(x.pieces, 100000, 'how many ' + m.name + ' were made'),
           per: wholeNumber_(x.perSet, 1000, 'how many pieces are in one set of ' + m.name) };
       });
-      var inserts = [], updates = [], items = [];
+      var inserts = [], updates = [], items = [], isNow = p.date >= Calc.todayISO();
       wanted.forEach(function (x) {
-        var m = x.m, c = counts[m.id];
-        if (c && c.pieces !== x.pieces) {
-          var old = clean_(c);
+        var m = x.m, c = counts[m.id], per = x.per || m.piecesPerSet || 1;
+        // An earlier day keeps the prices it had; only its set size is corrected. Today follows the menu.
+        var old = c ? clean_(c) : null;
+        var moved = !!c && (isNow || !c.setPrice ? dayPrices_(c, m, per) : c.perSet !== per);
+        if (c && (c.pieces !== x.pieces || moved)) {
+          if (c.perSet !== per) { c.perSet = per; if (!m.piecePrice) c.piecePrice = Calc.piecePrice({ piecesPerSet: per }, c.setPrice); }
           c.pieces = x.pieces; c.updatedBy = user.id; c.updatedAt = now;
           updates.push(c); auditLater_(user, 'edit', 'DayCounts', c.id, old, clean_(c));
         } else if (!c && x.pieces) {
           c = { id: Auth.randomId(), date: p.date, menuItemId: m.id, pieces: x.pieces, createdBy: user.id, createdAt: now,
             updatedBy: '', updatedAt: '', deleted: false, isSample: !!m.isSample };
+          dayPrices_(c, m, per);
           counts[m.id] = c;
           inserts.push(c); auditLater_(user, 'create', 'DayCounts', c.id, null, clean_(c));
         }
-        if (x.per && x.per !== (m.piecesPerSet || 1)) {
+        // Correcting an earlier day does not change how the item is sold now.
+        if (x.per && x.per !== (m.piecesPerSet || 1) && (isNow || !m.piecesPerSet)) {
           var oldItem = clean_(m);
           m.piecesPerSet = x.per; m.updatedBy = user.id; m.updatedAt = now;
           items.push(m); auditLater_(user, 'edit', 'MenuItems', m.id, oldItem, clean_(m));

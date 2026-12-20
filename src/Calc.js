@@ -150,8 +150,58 @@ function CalcFactory() {
     var remaining = num(pieces) - num(setsSold) * per;
     var left = Math.floor(remaining / per + 1e-9);
     var lowAt = num(menuItem && menuItem.lowSets) || DEFAULT_LOW_SETS;
-    return { per: per, made: Math.floor(num(pieces) / per + 1e-9), sold: num(setsSold), left: left,
+    return { per: per, pieces: num(pieces), made: Math.floor(num(pieces) / per + 1e-9), sold: num(setsSold), left: left,
       spare: Math.max(0, round2(remaining - left * per)), low: left <= lowAt };
+  }
+
+  /**
+   * 2.3: food taken home: what was made (Today's count) and not sold, day by day. It is never part of
+   * sales. The cost is the normal shop price: full sets at the set price, other pieces at the piece price.
+   * items: { id, name, per, pieces, sets, loose, value }; days: { date: value }.
+   */
+  function homeFood(data, from, to) {
+    var out = { items: [], total: 0, counted: false, days: {} }, rows = {}, by = {}, menu = {};
+    live(data.dayCounts).forEach(function (c) {
+      if (c.date < from || c.date > to || !(num(c.pieces) > 0)) return;
+      var k = c.date + '|' + c.menuItemId, r = rows[k] = rows[k] || { date: c.date, id: c.menuItemId, pieces: 0, c: c };
+      r.pieces += num(c.pieces);
+      out.counted = true;
+    });
+    if (!out.counted) return out;
+    (data.menuItems || []).forEach(function (m) { menu[m.id] = m; });
+    Object.keys(rows).forEach(function (k) {
+      var r = rows[k], m = menu[r.id];
+      r.name = m ? m.name : 'Removed item';
+      r.per = Math.max(1, num(r.c.perSet) || num(m && m.piecesPerSet) || 1);
+      r.set = num(r.c.setPrice) || num(m && m.shopPrice);
+      r.piece = num(r.c.piecePrice) || piecePrice({ piecesPerSet: r.per, piecePrice: m && m.piecePrice }, r.set);
+    });
+    live(data.sales).forEach(function (l) {
+      var r = rows[l.date + '|' + l.menuItemId];
+      if (r) r.pieces -= num(l.pieces) || num(l.qty) * r.per;
+    });
+    var total = 0;
+    Object.keys(rows).sort().forEach(function (k) {
+      var r = rows[k], left = round2(r.pieces);
+      if (!(left > 0)) return;
+      var sets = Math.floor(left / r.per + 1e-9), loose = round2(left - sets * r.per);
+      var value = toPaise(sets * r.set) + toPaise(loose * r.piece);
+      var x = by[r.id];
+      if (!x) { x = by[r.id] = { id: r.id, name: r.name, per: r.per, pieces: 0, sets: 0, loose: 0, value: 0 }; out.items.push(x); }
+      x.per = Math.max(x.per, r.per); x.pieces = round2(x.pieces + left); x.sets += sets; x.loose = round2(x.loose + loose); x.value += value;
+      out.days[r.date] = (out.days[r.date] || 0) + value;
+      total += value;
+    });
+    out.items.forEach(function (x) { x.value = fromPaise(x.value); });
+    Object.keys(out.days).forEach(function (d) { out.days[d] = fromPaise(out.days[d]); });
+    out.total = fromPaise(total);
+    return out;
+  }
+  /** "4 sets and 1 piece"; just the number for an item sold one by one. */
+  function setsAndPieces(sets, loose, per) {
+    if (!(per > 1)) return formatQty(num(sets) + num(loose));
+    var a = sets || !loose ? formatQty(sets) + (sets === 1 ? ' set' : ' sets') : '';
+    return a + (loose ? (a ? ' and ' : '') + formatQty(loose) + (loose === 1 ? ' piece' : ' pieces') : '');
   }
 
   /** Default price of a menu item on a channel. */
@@ -254,6 +304,7 @@ function CalcFactory() {
     });
     live(data.sales).forEach(function (l) {
       if (l.receiptId && handPacked[l.receiptId]) return;
+      if (num(l.pieces)) return; // loose pieces take no box by the rules (a third of a box makes no sense)
       (rulesByMenu[l.menuItemId] || []).forEach(function (r) {
         var q = num(l.qty) * num(r.qtyPerUnit);
         if (q) events.push({ date: l.date, order: 1, seq: seq++, itemId: r.stockItemId, type: 'usage', source: 'sales', qty: -q, ref: l });
@@ -529,8 +580,9 @@ function CalcFactory() {
     var by = {};
     lines.forEach(function (l) {
       var k = l.menuItemId || ('name:' + l.itemName);
-      var x = by[k] = by[k] || { name: l.itemName, qty: 0, net: 0 };
-      x.qty += num(l.qty);
+      var x = by[k] = by[k] || { name: l.itemName, qty: 0, sets: 0, pieces: 0, net: 0 };
+      x.qty += soldQty(l);
+      if (num(l.pieces)) x.pieces += num(l.pieces); else x.sets += soldQty(l);
       x.net += toPaise(saleLine(l).net);
     });
     return Object.keys(by).map(function (k) { by[k].net = fromPaise(by[k].net); return by[k]; })
@@ -554,10 +606,12 @@ function CalcFactory() {
     var packing = packingUsed(ledger, date, date);
     var sm = salesMoney(data, date, date);
     var earning = fromPaise(toPaise(sm.money) + toPaise(otherTotal) - toPaise(everydayTotal) - toPaise(packing.total));
+    var home = homeFood(data, date, date); // never part of sales or earning
     return {
       date: date, sales: sales, money: sm, plates: sm.plates, salesMoney: sm.money, channelMoney: sm.channels,
       items: itemSummary(lines), otherIncome: other, otherTotal: otherTotal,
-      everyday: everyday, everydayTotal: everydayTotal, packing: packing, earning: earning
+      everyday: everyday, everydayTotal: everydayTotal, packing: packing, earning: earning,
+      home: home, earningWithHome: fromPaise(toPaise(earning) + toPaise(home.total))
     };
   }
 
@@ -588,6 +642,8 @@ function CalcFactory() {
     var profitP = toPaise(sm.money) + toPaise(otherTotal) - toPaise(everydayTotal) - toPaise(packing.total)
       - toPaise(billsTotal) - toPaise(oneTimeTotal);
     var profit = fromPaise(profitP);
+    var home = homeFood(data, from, to); // never part of sales or profit
+    var withHome = fromPaise(profitP + toPaise(home.total));
 
     // Day-by-day earning (before monthly costs)
     var days = [];
@@ -602,7 +658,8 @@ function CalcFactory() {
       items: itemSummary(lines), otherIncome: other, otherTotal: otherTotal,
       everyday: everyday, everydayTotal: everydayTotal, packing: packing, bills: bills, billsTotal: billsTotal,
       oneTime: oneTime, oneTimeTotal: oneTimeTotal, closingStock: closing, closingValue: closingValue,
-      profit: profit, shares: partnerShares(profit, partners || [], shareMode), days: days
+      profit: profit, shares: partnerShares(profit, partners || [], shareMode), days: days,
+      home: home, profitWithHome: withHome, sharesWithHome: partnerShares(withHome, partners || [], shareMode)
     };
   }
 
@@ -751,7 +808,7 @@ function CalcFactory() {
     formatINR: formatINR, formatQty: formatQty, formatDate: formatDate, formatMonth: formatMonth, MONTHS: MONTHS,
     todayISO: todayISO, monthOf: monthOf, addMonths: addMonths, compareMonths: compareMonths, monthsRange: monthsRange,
     daysInMonth: daysInMonth, addDays: addDays, isISODate: isISODate, isMonth: isMonth,
-    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
+    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, homeFood: homeFood, setsAndPieces: setsAndPieces, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,

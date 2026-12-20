@@ -91,6 +91,45 @@
       m.delivery.length ? kv('+ Apps and platforms, after fees and taxes', money(m.deliveryTotal.net)) : null];
   }
 
+  /**
+   * Food taken home: made but not sold. Kept apart from sales, with the result worked out both ways,
+   * and a PDF of either. o: { home, base, full, word, live, pdf: {view, date | month} }
+   */
+  function homeSection(o) {
+    var hm = o.home;
+    function pdfBtn(text, withHome) {
+      var b = A.iconBtn('btn block', 'download', text);
+      b.addEventListener('click', function () {
+        A.busy(b, true, 'Making the PDF…');
+        A.call('report.pdf', Object.assign({ home: withHome }, o.pdf)).then(function (d) { A.busy(b, false); A.downloadFile(d.file); })
+          .catch(function (e) { A.busy(b, false); A.toastError(e); });
+      });
+      return b;
+    }
+    function result(label, v) {
+      return h('div', { class: 'kv' }, h('span', null, h('b', { text: label })), h('span', { class: 'num strong ' + amountClass(v), text: money(v) }));
+    }
+    if (!hm.total) {
+      return section('Taken home', [
+        h('p', { class: 'muted', text: hm.counted ? 'Nothing was left over.' : 'No count was typed, so PotLuck cannot tell what was left over. Type it in Sales, Today\'s count.' }),
+        pdfBtn('Download this report (PDF)', false)]);
+    }
+    return h('div', null,
+      section('Taken home', [
+        o.live ? h('p', { class: 'muted', text: 'Today is not over. This is what is left right now, and it goes down as you enter sales.' }) : null,
+        hm.items.map(function (x) { return kv(x.name + ': ' + Calc.setsAndPieces(x.sets, x.loose, x.per), money(x.value)); }),
+        kv('Total cost', money(hm.total), 'total'),
+        h('p', { class: 'card-note', text: 'Made but not sold, at the normal shop price. This is not part of sales.' })
+      ]),
+      section(o.word + ', both ways', [
+        result('Without food taken home', o.base),
+        kv('+ Food taken home', money(hm.total), 'sub'),
+        result('With food taken home', o.full),
+        h('p', { class: 'card-note', text: '"Without" is the real money of the business. "With" is what it would be if home had paid the shop price for that food.' }),
+        h('div', { class: 'stack mt' }, pdfBtn('PDF without food taken home', false), pdfBtn('PDF with food taken home', true))
+      ]));
+  }
+
   function dayView(date) {
     var dateIn = A.dateInput(date);
     dateIn.addEventListener('change', function () { if (dateIn.value) go('reports', { view: 'day', date: dateIn.value }, { replace: true }); });
@@ -118,8 +157,9 @@
             h('li', { text: 'Rent, electricity and other monthly bills, and one-time purchases, are NOT taken away here. They are in the Month report.' })))
       ])),
       h('div', null,
+      homeSection({ home: r.home, base: r.earning, full: r.earningWithHome, word: 'Earning', live: date === A.today(), pdf: { view: 'day', date: date } }),
       salesBlocks(r.money),
-      r.items.length ? section('What sold', r.items.map(function (i) { return kv(i.name + ' × ' + qty(i.qty), money(i.net), 'sub'); })) : null,
+      r.items.length ? section('What sold', r.items.map(function (i) { return kv(i.name + (i.sets || i.pieces ? ' × ' : '') + [i.sets ? qty(i.sets) : '', i.pieces ? A.piecesText(i.pieces) : ''].filter(Boolean).join(' + '), money(i.net), 'sub'); })) : null,
       r.otherIncome.length ? section('Other income', [r.otherIncome.map(function (o) { return kv(o.description, money(o.amount), 'sub'); }), kv('Total', money(r.otherTotal))]) : null,
       section('Everyday expenses', r.everyday.length ? [r.everyday.map(function (e) { return kv(e.description + ' (' + A.userName(e.paidBy) + ')', money(e.amount), 'sub'); }), kv('Total', money(r.everydayTotal))] : h('p', { class: 'muted small', text: 'None.' })),
       section('Packing used', [packingRows(r.packing), r.packing.items.length ? kv('Total', money(r.packing.total)) : null]))));
@@ -169,6 +209,7 @@
         h('p', { class: 'card-note', text: r.profit < 0 ? 'This month is a loss, so each share is a loss too.' : 'Each partner\'s share of this month\'s profit.' })
       ] : h('p', { class: 'muted', text: 'No partners are set. The Admin adds them in More › Partners & profit share.' }))),
       h('div', null,
+      homeSection({ home: r.home, base: r.profit, full: r.profitWithHome, word: 'Profit', live: r.home.days[A.today()] > 0, pdf: { view: 'month', month: month } }),
       salesBlocks(r.money, { full: true }),
       section('Who paid for things this month', paid.length ? [
         paid.map(function (x) { return kv(A.userName(x.id), money(x.amount)); }),
