@@ -334,3 +334,48 @@ test('payouts: an old Sheet upgrades safely; signs are made safe; logged, soft-d
   // The Excel download keeps the Payouts tab (only Users, Sessions and Audit are left out)
   assert.ok(!s.ctx.PRIVATE_TABS_.includes('Payouts'));
 });
+
+test('today\'s count: pieces made, sets left, only whole numbers', () => {
+  const { s, token } = setupServer();
+  const t = ok(s.call(token, 'snapshot', {})).tables;
+  const idli = t.MenuItems[0], shop = t.Channels.find((c) => c.isShop);
+  const left = () => {
+    const x = ok(s.call(token, 'snapshot', {})).tables;
+    const m = x.MenuItems.find((i) => i.id === idli.id);
+    const made = x.DayCounts.filter((c) => c.menuItemId === idli.id && c.date === '2026-12-21');
+    assert.ok(made.length <= 1, 'one row for a day and item');
+    const sold = x.Sales.filter((l) => l.menuItemId === idli.id && l.date === '2026-12-21').reduce((a, l) => a + l.qty, 0);
+    return s.ctx.Calc.setsLeft(m, made.length ? made[0].pieces : 0, sold);
+  };
+  ok(s.call(token, 'counts.save', { date: '2026-12-21', items: [{ menuItemId: idli.id, pieces: 50, perSet: 3 }] }));
+  let st = left();
+  assert.equal(st.made, 16); assert.equal(st.left, 16); assert.equal(st.spare, 2); assert.equal(st.low, false);
+  ok(s.call(token, 'sales.saveDay', { date: '2026-12-21', cells: [{ menuItemId: idli.id, channelId: shop.id, qty: 12, price: 49 }] }));
+  st = left();
+  assert.equal(st.left, 4); assert.equal(st.low, true);
+  // made more later: the same row changes
+  ok(s.call(token, 'counts.save', { date: '2026-12-21', items: [{ menuItemId: idli.id, pieces: 80, perSet: 3 }] }));
+  assert.equal(left().left, 14);
+  for (const bad of [{ pieces: 2.5, perSet: 3 }, { pieces: -1, perSet: 3 }, { pieces: 5, perSet: 'x' }]) {
+    assert.equal(s.call(token, 'counts.save', { date: '2026-12-21', items: [Object.assign({ menuItemId: idli.id }, bad)] }).ok, false);
+  }
+  assert.equal(left().left, 14);
+  // the warning level is set on the item; changing the price alone keeps the set size
+  ok(s.call(token, 'save', { table: 'MenuItems', record: { id: idli.id, lowSets: 15 } }));
+  assert.equal(left().low, true); assert.equal(left().per, 3);
+});
+
+test('a Sheet from before today\'s count gets the new tab and columns by itself', () => {
+  const { s, token } = setupServer();
+  const set = s.book.sheets.find((x) => x.name === 'Settings');
+  set.data.forEach((row) => { if (row[0] === 'schemaVersion') row[1] = JSON.stringify('2.0'); });
+  s.book.sheets.splice(s.book.sheets.findIndex((x) => x.name === 'DayCounts'), 1);
+  const menu = s.book.sheets.find((x) => x.name === 'MenuItems');
+  const cut = menu.data[0].indexOf('piecesPerSet');
+  menu.data.forEach((row) => row.splice(cut, 2));
+  const snap = ok(s.call(token, 'snapshot', {}));
+  assert.deepEqual(snap.tables.DayCounts, []);
+  assert.equal(snap.tables.MenuItems[0].name, 'Idli plate');
+  ok(s.call(token, 'counts.save', { date: '2026-12-21', items: [{ menuItemId: snap.tables.MenuItems[0].id, pieces: 10, perSet: 2 }] }));
+  assert.equal(ok(s.call(token, 'snapshot', {})).tables.MenuItems[0].piecesPerSet, 2);
+});

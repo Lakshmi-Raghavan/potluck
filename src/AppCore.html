@@ -251,6 +251,52 @@ var App = (function () {
       .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
   }
 
+  // -------------------------------------------------- today's count (2.1)
+  /** Pieces made of an item on a day, as typed in Today's count (0 = nothing typed). */
+  function madeOn(itemId, date) {
+    return rows('DayCounts').reduce(function (a, c) { return a + (c.menuItemId === itemId && c.date === date ? Number(c.pieces) || 0 : 0); }, 0);
+  }
+  /** Sets sold on a day: every channel, and receipts that were also recorded in sales. */
+  function soldOn(itemId, date) {
+    return rows('Sales').reduce(function (a, l) { return a + (l.menuItemId === itemId && l.date === date ? Number(l.qty) || 0 : 0); }, 0);
+  }
+  /** What is left to sell (see Calc.setsLeft), or null when no count was typed. extra = sets typed but not saved yet. */
+  function leftFor(m, date, extra) {
+    var pieces = madeOn(m.id, date);
+    return pieces ? Calc.setsLeft(m, pieces, soldOn(m.id, date) + (extra || 0)) : null;
+  }
+  function setsText(n, per) { return qty(n) + (per > 1 ? (n === 1 ? ' set' : ' sets') : ''); }
+  /** "Only 4 more sets to sell" */
+  function leftText(st) {
+    if (st.left < 0) return setsText(-st.left, st.per) + ' more sold than made';
+    if (st.left === 0) return 'None left to sell';
+    return (st.low ? 'Only ' + qty(st.left) : qty(st.left)) + ' more ' + (st.per > 1 ? (st.left === 1 ? 'set ' : 'sets ') : '') + 'to sell';
+  }
+  function leftTone(st) { return st.left <= 0 ? 'bad' : st.low ? 'warn' : 'good'; }
+  /** Home: what is left to sell today, the lowest first. Before the count is typed, a way to type it. */
+  function leftCard() {
+    var d = today(), items = menuItems(true);
+    var list = items.map(function (m) { return { m: m, st: leftFor(m, d) }; }).filter(function (x) { return x.st; })
+      .sort(function (a, b) { return a.st.left - b.st.left; });
+    var open = function () { go('count', { date: d, from: here() }); };
+    if (!list.length) {
+      if (!menuItems().length || !(rows('DayCounts').length || !S.settings.kind || S.settings.kind === 'food')) return null;
+      return h('section', { class: 'card' },
+        h('div', { class: 'card-head' }, icon('sales'), h('h2', { text: 'How many did you make today?' })),
+        h('p', { class: 'muted small', text: 'Type the count once, and PotLuck tells you how many are left to sell.' }),
+        iconBtn('btn block', 'plus', 'Enter today\'s count', open));
+    }
+    var anyLow = list.some(function (x) { return x.st.low; });
+    return h('section', { class: 'card left-card' + (anyLow ? ' warn' : '') },
+      h('div', { class: 'card-head' }, icon(anyLow ? 'warning' : 'sales'), h('h2', { text: 'Left to sell today' })),
+      list.map(function (x) {
+        var st = x.st;
+        return listItem(x.m.name, 'Made ' + setsText(st.made, st.per) + ', sold ' + qty(st.sold) + (st.spare ? '. ' + qty(st.spare) + ' extra ' + (st.spare === 1 ? 'piece' : 'pieces') : '') + '.',
+          null, open, h('span', { class: 'left-tag ' + leftTone(st), text: leftText(st) }));
+      }),
+      h('p', { class: 'card-note', text: 'Goes down when sales are saved in Day Sales, or a receipt is also recorded in sales.' }));
+  }
+
   // ---------------------------------------------------------- save helpers
   /**
    * Save one record. The screen updates at once; the server save runs in the
@@ -755,7 +801,12 @@ var App = (function () {
       } else if (document.visibilityState === 'visible') checkWaiting();
     });
     // The owner sees new join requests without having to refresh.
-    setInterval(function () { if (document.visibilityState === 'visible') checkWaiting(); }, 30000);
+    setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      // Home left open: every 2 minutes get what the others typed, so "Left to sell today" stays right.
+      if (S.me && !S.pending && S.route.name === 'home' && rows('DayCounts').some(function (c) { return c.date === today(); }) && Date.now() - S.lastLoad > 120000) refreshData(true);
+      else checkWaiting();
+    }, 30000);
   }
   /** Admin only: has someone asked to join (or stopped asking)? Then load the latest people. */
   function checkWaiting() {
@@ -1222,6 +1273,7 @@ var App = (function () {
   // ------------------------------------------------------------- search
   var SCREENS = [
     ['Day Sales', 'sales sale today plates grid add', 'sales', { view: 'day' }],
+    ['Today\'s count', 'count made pieces sets left today idli chapati how many', 'count', {}],
     ['Other income', 'income catering advance', 'sales', { view: 'income' }],
     ['Past days', 'sales history days', 'sales', { view: 'days' }],
     ['App payouts', 'payout payouts swiggy zomato amazon app platform statement bank settlement', 'sales', { view: 'payouts' }],
@@ -1450,7 +1502,8 @@ var App = (function () {
               x.st.belowZero ? h('span', { class: 'pill bad', text: 'Below zero' }) : h('span', { class: 'pill warn', text: 'Low' })),
             function () { go('stock.purchase', { stockItemId: x.item.id }); });
         })) : null;
-      var tops = Join.homeCards().concat(lowCard ? [lowCard] : []);
+      var left = leftCard();
+      var tops = (left ? [left] : []).concat(Join.homeCards(), lowCard ? [lowCard] : []);
       return h('div', { class: 'wide dash' + (channels().length > 4 ? ' many-ch' : '') },
         tops.length ? h('div', { class: 'a-alert stack' }, tops) : null,
         h('div', { class: 'a-over' }, overviewCard(o)),
@@ -1490,6 +1543,7 @@ var App = (function () {
   });
 
   return {
+    madeOn: madeOn, soldOn: soldOn, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
     removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,

@@ -130,6 +130,21 @@ function CalcFactory() {
     return order.map(function (id) { return { stockItemId: id, qty: Math.round(by[id] * 1000) / 1000 }; });
   }
 
+  var DEFAULT_LOW_SETS = 5;
+  /**
+   * 2.1: how many sets of an item are left to sell. `pieces` were made, and one set sold uses
+   * piecesPerSet of them (idli 3, chapati 2). Pieces that do not fill a set are `spare`.
+   * left goes below 0 when more was sold than was made.
+   */
+  function setsLeft(menuItem, pieces, setsSold) {
+    var per = Math.max(1, num(menuItem && menuItem.piecesPerSet) || 1);
+    var remaining = num(pieces) - num(setsSold) * per;
+    var left = Math.floor(remaining / per + 1e-9);
+    var lowAt = num(menuItem && menuItem.lowSets) || DEFAULT_LOW_SETS;
+    return { per: per, made: Math.floor(num(pieces) / per + 1e-9), sold: num(setsSold), left: left,
+      spare: Math.max(0, round2(remaining - left * per)), low: left <= lowAt };
+  }
+
   /** Default price of a menu item on a channel. */
   function priceFor(menuItem, channelId) {
     var cp = menuItem && menuItem.channelPrices;
@@ -727,7 +742,7 @@ function CalcFactory() {
     formatINR: formatINR, formatQty: formatQty, formatDate: formatDate, formatMonth: formatMonth, MONTHS: MONTHS,
     todayISO: todayISO, monthOf: monthOf, addMonths: addMonths, compareMonths: compareMonths, monthsRange: monthsRange,
     daysInMonth: daysInMonth, addDays: addDays, isISODate: isISODate, isMonth: isMonth,
-    saleLine: saleLine, priceFor: priceFor, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
+    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,

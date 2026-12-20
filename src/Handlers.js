@@ -115,9 +115,11 @@ var EDIT_RULES_ = {
     }
   },
   MenuItems: {
-    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder'],
+    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets'],
     check: function (r) {
       need_(r.name, 'the item name');
+      r.piecesPerSet = wholeNumber_(r.piecesPerSet, 1000, 'how many pieces are in one set');
+      r.lowSets = wholeNumber_(r.lowSets, 10000, 'when to warn you');
       r.shopPrice = money_(r.shopPrice, 'the shop price', true);
       var cp = {};
       if (r.channelPrices && typeof r.channelPrices === 'object') {
@@ -251,6 +253,13 @@ var EDIT_RULES_ = {
     }
   }
 };
+
+/** A whole number from 0 to max. Blank means 0 (not set). */
+function wholeNumber_(v, max, what) {
+  var n = v === '' || v === null || v === undefined ? 0 : num_(v);
+  if (isNaN(n) || n < 0 || n > max || Math.floor(n) !== n) throw userError_('Please check ' + what + '. It must be a whole number.');
+  return n;
+}
 
 function coerce_(table, field, value) {
   var type = Db.columns(table)[field];
@@ -585,6 +594,47 @@ function defineCoreHandlers_() {
       updates.concat(inserts).forEach(function (r) { out.push(clean_(r)); });
       flushAudit_();
       return { changes: { Sales: out }, previous: previous };
+    });
+  });
+
+  /** Today's count (2.1): pieces made of each item on one date, and pieces in one set. Only the items sent are changed. */
+  handler_('counts.save', {}, function (p, ctx) {
+    return withLock_(function () {
+      if (!Calc.isISODate(p.date)) throw userError_('Please choose a date.');
+      var user = ctx.user, now = Auth.stamp();
+      var menu = {}, counts = {};
+      liveRows_('MenuItems').forEach(function (m) { menu[m.id] = m; });
+      liveRows_('DayCounts').forEach(function (c) { if (c.date === p.date) counts[c.menuItemId] = c; });
+      // Check everything first, so a wrong number never leaves half of it saved.
+      var wanted = (p.items || []).filter(function (x) { return x && menu[x.menuItemId]; }).map(function (x) {
+        var m = menu[x.menuItemId];
+        return { m: m, pieces: wholeNumber_(x.pieces, 100000, 'how many ' + m.name + ' were made'),
+          per: wholeNumber_(x.perSet, 1000, 'how many pieces are in one set of ' + m.name) };
+      });
+      var inserts = [], updates = [], items = [];
+      wanted.forEach(function (x) {
+        var m = x.m, c = counts[m.id];
+        if (c && c.pieces !== x.pieces) {
+          var old = clean_(c);
+          c.pieces = x.pieces; c.updatedBy = user.id; c.updatedAt = now;
+          updates.push(c); auditLater_(user, 'edit', 'DayCounts', c.id, old, clean_(c));
+        } else if (!c && x.pieces) {
+          c = { id: Auth.randomId(), date: p.date, menuItemId: m.id, pieces: x.pieces, createdBy: user.id, createdAt: now,
+            updatedBy: '', updatedAt: '', deleted: false, isSample: !!m.isSample };
+          counts[m.id] = c;
+          inserts.push(c); auditLater_(user, 'create', 'DayCounts', c.id, null, clean_(c));
+        }
+        if (x.per && x.per !== (m.piecesPerSet || 1)) {
+          var oldItem = clean_(m);
+          m.piecesPerSet = x.per; m.updatedBy = user.id; m.updatedAt = now;
+          items.push(m); auditLater_(user, 'edit', 'MenuItems', m.id, oldItem, clean_(m));
+        }
+      });
+      Db.update('DayCounts', updates);
+      Db.insert('DayCounts', inserts);
+      Db.update('MenuItems', items);
+      flushAudit_();
+      return { changes: { DayCounts: updates.concat(inserts).map(clean_), MenuItems: items.map(clean_) } };
     });
   });
 

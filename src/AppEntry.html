@@ -117,7 +117,22 @@
           h('div', { class: 'bd-net' }, h('span', { text: 'We get' }), h('span', { class: 'num', text: money((s.g - s.c) / 100) }))));
     }
 
+    /** Under each item's name: how many are left to sell, with what is typed now. */
+    var leftTags = {};
+    function drawLeft() {
+      items.forEach(function (m) {
+        var extra = 0;
+        chs.forEach(function (c) {
+          var cell = cells[m.id + '|' + c.id], q = A.parseNum(cell.q.value);
+          extra += (q > 0 ? q : 0) - cell.orig.qty;
+        });
+        var st = A.leftFor(m, date, extra), tag = leftTags[m.id];
+        tag.className = 'left-tag' + (st ? ' ' + A.leftTone(st) : ' hidden');
+        tag.textContent = st ? A.leftText(st) : '';
+      });
+    }
     function recompute() {
+      drawLeft();
       dirty = false;
       Object.keys(cells).forEach(function (k) {
         var cell = cells[k];
@@ -156,7 +171,8 @@
       return h('th', { scope: 'col' }, h('span', { class: 'ch-name', text: c.name }));
     })));
     items.forEach(function (m) {
-      var tr = h('tr', null, h('td', { class: 'name', text: m.name }));
+      leftTags[m.id] = h('span', { class: 'left-tag hidden' });
+      var tr = h('tr', null, h('td', { class: 'name' }, m.name, leftTags[m.id]));
       chs.forEach(function (c) {
         var k = m.id + '|' + c.id;
         var e = existing[k];
@@ -209,6 +225,11 @@
       h('div', { class: 'day-head' }, A.field('Date', dateIn),
         h('p', { class: 'muted small', text: 'Type how many were sold on each channel. The price for that channel is under each box.' })),
       h('div', { class: 'grid-wrap' }, table),
+      A.iconBtn('btn block count-btn', 'sales', (items.some(function (m) { return A.madeOn(m.id, date); }) ? 'Change' : 'Enter') + (date === A.today() ? ' today\'s count' : ' the count for this day'), function () {
+        var open = function () { go('count', { date: date, from: A.here() }); };
+        if (!dirty) return open();
+        A.confirmBox('You have changes that are not saved. Leave them?', 'Leave', true).then(function (yes) { if (yes) open(); });
+      }),
       A.isAdmin() ? A.iconBtn('btn ghost add-chan', 'plus', 'Add channel', function () { go('channel', { from: A.here() }); }) : null,
       h('div', { class: 'price-tools' }, priceToggle,
         h('span', { class: 'muted small', text: 'Normal prices are set in More › ' + A.words().items + '.' })),
@@ -300,6 +321,60 @@
       ] : h('p', { class: 'muted small', text: 'No stock items yet. Add boxes and covers under Stock.' }));
   }
 
+  /** Today's count: pieces made of each item, and how many pieces make one set. */
+  A.route('count', {
+    title: function (p) { return !p.date || p.date === A.today() ? 'Today\'s count' : 'Count for ' + fdate(p.date); }, tab: 'sales',
+    back: function () { return ['sales', { view: 'day' }]; },
+    render: function (p) {
+      var date = p.date || A.today();
+      var items = A.menuItems(true).filter(function (m) { return m.active !== false || A.madeOn(m.id, date); });
+      if (!items.length) return A.empty('sales', 'No ' + A.words().items.toLowerCase() + ' yet. Add them first.',
+        h('button', { class: 'btn primary', text: 'Add a ' + A.words().item, onclick: function () { go('menu.edit', {}); } }));
+      function whole(v, blank) { var n = v.trim() === '' ? blank : A.parseNum(v); return n >= 0 && Math.floor(n) === n ? n : NaN; }
+      var list = items.map(function (m) {
+        var made = A.madeOn(m.id, date), per = m.piecesPerSet || 1;
+        var row = { m: m, made0: made, per0: per,
+          made: h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', value: made ? String(made) : '', placeholder: '0', 'aria-label': 'Pieces of ' + m.name + ' made' }),
+          per: h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', value: String(per), 'aria-label': 'Pieces in one set of ' + m.name }) };
+        var note = h('p', { class: 'left-tag', 'aria-live': 'polite' });
+        function draw() {
+          var a = whole(row.made.value, 0), b = whole(row.per.value, 1);
+          note.className = 'left-tag';
+          if (isNaN(a) || !(b >= 1)) { note.textContent = 'Please type whole numbers.'; note.classList.add('bad'); return; }
+          if (!a) { note.textContent = 'No count typed.'; return; }
+          var st = Calc.setsLeft({ piecesPerSet: b, lowSets: m.lowSets }, a, A.soldOn(m.id, date));
+          note.classList.add(A.leftTone(st));
+          note.textContent = (b > 1 ? 'Makes ' + A.setsText(st.made, b) + '. ' : '') + 'Sold ' + qty(st.sold) + '. ' + A.leftText(st) + '.';
+        }
+        [row.made, row.per].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('focus', function () { x.select(); }); });
+        draw();
+        row.el = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: m.name })),
+          h('div', { class: 'inline-fields' }, A.field('Pieces made', row.made), A.field('Pieces in one set', row.per)), note);
+        return row;
+      });
+      var saveBtn = h('button', { class: 'btn primary block big', type: 'button', text: 'Save count' });
+      saveBtn.addEventListener('click', function () {
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+          var r = list[i], a = whole(r.made.value, 0), b = whole(r.per.value, 1);
+          if (isNaN(a) || !(b >= 1)) return fail('Please check the numbers for ' + r.m.name + '. They must be whole numbers.');
+          if (a !== r.made0 || b !== r.per0) out.push({ menuItemId: r.m.id, pieces: a, perSet: b });
+        }
+        if (!out.length) { A.toast('Nothing has changed.'); return; }
+        A.busy(saveBtn, true, 'Saving…');
+        A.track(A.call('counts.save', { date: date, items: out })).then(function (d) {
+          A.applyChanges(d.changes);
+          A.toast('Count saved');
+          A.leave('sales', { view: 'day', date: date });
+        }).catch(function (e) { A.busy(saveBtn, false); A.toastError(e); });
+      });
+      return h('div', null,
+        h('p', { class: 'muted', text: 'Type how many pieces you made. One set is what you sell as one, like 3 idlis or 2 chapatis. If you make more later, change it to the new total.' }),
+        list.map(function (r) { return r.el; }),
+        h('div', { class: 'actions-bar' }, saveBtn));
+    }
+  });
+
   /** Save the changed cells. The screen updates now; the server catches up. */
   function saveDay(date, changed) {
     var S = A.S;
@@ -331,7 +406,15 @@
     });
     p.catch(function () { /* shown */ });
     A.render();
-    A.toast('Sales saved for ' + fdate(date), {
+    // Warn about what is running out today.
+    var seen = {}, low = [];
+    if (date === A.today()) changed.forEach(function (x) {
+      if (seen[x.menuItemId]) return;
+      seen[x.menuItemId] = true;
+      var st = A.leftFor(x.cell.m, date);
+      if (st && st.low) low.push(x.cell.m.name + ': ' + A.leftText(st).toLowerCase() + '.');
+    });
+    A.toast('Sales saved for ' + fdate(date) + (low.length ? '. ' + low.join(' ') : ''), {
       undo: function () {
         p.then(function (d) { return A.track(A.call('sales.saveDay', { date: date, cells: d.previous })); })
           .then(function (d2) { A.applyChanges(d2.changes); if (S.route.name === 'sales') A.render(); A.toast('Undone'); })

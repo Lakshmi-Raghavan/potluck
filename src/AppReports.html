@@ -294,7 +294,23 @@
       refill.addEventListener('click', function () { autoPack(true); });
       drawPackNote();
 
+      /** Today's count: warn when an item on this receipt is running out. Never stops the receipt. */
+      var leftBox = h('div', { class: 'left-note hidden', role: 'status', 'aria-live': 'polite' });
+      function drawLeft() {
+        var want = {}, out = [];
+        lines.forEach(function (l) { if (l.menuItemId) want[l.menuItemId] = (want[l.menuItemId] || 0) + (A.parseNum(l.qty) || 0); });
+        menu.forEach(function (m) {
+          var st = want[m.id] ? A.leftFor(m, A.today()) : null;
+          if (!st) return;
+          if (want[m.id] > st.left) out.push(m.name + ': you typed ' + qty(want[m.id]) + ', but ' + (st.left > 0 ? 'only ' + A.setsText(st.left, st.per) + ' left today.' : 'none are left today.'));
+          else if (st.left - want[m.id] <= (m.lowSets || Calc.DEFAULT_LOW_SETS)) out.push(m.name + ': ' + A.setsText(st.left - want[m.id], st.per) + ' left after this receipt.');
+        });
+        A.clear(leftBox);
+        leftBox.classList.toggle('hidden', !out.length);
+        out.forEach(function (t) { leftBox.appendChild(h('div', { text: t })); });
+      }
       function drawTotal() {
+        drawLeft();
         var o = offerNow();
         var t = Calc.receiptTotals(lines.map(function (l) { return { qty: A.parseNum(l.qty) || 0, rate: A.parseNum(l.rate) || 0 }; }), o);
         var raw = A.parseNum(offerValue.value);
@@ -371,9 +387,9 @@
         var c = cashNow();
         if (mode === 'Cash' && received.value.trim() && !c) return A.ui.fail('Please check the amount received.');
         var ask = c && c.short ? A.confirmBox('The customer gave ' + money(c.received) + ', which is short by ' + money(c.short) + '. Make the receipt anyway?', 'Make it anyway', true) : Promise.resolve(true);
-        ask.then(function (yes) { if (yes) send(); });
+        ask.then(function (yes) { if (yes) send(clean); }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
       });
-      function send() {
+      function send(clean) {
         var c = cashNow();
         A.busy(makeBtn, true, 'Making the PDF… (a few seconds)');
         A.track(A.call('receipt.make', {
@@ -383,15 +399,17 @@
           packing: packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
         })).then(function (d) {
           A.applyChanges(d.changes);
-          if (d.file) A.downloadFile(d.file);
-          else if (d.pdfError) A.toast(d.pdfError, { error: true });
+          // It is saved: open it first, so a download problem never looks like a receipt that was not made.
           go('receipt.view', { id: d.receipt.id }, { replace: true });
+          if (d.file) {
+            try { A.downloadFile(d.file); } catch (e) { A.toast('The receipt is saved. Tap Download PDF to get the file.', { error: true }); }
+          } else if (d.pdfError) A.toast(d.pdfError, { error: true });
         }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
       }
 
       return A.split([datalist,
         h('p', { class: 'muted', text: 'This is a simple receipt, not a GST tax invoice.' }),
-        linesBox,
+        linesBox, leftBox,
         A.iconBtn('btn block', 'plus', 'Add line', function () { lines.push({ description: '', qty: 1, rate: '', menuItemId: '' }); drawLines(); }),
         h('section', { class: 'card offer-card mt' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Offer' }), offerSeg),
@@ -408,7 +426,7 @@
         A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
         A.field('Paper size', size),
         h('label', { class: 'check' }, record, h('span', null, h('b', { text: 'Also record these items in sales' }), h('br'),
-          h('span', { class: 'muted small', text: 'Adds them as ' + receiptChannelName() + ' sales and reduces stock. Leave this off if you also enter these in Day Sales, or they will be counted twice.' })))],
+          h('span', { class: 'muted small', text: 'Adds them as ' + receiptChannelName() + ' sales, reduces stock and takes them off today\'s count. Leave this off if you also enter these in Day Sales, or they will be counted twice.' })))],
         [totalBox, h('div', { class: 'actions-bar' }, makeBtn)], { label: 'Receipt preview' });
     }
   });

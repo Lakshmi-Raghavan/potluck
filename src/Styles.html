@@ -582,6 +582,13 @@ details.how li::marker { color: var(--color-accent-text); font-weight: 700; }
 .mini-seg { min-height: var(--tap); }
 .mini-seg button:hover { background: var(--color-rule); }
 .mini-seg button.on { background: var(--color-page); color: var(--color-ink); box-shadow: 0 1px 3px var(--color-shade); }
+/* today's count: what is left to sell */
+.left-tag { display: block; margin: var(--space-2xs) 0 0; font-size: var(--text-xs); font-weight: 600; line-height: 1.25; color: var(--color-muted); }
+.left-tag.good { color: var(--color-good); } .left-tag.warn { color: var(--color-warn); } .left-tag.bad { color: var(--color-bad); }
+.card > .left-tag { font-size: var(--text-sm); }
+.left-card .left-tag { margin: 0; font-size: var(--text-md); }
+.left-note { margin: var(--space-sm) 0; padding: var(--space-sm); border-radius: var(--space-sm); background: var(--color-warn-soft); color: var(--color-warn); font-weight: 600; }
+.count-btn { margin-top: var(--space-sm); }
 /* payout: one day or several days, two equal halves */
 .period-seg { display: flex; flex-wrap: nowrap; }
 .period-seg button { flex: 1 1 0; font-size: var(--text-md); }
