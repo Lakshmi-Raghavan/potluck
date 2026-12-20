@@ -210,14 +210,14 @@
       var datalist = h('datalist', { id: listId }, menu.map(function (m) { return h('option', { value: m.name }); }));
       // One line on the screen: sets (qty, rate), and for an item sold in sets also loose pieces (pieces, pieceRate).
       // autoRate / autoPiece: the price was filled in by PotLuck, so it may be filled in again.
-      function newLine(x) { return Object.assign({ description: '', qty: 1, rate: '', menuItemId: '', per: 1, pieces: '', pieceRate: '', autoRate: true, autoPiece: true }, x || {}); }
+      function newLine(x) { return Object.assign({ description: '', qty: 1, rate: '', menuItemId: '', per: 1, pieces: 0, pieceRate: '', autoRate: true, autoPiece: true }, x || {}); }
       function perOf(m) { return Math.max(1, (m && m.piecesPerSet) || 1); }
       function pieceName(d) { return String(d).trim().replace(/\s*\(\s*\d+\s*(pcs?|pieces?|nos?)\.?\s*\)\s*$/i, '') + ' (single piece)'; }
       var lines = [];
       if (r) r.lines.forEach(function (l) {
         var m = l.menuItemId ? A.byId('MenuItems', l.menuItemId) : null, last = lines[lines.length - 1];
         if (l.unit === 'piece' && m) {
-          if (!last || last.menuItemId !== m.id || last.pieces !== '') {
+          if (!last || last.menuItemId !== m.id || last.pieces) {
             last = newLine({ description: m.name, qty: '', rate: String(m.shopPrice), menuItemId: m.id });
             lines.push(last);
           }
@@ -403,7 +403,7 @@
             fillPiece(); drawUnit(); autoPack();
           });
           // Items sold in sets: loose pieces, with the price of one piece worked out.
-          var pq = A.qtyInput(l.pieces, { 'aria-label': 'Single pieces line ' + (i + 1) });
+          var pq = A.qtyInput(String(l.pieces), { 'aria-label': 'Single pieces line ' + (i + 1) });
           var pr = A.moneyInput(l.pieceRate, { 'aria-label': 'Price of one piece line ' + (i + 1) });
           var qLabel = h('span'), rLabel = h('span'), pAmt = h('span', { class: 'num rl-amt' }), pNote = h('div', { class: 'rl-note', 'aria-live': 'polite' });
           var pBox = h('div', { class: 'rl-pieces' }, pNote,
@@ -430,6 +430,9 @@
           }
           q.addEventListener('input', function () { l.qty = q.value; drawAmt(); drawTotal(); autoPack(); });
           r.addEventListener('input', function () { l.rate = r.value; l.autoRate = false; fillPiece(); drawAmt(); drawTotal(); });
+          // Always 0 until someone types a number. Tapping the box selects the 0, so typing replaces it.
+          pq.addEventListener('focus', function () { pq.select(); });
+          pq.addEventListener('blur', function () { if (!pq.value.trim()) { pq.value = '0'; l.pieces = 0; } });
           pq.addEventListener('input', function () { l.pieces = pq.value; drawAmt(); drawTotal(); autoPack(); });
           pr.addEventListener('input', function () { l.pieceRate = pr.value; l.autoPiece = false; drawAmt(); drawTotal(); });
           drawUnit();
