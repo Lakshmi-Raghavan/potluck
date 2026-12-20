@@ -20,16 +20,17 @@ clear it at the end.
 
 ## B. Entering a full day (time yourself on a phone: target under 2 minutes)
 
-- [ ] **Add Sales**: type quantities for a few items on each channel. The totals bar
+- [ ] **Add Sales**: choose an item, tap where it was sold (or All), and type how many.
+      Only those channels have boxes. Add a few more items. The totals bar
       (how many sold and the money we get) changes as you type. Tap **Save sales**.
 - [ ] The toast *"Sales saved for …"* has **Undo**. Tap Undo: the numbers go back.
       Save again.
-- [ ] Under every box you see that channel's price (Shop ₹49, Swiggy ₹59…). The
-      column headings show only the channel name, with no commission %.
-- [ ] Under the grid, **By channel** shows how many were sold and the money for each
+- [ ] Each channel you tap has its own rate filled in (Shop ₹49, Swiggy ₹59…), with no
+      commission %.
+- [ ] An item sold in sets also has **Pieces** (0 until you type) and **Piece ₹**.
+- [ ] Below the items, **By channel** shows how many were sold and the money for each
       channel and for all channels. It changes as you type.
-- [ ] **Change prices for this day only**: set an offer price (₹39 instead of ₹49) and
-      save. It shows in a different colour. Reports use ₹39 for that day only; the
+- [ ] Change a rate (₹39 instead of ₹49) and save. A note shows the normal rate. Reports use ₹39 for that day only; the
       next day is back to ₹49.
 - [ ] **More › Menu items**: each item shows its price on every channel. Change the
       Swiggy price; the hint says how much Swiggy keeps and how much you get.

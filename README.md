@@ -16,10 +16,10 @@ Sheet in the owner's Google Drive, and nobody else ever sees that Sheet.
 
 What it does:
 
-- **Day Sales**: one screen with a grid of items × sales channels (your shop,
-  Instagram, WhatsApp, Swiggy… up to 10). Each channel's price shows under every
-  box. Type how many were sold and press Save. Underneath, a live breakdown shows
-  how many were sold and the money for each channel.
+- **Day Sales**: choose the date, then add only the items you sold. For each item tap
+  where it was sold (your shop, Instagram, WhatsApp, Swiggy… up to 10, or All) and
+  type how many. The rate is filled in and can be changed for that day. Underneath, a
+  live breakdown shows how many were sold and the money for each channel.
 - **Expenses**, four kinds:
   - everyday expenses (count on that day)
   - monthly bills like rent (added automatically each month)
@@ -629,8 +629,8 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   price ÷ pieces in a set, unless the item has its own piece price. Usage rules do
   not take a box for single pieces; add one by hand if you used it.
 - **Taken home**: pieces in Today's count minus pieces sold, at the normal shop price.
-  It is never part of sales, profit or partner shares. The Day and Month reports show
-  the result without it and with it, and make a PDF of either.
+  It is not a sale, so it is never part of sales, profit, loss or partner shares. It has
+  its own report (Reports › Taken home) and its own PDF.
 - **Damaged or wasted stock** (a minus adjustment) counts as packing used. A recount
   that finds extra pieces brings that cost back. This way, what you paid for
   packing always equals packing used plus what is still on the shelf.
@@ -678,8 +678,8 @@ be changed.
    person, because many expenses are paid from the day's cash.
 3. **Other income** (catering advances, for example) counts in today's earning
    and monthly profit, shown as its own line.
-4. **The Day Sales grid shows what is already saved** for that date, so opening
-   a past day lets you correct it. Saving only sends the cells you changed, so
+4. **Day Sales shows what is already saved** for that date, so opening
+   a past day lets you correct it. Saving only sends the boxes you changed, so
    two people entering different channels on the same day don't overwrite each other.
 5. **A receipt offer**, when the receipt is also recorded in sales, is saved
    as a separate "Offer on receipt R-…" sales line. This keeps sales totals

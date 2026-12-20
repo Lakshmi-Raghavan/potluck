@@ -155,8 +155,8 @@ function CalcFactory() {
   }
 
   /**
-   * 2.3: food taken home: what was made (Today's count) and not sold, day by day. It is never part of
-   * sales. The cost is the normal shop price: full sets at the set price, other pieces at the piece price.
+   * 2.3: food taken home: what was made (Today's count) and not sold, day by day. A report of its
+   * own: it is never part of sales, profit or loss. The cost is the normal shop price: full sets at the set price, other pieces at the piece price.
    * items: { id, name, per, pieces, sets, loose, value }; days: { date: value }.
    */
   function homeFood(data, from, to) {
@@ -606,12 +606,10 @@ function CalcFactory() {
     var packing = packingUsed(ledger, date, date);
     var sm = salesMoney(data, date, date);
     var earning = fromPaise(toPaise(sm.money) + toPaise(otherTotal) - toPaise(everydayTotal) - toPaise(packing.total));
-    var home = homeFood(data, date, date); // never part of sales or earning
     return {
       date: date, sales: sales, money: sm, plates: sm.plates, salesMoney: sm.money, channelMoney: sm.channels,
       items: itemSummary(lines), otherIncome: other, otherTotal: otherTotal,
-      everyday: everyday, everydayTotal: everydayTotal, packing: packing, earning: earning,
-      home: home, earningWithHome: fromPaise(toPaise(earning) + toPaise(home.total))
+      everyday: everyday, everydayTotal: everydayTotal, packing: packing, earning: earning
     };
   }
 
@@ -642,8 +640,6 @@ function CalcFactory() {
     var profitP = toPaise(sm.money) + toPaise(otherTotal) - toPaise(everydayTotal) - toPaise(packing.total)
       - toPaise(billsTotal) - toPaise(oneTimeTotal);
     var profit = fromPaise(profitP);
-    var home = homeFood(data, from, to); // never part of sales or profit
-    var withHome = fromPaise(profitP + toPaise(home.total));
 
     // Day-by-day earning (before monthly costs)
     var days = [];
@@ -658,8 +654,7 @@ function CalcFactory() {
       items: itemSummary(lines), otherIncome: other, otherTotal: otherTotal,
       everyday: everyday, everydayTotal: everydayTotal, packing: packing, bills: bills, billsTotal: billsTotal,
       oneTime: oneTime, oneTimeTotal: oneTimeTotal, closingStock: closing, closingValue: closingValue,
-      profit: profit, shares: partnerShares(profit, partners || [], shareMode), days: days,
-      home: home, profitWithHome: withHome, sharesWithHome: partnerShares(withHome, partners || [], shareMode)
+      profit: profit, shares: partnerShares(profit, partners || [], shareMode), days: days
     };
   }
 

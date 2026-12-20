@@ -101,10 +101,11 @@ function calcData_() {
 
 /**
  * What a Day or Month report prints: { title, sub, sections: [{ title, rows: [[label, amount, 'total' or '']], note }] }.
- * p.home: the food taken home is listed and added; without it, it is left out.
+ * p.view 'home' is the separate report of food taken home (from, to).
  */
 function reportLayout_(p) {
-  var month = p.view === 'month', withHome = !!p.home, rs = function (n) { return Calc.formatINR(n); }, r;
+  if (p.view === 'home') return homeLayout_(p);
+  var month = p.view === 'month', rs = function (n) { return Calc.formatINR(n); }, r;
   if (month ? !Calc.isMonth(p.month) : !Calc.isISODate(p.date)) throw userError_('Please choose a ' + (month ? 'month.' : 'date.'));
   var data = calcData_();
   if (month) {
@@ -133,32 +134,31 @@ function reportLayout_(p) {
   var spentTotal = Calc.round2(r.everydayTotal + r.packing.total + (month ? r.billsTotal + r.oneTimeTotal : 0));
   out.push({ title: 'Expenses', rows: spent.concat([['Total', rs(spentTotal), 'total']]) });
 
-  if (withHome) {
-    out.push({ title: 'Taken home (not part of sales)', rows: r.home.items.map(function (x) {
-      return [x.name + ': ' + Calc.setsAndPieces(x.sets, x.loose, x.per), rs(x.value), ''];
-    }).concat([['Total cost', rs(r.home.total), 'total']]), note: 'Made but not sold, at the normal shop price.' });
-  }
   var word = month ? 'Profit' : 'Earning', base = month ? r.profit : r.earning;
-  var final = !withHome ? base : month ? r.profitWithHome : r.earningWithHome;
   var name = function (v) { return v < 0 ? 'Loss' : word; };
   var sum = [['Money from sales', rs(r.salesMoney), '']];
   if (r.otherTotal) sum.push(['Add other income', rs(r.otherTotal), '']);
   sum.push(['Less expenses', (spentTotal ? '-' : '') + rs(spentTotal), '']);
-  if (withHome) {
-    sum.push([name(base) + ' without food taken home', rs(base), '']);
-    sum.push(['Add food taken home', rs(r.home.total), '']);
-  }
-  sum.push([name(final) + (withHome ? ' with food taken home' : ''), rs(final), 'total']);
-  out.push({ title: word, rows: sum, note: [month ? '' : 'Before rent and other monthly costs.',
-    withHome ? 'This counts the food taken home as if home had paid the shop price for it.' : r.home.total ? 'Food taken home is not counted in this report.' : ''].filter(String).join(' ') });
+  sum.push([name(base), rs(base), 'total']);
+  out.push({ title: word, rows: sum, note: month ? '' : 'Before rent and other monthly costs.' });
   if (month && r.shares.length) {
-    out.push({ title: 'Partner shares', rows: (withHome ? r.sharesWithHome : r.shares).map(function (s) { return [s.name + ' (' + s.pct + '%)', rs(s.amount), '']; }) });
+    out.push({ title: 'Partner shares', rows: r.shares.map(function (s) { return [s.name + ' (' + s.pct + '%)', rs(s.amount), '']; }) });
   }
-  return {
-    business: getSetting_('business', {}).name || '', title: (month ? 'Month report, ' : 'Day report, ') + when,
-    sub: withHome ? 'With food taken home' : r.home.total ? 'Without food taken home' : '', sections: out,
-    file: safeFileName_((month ? 'Month report ' : 'Day report ') + when + (withHome ? ' with home food' : r.home.total ? ' without home food' : '')) + '.pdf'
-  };
+  return { business: getSetting_('business', {}).name || '', title: (month ? 'Month report, ' : 'Day report, ') + when, sub: '', sections: out,
+    file: safeFileName_((month ? 'Month report ' : 'Day report ') + when) + '.pdf' };
+}
+
+/** Food taken home, on its own: not a sale, and never part of profit or loss. */
+function homeLayout_(p) {
+  if (!Calc.isISODate(p.from) || !Calc.isISODate(p.to) || p.from > p.to) throw userError_('Please choose the dates.');
+  var hm = Calc.homeFood(calcData_(), p.from, p.to), rs = function (n) { return Calc.formatINR(n); };
+  var when = p.from === p.to ? Calc.formatDate(p.from) : Calc.formatDate(p.from) + ' to ' + Calc.formatDate(p.to);
+  var out = [{ title: 'Items', rows: hm.items.map(function (x) { return [x.name + ': ' + Calc.setsAndPieces(x.sets, x.loose, x.per), rs(x.value), '']; })
+    .concat([['Total cost', rs(hm.total), 'total']]),
+    note: 'Made but not sold, at the normal shop price. This is not a sale and is not counted in profit or loss.' }];
+  var days = Object.keys(hm.days).sort();
+  if (days.length > 1) out.push({ title: 'Day by day', rows: days.map(function (d) { return [Calc.formatDate(d), rs(hm.days[d]), '']; }), note: '' });
+  return { business: getSetting_('business', {}).name || '', title: 'Food taken home, ' + when, sub: '', sections: out, file: safeFileName_('Taken home ' + when) + '.pdf' };
 }
 
 function reportHtml_(L) {
@@ -227,7 +227,7 @@ function reportPdfDoc_(L) {
 }
 
 function defineExportHandlers_() {
-  /** A Day or Month report as a PDF: { view, date or month, home: count the food taken home }. */
+  /** A report as a PDF: { view: 'day', date }, { view: 'month', month } or { view: 'home', from, to }. */
   handler_('report.pdf', {}, function (p) {
     var L = reportLayout_(p);
     var blob = getSetting_('pdfEngine', 'doc') === 'html' ? reportPdfHtml_(L) : reportPdfDoc_(L);

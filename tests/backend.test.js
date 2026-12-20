@@ -470,7 +470,7 @@ test('Day Sales: single pieces beside sets, changed, undone and cleared on their
   }
 });
 
-test('food taken home: kept out of sales and profit, shown both ways, old days keep their price', () => {
+test('food taken home: kept out of sales and profit, a report of its own, old days keep their price', () => {
   const { s, token } = setupServer();
   const C = s.ctx.Calc;
   const t = ok(s.call(token, 'snapshot', {})).tables;
@@ -481,7 +481,7 @@ test('food taken home: kept out of sales and profit, shown both ways, old days k
   const sell = (date, sets, loose) => ok(s.call(token, 'sales.saveDay', { date, cells: [
     { menuItemId: item.id, channelId: shop.id, qty: sets, price: 30 },
     { menuItemId: item.id, channelId: shop.id, qty: loose, price: 10, unit: 'piece', per: 3 }] }));
-  const rep = (date) => C.dayReport(s.ctx.calcData_(), date);
+  const rep = (date) => Object.assign(C.dayReport(s.ctx.calcData_(), date), { home: C.homeFood(s.ctx.calcData_(), date, date) });
   // 40 idlis are 13 sets and 1 extra piece
   const st = C.setsLeft(item, 40, 0);
   assert.equal(st.left, 13); assert.equal(st.spare, 1);
@@ -490,7 +490,7 @@ test('food taken home: kept out of sales and profit, shown both ways, old days k
   let r = rep(yest); // 40 - 30 - 2 = 8 pieces: 2 sets and 2 pieces
   assert.deepEqual([r.home.items[0].sets, r.home.items[0].loose, r.home.total], [2, 2, 80]);
   assert.equal(r.salesMoney, 320, 'not in sales');
-  assert.equal(r.earning, 320); assert.equal(r.earningWithHome, 400);
+  assert.equal(r.earning, 320, 'not in profit');
   r = rep(today);
   assert.equal(r.home.total, 0); assert.ok(r.home.counted);
   // a new price and set size: today follows, yesterday stays
@@ -508,15 +508,15 @@ test('food taken home: kept out of sales and profit, shown both ways, old days k
 
   // the PDFs
   const text = (p) => JSON.stringify(s.ctx.reportLayout_(p));
-  const without = text({ view: 'day', date: yest }), withHome = text({ view: 'day', date: yest, home: true });
-  assert.ok(!without.includes('Total cost') && without.includes('Without food taken home') && without.includes('₹320.00'));
-  assert.ok(withHome.includes('Idli: 2 sets and 2 pieces') && withHome.includes('₹400.00'));
+  const day = text({ view: 'day', date: yest }), month = text({ view: 'month', month: yest.slice(0, 7) });
+  assert.ok(day.includes('₹320.00') && !/home/i.test(day + month), 'the profit reports never mention it');
+  const home = text({ view: 'home', from: yest, to: today });
+  assert.ok(home.includes('Idli: 2 sets and 2 pieces') && home.includes('₹80.00') && !/Profit"|Earning|Money from sales/.test(home));
+  assert.ok(s.ctx.reportHtml_(s.ctx.reportLayout_({ view: 'home', from: yest, to: yest })).includes('Food taken home'));
+  assert.ok(ok(s.call(token, 'report.pdf', { view: 'home', from: yest, to: yest })).file.base64);
+  assert.equal(s.call(token, 'report.pdf', { view: 'home', from: today, to: yest }).ok, false);
   ok(s.call(token, 'partners.save', { mode: 'equal', partners: [{ name: 'Asha' }, { name: 'Ravi' }] }));
-  const m = s.ctx.reportLayout_({ view: 'month', month: yest.slice(0, 7), home: true });
-  assert.ok(m.sections.some((x) => x.title === 'Partner shares'));
-  const html = s.ctx.reportHtml_(s.ctx.reportLayout_({ view: 'day', date: yest, home: true }));
-  assert.ok(html.includes('With food taken home'));
-  assert.ok(ok(s.call(token, 'report.pdf', { view: 'day', date: yest, home: true })).file.base64);
+  assert.ok(s.ctx.reportLayout_({ view: 'month', month: yest.slice(0, 7) }).sections.some((x) => x.title === 'Partner shares'));
   assert.equal(s.call(token, 'report.pdf', { view: 'day', date: 'x' }).ok, false);
   assert.equal(s.call(null, 'report.pdf', { view: 'day', date: yest }).ok, false, 'only after login');
 });

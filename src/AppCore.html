@@ -308,8 +308,8 @@ var App = (function () {
           null, open, h('span', { class: 'left-tag ' + leftTone(st), text: leftText(st) }));
       }),
       h('p', { class: 'card-note', text: 'Goes down when sales are saved in Day Sales, or a receipt is also recorded in sales.' +
-        (home.total ? ' What is still left at the end of the day is counted as taken home: ' + money(home.total) + ' if nothing more is sold.' : '') }),
-      home.total ? iconBtn('btn block', 'home', 'See what goes home', function () { go('reports', { view: 'day', date: d }); }) : null);
+        (home.total ? ' What is still left at the end of the day is counted as taken home, not as a sale.' : '') }),
+      home.total ? iconBtn('btn block', 'home', 'See what goes home', function () { go('reports', { view: 'home', from: d, to: d }); }) : null);
   }
 
   // ---------------------------------------------------------- save helpers
@@ -1306,7 +1306,7 @@ var App = (function () {
     ['Make a receipt', 'receipt bill invoice pdf customer', 'receipt.new', {}],
     ['Receipts', 'receipts history pdf void', 'receipts', {}],
     ['Day report', 'report today earning day', 'reports', { view: 'day' }],
-    ['Taken home', 'home leftover leftovers left over consumed food cost', 'reports', { view: 'day' }],
+    ['Taken home', 'home leftover leftovers left over consumed food cost', 'reports', { view: 'home' }],
     ['Month report', 'report profit month partners shares', 'reports', { view: 'month' }],
     ['Every entry', 'latest recent entries log all', 'entries', {}],
     [words().items, 'menu items products courses prices swiggy zomato', 'menu', {}],
