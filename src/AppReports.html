@@ -304,11 +304,25 @@
         offerValue.classList.toggle('pct', offer.type === 'percent');
       }
       function offerNow() { return { type: offer.type, value: A.parseNum(offerValue.value) || 0, label: offerLabel.value }; }
-      var mode = (r && r.paymentMode) || '';
-      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }], mode, function (v) {
-        mode = v; cashCard.classList.toggle('hidden', v !== 'Cash'); drawChange();
+      // 2.5: an online order (Swiggy, Zomato): only items and quantities; what the app pays is typed later.
+      var apps = A.channels().filter(function (c) { return Calc.isPlatform(c); });
+      var mode = r ? (r.paymentMode === 'App' ? 'app:' + r.appChannelId : r.paymentMode || '') : '';
+      function appNow() { return mode.indexOf('app:') === 0 ? A.byId('Channels', mode.slice(4)) : null; }
+      var appNote = h('p', { class: 'muted small hidden' });
+      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }]
+        .concat(apps.map(function (c) { return { value: 'app:' + c.id, label: c.name }; })), mode, function (v) {
+        mode = v; cashCard.classList.toggle('hidden', v !== 'Cash'); drawApp(); drawChange(); drawTotal();
         if (v === 'Cash') setTimeout(function () { received.focus(); }, 30);
       });
+      function drawApp() {
+        var a = appNow();
+        linesBox.classList.toggle('app-mode', !!a);
+        offerCard.classList.toggle('hidden', !!a);
+        appNote.classList.toggle('hidden', !a);
+        appNote.textContent = a ? 'An online order on ' + a.name + ': the receipt shows only the items and how many. No amounts. When ' + a.name + ' pays, open this receipt and type what you got, or type a payout for those dates in Sales › Payouts.' : '';
+        recordNote.textContent = a ? 'Adds them as ' + a.name + ' sales on the receipt date, with no amount until you type what ' + a.name + ' paid. Reduces stock and today\'s count. So do not type them in Day Sales too.'
+          : 'Adds them as ' + receiptChannelName() + ' sales on the receipt date, reduces stock and takes them off today\'s count. So do not type them in Day Sales too, or they are counted twice. Untick this if you already did.';
+      }
       // 2.0: cash change. What the customer handed over, and the change to give back, worked out as you type.
       var received = A.moneyInput(r && r.cashReceived !== '' && r.cashReceived != null && mode === 'Cash' ? r.cashReceived : '', { placeholder: '₹', 'aria-label': 'Amount received from customer', class: 'cash-in' });
       var changeOut = h('div', { class: 'change-out', 'aria-live': 'polite' });
@@ -380,12 +394,18 @@
       var leftBox = h('div', { class: 'left-note hidden', role: 'status', 'aria-live': 'polite' });
       function drawLeft() {
         var want = {}, out = [], mine = {};
+        // sets of an item; Podi Idli goes in as Idli (2.5)
+        function put(to, id, sets) {
+          var m = A.byId('MenuItems', id), p = m && A.countParent(m);
+          if (p) { sets = sets * A.perOn(m, A.today()) / A.perOn(p, A.today()); id = p.id; }
+          to[id] = (to[id] || 0) + sets;
+        }
         if (dateIn.value === A.today()) {
           // changing a receipt: what it already took off today's count is its own
-          if (r) A.rows('Sales').forEach(function (l) { if (l.receiptId === r.id && l.date === A.today()) mine[l.menuItemId] = (mine[l.menuItemId] || 0) + l.qty; });
+          if (r) A.rows('Sales').forEach(function (l) { if (l.receiptId === r.id && l.date === A.today()) put(mine, l.menuItemId, l.qty); });
         }
-        if (dateIn.value === A.today()) flat().forEach(function (l) { if (l.menuItemId) want[l.menuItemId] = (want[l.menuItemId] || 0) + (l.unit === 'piece' ? l.qty / l.per : l.qty); });
-        menu.forEach(function (m) {
+        if (dateIn.value === A.today()) flat().forEach(function (l) { if (l.menuItemId) put(want, l.menuItemId, l.unit === 'piece' ? l.qty / l.per : l.qty); });
+        A.menuItems(true).forEach(function (m) {
           var st = want[m.id] ? A.leftFor(m, A.today(), -(mine[m.id] || 0)) : null;
           if (!st) return;
           var have = Math.max(0, st.left + st.spare / st.per), after = have - want[m.id]; // in sets, loose pieces included
@@ -409,6 +429,7 @@
         offerHint.classList.toggle('warn-text', /^(Please|A percent|Only)/.test(offerHint.textContent));
         if (typeof drawChange === 'function' && received) drawChange();
         A.clear(totalBox);
+        var app = appNow();
         // On a laptop this card is a small picture of the receipt; on a phone only the totals show.
         var shown = flat(lines.filter(function (l) { return String(l.description).trim() || A.parseNum(l.rate); }));
         A.add(totalBox, [
@@ -419,12 +440,13 @@
             cname.value.trim() ? h('span', { class: 'small', text: 'To: ' + cname.value.trim() }) : null),
           h('div', { class: 'rp-lines pv-wide', 'aria-hidden': 'true' }, shown.length ? shown.map(function (l) {
             var q = l.qty, r = l.rate;
-            return h('div', { class: 'rp-line' }, h('span', { text: (String(l.description).trim() || 'Item') + ' × ' + qty(q) }), h('span', { class: 'num', text: money(Calc.round2(q * r)) }));
+            return h('div', { class: 'rp-line' }, h('span', { text: (String(l.description).trim() || 'Item') + ' × ' + qty(q) }), app ? null : h('span', { class: 'num', text: money(Calc.round2(q * r)) }));
           }) : h('span', { class: 'muted small', text: 'Your lines show here as you type.' })),
+          app ? [kv('Order on', app.name), h('p', { class: 'card-note', text: 'No amounts on this receipt. Type what ' + app.name + ' paid later, on the receipt.' })] : [
           kv('Subtotal', money(t.subtotal)),
           t.discount ? kv(Calc.offerText(o.label, o.type, t.offerValue), '−' + money(t.discount), 'offer-line') : null,
           h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
-          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })
+          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })]
         ]);
       }
       function drawLines() {
@@ -490,27 +512,29 @@
       offerLabel.addEventListener('input', drawTotal);
       cname.addEventListener('input', drawTotal);
       dateIn.addEventListener('change', drawTotal);
+      var offerCard = null, recordNote = h('span', { class: 'muted small' });
       drawOfferSeg(); drawLines(); drawTotal();
 
+      setTimeout(function () { if (offerCard) drawApp(); }, 0);
       var makeBtn = A.iconBtn('btn primary block big', r ? 'check' : 'receipt', r ? 'Save changes' : 'Make receipt');
       makeBtn.addEventListener('click', function () {
         var clean = lines.filter(function (l) { return String(l.description).trim(); });
         if (!clean.length) return A.ui.fail('Please add at least one line.');
         if (!dateIn.value) return A.ui.fail('Please choose the receipt date.');
         if (dateIn.value > A.today()) return A.ui.fail('The receipt date cannot be in the future.');
-        var ov = A.parseNum(offerValue.value);
-        if (offerValue.value.trim() && (isNaN(ov) || ov < 0)) return A.ui.fail('Please check the offer.');
-        if (offer.type === 'percent' && ov > 100) return A.ui.fail('A percent offer can be from 0 to 100%.');
+        var ov = A.parseNum(offerValue.value), app = appNow();
+        if (!app && offerValue.value.trim() && (isNaN(ov) || ov < 0)) return A.ui.fail('Please check the offer.');
+        if (!app && offer.type === 'percent' && ov > 100) return A.ui.fail('A percent offer can be from 0 to 100%.');
         for (var i = 0; i < clean.length; i++) {
           var l = clean[i], sets = String(l.qty).trim() === '' ? 0 : A.parseNum(l.qty);
           if (l.per > 1) {
             var n = String(l.pieces).trim() === '' ? 0 : A.parseNum(l.pieces);
             if (!(sets >= 0) || !(n >= 0) || !(sets + n > 0)) return A.ui.fail('Please type how many sets or single pieces of ' + l.description + '.');
-            if (n && !(A.parseNum(l.pieceRate) >= 0)) return A.ui.fail('Please enter the price of one piece of ' + l.description + '.');
+            if (n && !app && !(A.parseNum(l.pieceRate) >= 0)) return A.ui.fail('Please enter the price of one piece of ' + l.description + '.');
             if (!sets) continue;
           }
           if (!(sets > 0)) return A.ui.fail('Please check the quantity for ' + l.description + '.');
-          if (isNaN(A.parseNum(clean[i].rate)) || A.parseNum(clean[i].rate) < 0) return A.ui.fail('Please enter the rate for ' + clean[i].description + '.');
+          if (!app && (isNaN(A.parseNum(clean[i].rate)) || A.parseNum(clean[i].rate) < 0)) return A.ui.fail('Please enter the rate for ' + clean[i].description + '.');
         }
         var c = cashNow();
         if (mode === 'Cash' && received.value.trim() && !c) return A.ui.fail('Please check the amount received.');
@@ -518,11 +542,11 @@
         ask.then(function (yes) { if (yes) send(clean); }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
       });
       function send(clean) {
-        var c = cashNow();
+        var c = cashNow(), app = appNow();
         A.busy(makeBtn, true, 'Saving…');
         A.track(A.call('receipt.make', {
           id: r ? r.id : null, date: dateIn.value, pdf: false, lines: flat(clean),
-          offer: offerNow(), paymentMode: mode, cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
+          offer: app ? { type: 'flat', value: 0 } : offerNow(), paymentMode: app ? 'App' : mode, appChannelId: app ? app.id : '', cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
           extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
           packing: oldPacking ? null : packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
         })).then(function (d) {
@@ -538,7 +562,7 @@
         A.field('Receipt date', dateIn),
         linesBox, leftBox,
         A.iconBtn('btn block', 'plus', 'Add line', function () { lines.push(newLine()); drawLines(); }),
-        h('section', { class: 'card offer-card mt' },
+        offerCard = h('section', { class: 'card offer-card mt' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Offer' }), offerSeg),
           h('div', { class: 'offer-row' },
             h('label', { class: 'field offer-label' }, h('span', { class: 'field-label', text: 'Label' }), offerLabel),
@@ -547,13 +571,13 @@
         h('section', { class: 'card pack-card' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
           packNote, packEditor, refill),
-        h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips),
+        h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips, appNote),
         cashCard,
         h('div', { class: 'inline-fields' }, A.field('Customer name', cname), A.field('Phone', cphone)),
         A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
         A.field('Paper size', size),
         h('label', { class: 'check' }, record, h('span', null, h('b', { text: 'Also record these items in sales' }), h('br'),
-          h('span', { class: 'muted small', text: 'Adds them as ' + receiptChannelName() + ' sales on the receipt date, reduces stock and takes them off today\'s count. So do not type them in Day Sales too, or they are counted twice. Untick this if you already did.' })))],
+          recordNote))],
         [totalBox, h('div', { class: 'actions-bar' }, makeBtn)], { label: 'Receipt preview' });
     }
   });
@@ -566,8 +590,10 @@
         h('div', { class: 'top-actions' }, A.iconBtn('btn primary block big', 'receipt', 'Make a new receipt', function () { go('receipt.new'); })),
         h('div', { class: 'card mt as-table' }, list.length ? [A.listHead('Receipt', 'When', 'Total')].concat(list.slice(0, 200).map(function (r) {
           var isVoid = r.status === 'void';
-          return A.listItem(r.number + (r.customerName ? ' for ' + r.customerName : ''), fdate(r.date) + ', made by ' + A.userName(r.createdBy),
-            h('div', { class: 'item-tags' }, h('span', { class: 'num' + (isVoid ? ' muted' : ''), style: isVoid ? 'text-decoration:line-through' : null, text: money(r.total) }), isVoid ? h('span', { class: 'pill bad', text: 'Void' }) : null),
+          var app = r.paymentMode === 'App', got = app && r.received !== '' && r.received != null;
+          return A.listItem(r.number + (r.customerName ? ' for ' + r.customerName : ''), fdate(r.date) + (app ? ', ' + r.appName : '') + ', made by ' + A.userName(r.createdBy),
+            h('div', { class: 'item-tags' }, app && !got ? h('span', { class: 'pill' + (isVoid ? '' : ' warn'), text: 'Amount not typed' })
+              : h('span', { class: 'num' + (isVoid ? ' muted' : ''), style: isVoid ? 'text-decoration:line-through' : null, text: money(app ? r.received : r.total) }), isVoid ? h('span', { class: 'pill bad', text: 'Void' }) : null),
             function () { go('receipt.view', { id: r.id }); });
         })) : A.empty('receipt', 'No receipts yet.')));
     }
@@ -580,6 +606,24 @@
       if (!r) return A.empty('search', 'This receipt was not found.');
       var t = Calc.receiptTotals(r.lines, r.offerType ? { type: r.offerType, value: r.offerValue } : r.discount);
       var offerWords = r.offerType ? Calc.offerText(r.offerLabel, r.offerType, r.offerValue) : 'Discount';
+      var app = r.paymentMode === 'App', appCard = null;
+      if (app && r.status !== 'void') {
+        // 2.5: what the app paid for this order, typed when it comes. Empty until then.
+        var got = A.moneyInput(r.received !== '' && r.received != null ? r.received : '', { 'aria-label': 'Amount received from ' + r.appName, placeholder: 'Not known yet' });
+        var keep = h('button', { class: 'btn primary block mt', type: 'button', text: 'Save amount' });
+        keep.addEventListener('click', function () {
+          var v = got.value.trim(), n = A.parseNum(v);
+          if (v && !(n >= 0)) return A.ui.fail('Please check the amount.');
+          A.busy(keep, true, 'Saving…');
+          A.track(A.call('receipt.received', { id: r.id, amount: v ? n : '' })).then(function (d) { A.applyChanges(d.changes); A.toast(v ? 'Amount saved' : 'Amount cleared'); A.render(); })
+            .catch(function (e) { A.busy(keep, false); A.toastError(e); });
+        });
+        var covered = A.rows('Payouts').some(function (p) { return p.channelId === r.appChannelId && r.date >= p.fromDate && r.date <= (p.toDate || p.fromDate); });
+        appCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Amount received from ' + r.appName })),
+          A.field('What ' + r.appName + ' paid for this order (₹)', got), keep,
+          h('p', { class: 'card-note', text: covered ? 'A payout in Sales › Payouts covers this date, so reports use the payout and not this amount.'
+            : 'Leave it empty until you know. You can also type one payout for many days in Sales › Payouts; then reports use that instead.' }));
+      }
       var dl = A.iconBtn('btn primary block big', 'download', 'Download PDF');
       dl.addEventListener('click', function () {
         A.busy(dl, true, 'Making the PDF…');
@@ -591,19 +635,21 @@
         h('div', { class: 'card' },
           kv('Receipt No.', r.number), kv('Date', fdate(r.date)),
           r.customerName ? kv('Customer', r.customerName) : null, r.customerPhone ? kv('Phone', r.customerPhone) : null,
-          kv('Made by', A.userName(r.createdBy)), r.updatedBy && r.status !== 'void' ? kv('Changed by', A.userName(r.updatedBy) + ', ' + A.whenText(r.updatedAt)) : null, r.paymentMode ? kv('Paid by', r.paymentMode) : null,
+          kv('Made by', A.userName(r.createdBy)), r.updatedBy && r.status !== 'void' ? kv('Changed by', A.userName(r.updatedBy) + ', ' + A.whenText(r.updatedAt)) : null, app ? kv('Order on', r.appName) : r.paymentMode ? kv('Paid by', r.paymentMode) : null,
           r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived != null ? [kv('Cash received', money(r.cashReceived)), kv('Change returned', money(r.changeReturned || 0))] : null,
           kv('Recorded in sales', r.recordSales ? 'Yes' : 'No')),
         h('div', { class: 'card' },
           r.lines.map(function (l, i) {
             return h('div', { class: 'kv rc-line' },
-              h('span', null, h('span', { class: 'rc-desc', text: (i + 1) + '. ' + l.description }), h('span', { class: 'rc-calc num', text: qty(l.qty) + ' × ' + money(l.rate) })),
-              h('span', { class: 'num', text: money(t.lineAmounts[i]) }));
+              h('span', null, h('span', { class: 'rc-desc', text: (i + 1) + '. ' + l.description }), app ? null : h('span', { class: 'rc-calc num', text: qty(l.qty) + ' × ' + money(l.rate) })),
+              h('span', { class: 'num', text: app ? qty(l.qty) : money(t.lineAmounts[i]) }));
           }),
+          app ? h('p', { class: 'card-note', text: 'An online order: no amounts on the receipt.' }) : [
           t.discount ? kv('Subtotal', money(t.subtotal)) : null,
           t.discount ? kv(offerWords, '−' + money(t.discount), 'offer-line') : null,
           h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
-          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })),
+          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })]),
+        appCard,
         h('section', { class: 'card' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
           Array.isArray(r.packing)

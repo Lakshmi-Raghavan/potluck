@@ -279,7 +279,7 @@
       card.ask.classList.toggle('hidden', any);
       var st = A.leftFor(card.m, date, extra);
       card.tag.className = 'left-tag' + (st ? ' ' + A.leftTone(st) : ' hidden');
-      card.tag.textContent = st ? A.leftText(st) : '';
+      card.tag.textContent = st ? (st.from ? st.from + ': ' : '') + A.leftText(st) : '';
     }
 
     var list = h('div', { class: 'ds-list' });
@@ -426,7 +426,7 @@
       if (seen[x.menuItemId]) return;
       seen[x.menuItemId] = true;
       var st = A.leftFor(x.cell.m, date);
-      if (st && st.low) low.push(x.cell.m.name + ': ' + A.leftText(st).toLowerCase() + '.');
+      if (st && st.low) low.push((st.from || x.cell.m.name) + ': ' + A.leftText(st).toLowerCase() + '.');
     });
     A.toast('Saved. Choose the next item.' + (low.length ? ' ' + low.join(' ') : ''), {
       undo: function () {
@@ -573,7 +573,7 @@
     back: function () { return ['sales', { view: 'day' }]; },
     render: function (p) {
       var date = p.date || A.today();
-      var items = A.menuItems(true).filter(function (m) { return m.active !== false || A.madeOn(m.id, date); });
+      var items = A.menuItems(true).filter(function (m) { return (m.active !== false || A.madeOn(m.id, date)) && !A.countParent(m); }); // Podi Idli is counted as Idli
       if (!items.length) return A.empty('sales', 'No ' + A.words().items.toLowerCase() + ' yet. Add them first.',
         h('button', { class: 'btn primary', text: 'Add a ' + A.words().item, onclick: function () { go('menu.edit', {}); } }));
       function whole(v, blank) { var n = v.trim() === '' ? blank : A.parseNum(v); return n >= 0 && Math.floor(n) === n ? n : NaN; }

@@ -129,6 +129,11 @@
       price.addEventListener('input', drawNotes);
       drawNotes();
       var rules = m ? A.rows('UsageRules').filter(function (r) { return r.menuItemId === m.id; }) : [];
+      // 2.5: an item made from another (Podi Idli from Idli) uses that item's count
+      var isParent = m && A.rows('MenuItems').some(function (x) { return x.countFrom === m.id; });
+      var fromSel = A.select([{ value: '', label: 'Its own count' }].concat(A.menuItems(true).filter(function (x) { return (!m || x.id !== m.id) && !x.countFrom; })
+        .map(function (x) { return { value: x.id, label: 'From ' + x.name }; })), (m && m.countFrom) || '');
+      if (isParent) fromSel.disabled = true;
       return h('div', null,
         A.field('Name', name),
         h('section', { class: 'card' },
@@ -140,7 +145,8 @@
           h('div', { class: 'card-head' }, h('h2', { text: 'Sets and single pieces' })),
           A.field('Pieces in one set', perSet, 'What you sell as one, e.g. 3 for idli, 2 for chapati. Empty means 1.'),
           pieceBox,
-          A.field('Warn me when this many are left', lowSets, 'In sets. Empty means ' + Calc.DEFAULT_LOW_SETS + '. Works on days when you type the count you made.')),
+          A.field('Warn me when this many are left', lowSets, 'In sets. Empty means ' + Calc.DEFAULT_LOW_SETS + '. Works on days when you type the count you made.'),
+          A.field('Count', fromSel, isParent ? 'Other items use the count of this item, so it keeps its own.' : 'For an item made from another, like Podi Idli from Idli. Selling it takes from that item\'s count, so you type the count only once. One set of this uses its own pieces in a set.')),
         h('label', { class: 'check' }, active, h('span', { text: 'On the menu now (shows in Day Sales)' })),
         m ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Packing used for each one sold' })),
           rules.length ? rules.map(function (r) { var s = A.byId('StockItems', r.stockItemId); return kv(s ? s.name : '(removed)', A.qty(r.qtyPerUnit)); }) : h('p', { class: 'muted small', text: 'None set.' }),
@@ -163,7 +169,7 @@
           if (!(pp >= 0)) return fail('Please check the price of one piece.');
           if (!(ls >= 0) || Math.floor(ls) !== ls) return fail('Please check when to warn you. It must be a whole number.');
           var order = m ? m.sortOrder : A.menuItems(true).reduce(function (a, x) { return Math.max(a, x.sortOrder || 0); }, 0) + 1;
-          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order, piecesPerSet: ps, lowSets: ls, piecePrice: pp });
+          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order, piecesPerSet: ps, lowSets: ls, piecePrice: pp, countFrom: fromSel.value });
           go('menu');
         }, m ? function () {
           A.ui.confirmDelete(m.name + ' (sales already saved keep its name)').then(function (y) { if (y) { A.removeRecords('MenuItems', [m.id]); go('menu'); } });

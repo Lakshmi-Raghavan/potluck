@@ -45,7 +45,8 @@ var SCHEMA = {
   Partners: { cols: { id: 'text', name: 'text', userId: 'text', invested: 'num', joinedOn: 'date', sharePct: 'num', sortOrder: 'num', active: 'bool' } },
   // 2.1: piecesPerSet = pieces in one set sold (3 idlis); lowSets = warn when this many sets or fewer are left. 0 = not set.
   MenuItems: { cols: { id: 'text', name: 'text', shopPrice: 'num', channelPrices: 'json', active: 'bool', sortOrder: 'num',
-    piecesPerSet: 'num', lowSets: 'num', piecePrice: 'num' } }, // 2.2: piecePrice = price of one loose piece; 0 = set price / pieces
+    piecesPerSet: 'num', lowSets: 'num', piecePrice: 'num',
+    countFrom: 'text' } }, // 2.5: another item whose count this one uses (Podi Idli from Idli); '' = its own count // 2.2: piecePrice = price of one loose piece; 0 = set price / pieces
   // 2.1: how many PIECES of an item were made on a day (one row for each day and item). Sales take sets away from it.
   // 2.3: perSet, setPrice and piecePrice are that day's own, so food taken home keeps its cost when the menu changes later. 0 = use the menu.
   DayCounts: { cols: { id: 'text', date: 'date', menuItemId: 'text', pieces: 'num', perSet: 'num', setPrice: 'num', piecePrice: 'num' } },
@@ -90,7 +91,9 @@ var SCHEMA = {
     // `discount` keeps the money taken off. Receipts made before 1.3 have only `discount`.
     offerType: 'text', offerValue: 'num', offerLabel: 'text',
     // 2.0: cash only. What the customer handed over, and the change given back (blank for UPI and card).
-    cashReceived: 'num', changeReturned: 'num'
+    cashReceived: 'num', changeReturned: 'num',
+    // 2.5: an online order (paymentMode 'App'): which app, its name as printed, and what the app paid for it (blank until typed)
+    appChannelId: 'text', appName: 'text', received: 'num'
   } }
 };
 
@@ -99,7 +102,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.4';
+var SCHEMA_VERSION = '2.5';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

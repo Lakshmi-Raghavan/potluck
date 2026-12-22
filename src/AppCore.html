@@ -258,7 +258,19 @@ var App = (function () {
   }
   /** Sets sold on a day: every channel, and receipts that were also recorded in sales. */
   function soldOn(itemId, date) {
-    return rows('Sales').reduce(function (a, l) { return a + (l.menuItemId === itemId && l.date === date ? Number(l.qty) || 0 : 0); }, 0);
+    var m = byId('MenuItems', itemId), per = m ? perOn(m, date) : 1;
+    return rows('Sales').reduce(function (a, l) {
+      if (l.date !== date) return a;
+      if (l.menuItemId === itemId) return a + (Number(l.qty) || 0);
+      // 2.5: an item made from this one (Podi Idli from Idli) takes its pieces from this count
+      var c = l.menuItemId && byId('MenuItems', l.menuItemId);
+      return c && c.countFrom === itemId ? a + (Number(l.qty) || 0) * perOn(c, date) / per : a;
+    }, 0);
+  }
+  /** 2.5: the item whose count this one uses (Idli for Podi Idli), or null when it has its own. */
+  function countParent(m) {
+    var p = m && m.countFrom && byId('MenuItems', m.countFrom);
+    return p && !p.countFrom ? p : null;
   }
   /** Pieces in one set on a day: an earlier day keeps the number it had. */
   function perOn(m, date) {
@@ -267,6 +279,12 @@ var App = (function () {
   }
   /** What is left to sell (see Calc.setsLeft), or null when no count was typed. extra = sets typed but not saved yet. */
   function leftFor(m, date, extra) {
+    var p = countParent(m);
+    if (p) { // what is left of Idli, for Podi Idli; extra is changed from its sets to Idli's
+      var st = leftFor(p, date, (extra || 0) * perOn(m, date) / perOn(p, date));
+      if (st) st.from = p.name;
+      return st;
+    }
     var pieces = madeOn(m.id, date);
     return pieces ? Calc.setsLeft({ piecesPerSet: perOn(m, date), lowSets: m.lowSets }, pieces, soldOn(m.id, date) + (extra || 0)) : null;
   }
@@ -287,7 +305,7 @@ var App = (function () {
   function leftTone(st) { return st.left <= 0 ? 'bad' : st.low ? 'warn' : 'good'; }
   /** Home: what is left to sell today, the lowest first. Before the count is typed, a way to type it. */
   function leftCard() {
-    var d = today(), items = menuItems(true);
+    var d = today(), items = menuItems(true).filter(function (m) { return !countParent(m); });
     var list = items.map(function (m) { return { m: m, st: leftFor(m, d) }; }).filter(function (x) { return x.st; })
       .sort(function (a, b) { return a.st.left - b.st.left; });
     var open = function () { go('count', { date: d, from: here() }); };
@@ -1561,7 +1579,7 @@ var App = (function () {
   });
 
   return {
-    piecesText: piecesText, extraText: extraText, madeOn: madeOn, perOn: perOn, soldOn: soldOn, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
+    piecesText: piecesText, extraText: extraText, madeOn: madeOn, perOn: perOn, soldOn: soldOn, countParent: countParent, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
     removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,

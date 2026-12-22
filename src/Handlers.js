@@ -115,9 +115,17 @@ var EDIT_RULES_ = {
     }
   },
   MenuItems: {
-    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets', 'piecePrice'],
+    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets', 'piecePrice', 'countFrom'],
     check: function (r) {
       need_(r.name, 'the item name');
+      // 2.5: an item made from another (Podi Idli from Idli) takes from that item's count
+      r.countFrom = r.countFrom ? String(r.countFrom) : '';
+      if (r.countFrom) {
+        var from = byId_('MenuItems', r.countFrom);
+        if (!from || from.deleted || from.id === r.id) throw userError_('Please choose the item whose count this one uses again.');
+        if (from.countFrom) throw userError_(from.name + ' takes its count from another item. Please choose that item instead.');
+        if (r.id && liveRows_('MenuItems').some(function (x) { return x.countFrom === r.id; })) throw userError_('Other items use the count of ' + r.name + ', so it keeps its own count.');
+      }
       r.piecesPerSet = wholeNumber_(r.piecesPerSet, 1000, 'how many pieces are in one set');
       r.lowSets = wholeNumber_(r.lowSets, 10000, 'when to warn you');
       r.shopPrice = money_(r.shopPrice, 'the shop price', true);

@@ -177,8 +177,10 @@ function CalcFactory() {
       r.piece = num(r.c.piecePrice) || piecePrice({ piecesPerSet: r.per, piecePrice: m && m.piecePrice }, r.set);
     });
     live(data.sales).forEach(function (l) {
-      var r = rows[l.date + '|' + l.menuItemId];
-      if (r) r.pieces -= num(l.pieces) || num(l.qty) * r.per;
+      var mi = menu[l.menuItemId], from = mi && mi.countFrom && menu[mi.countFrom] && !menu[mi.countFrom].deleted ? mi : null;
+      var r = rows[l.date + '|' + (from ? from.countFrom : l.menuItemId)];
+      // 2.5: an item made from another (Podi Idli) uses that item's pieces: its own pieces in a set
+      if (r) r.pieces -= num(l.pieces) || num(l.qty) * (from ? Math.max(1, num(from.piecesPerSet) || 1) : r.per);
     });
     var total = 0;
     Object.keys(rows).sort().forEach(function (k) {
@@ -232,6 +234,11 @@ function CalcFactory() {
       else open[l.date] = (open[l.date] || 0) + g;
     });
     function line(l) { return l.upi; }
+    live(data.receipts).forEach(function (r) {
+      if (r.paymentMode !== 'App' || r.status === 'void' || r.date < from || r.date > to || !(num(r.received) > 0)) return;
+      if (chId && r.appChannelId !== chId) return;
+      var g = toPaise(num(r.received)); out.total += g; out.apps += g;
+    });
     var dm = {};
     live(data.dayMoney).forEach(function (d) { if (d.date >= from && d.date <= to) dm[d.date] = d; });
     var days = Object.keys(open).concat(Object.keys(dm).filter(function (d) { return !(d in open); })).sort().map(function (d) {
@@ -557,6 +564,13 @@ function CalcFactory() {
     var lines = live(data.sales).filter(function (l) { return l.date >= from && l.date <= to; });
     var payouts = live(data.payouts).filter(function (p) { return isISODate(p.fromDate) && p.fromDate <= to && (p.toDate || p.fromDate) >= from; });
     var counterLines = [], byCh = {};
+    // 2.5: online orders made as receipts have no money. What the app paid, once typed, counts as confirmed.
+    var appOrder = {}, appPaid = live(data.receipts).filter(function (r) {
+      if (r.paymentMode !== 'App' || r.status === 'void') return false;
+      appOrder[r.id] = true;
+      return r.date >= from && r.date <= to && chById[r.appChannelId] && num(r.received) > 0;
+    });
+    appPaid.forEach(function (r) { byCh[r.appChannelId] = byCh[r.appChannelId] || []; });
     lines.forEach(function (l) {
       var info = chById[l.channelId];
       if (!info || !isPlatform(info.ch)) { counterLines.push(l); return; }
@@ -571,14 +585,18 @@ function CalcFactory() {
       var covered = function (d) { return mine.some(function (p) { return d >= p.fromDate && d <= (p.toDate || p.fromDate); }); };
       var conf = zeroPaise();
       mine.forEach(function (p) { addPaise(conf, payoutShare(p, from, to)); });
-      var estLines = ls.filter(function (l) { return !covered(l.date); });
+      // a payout for those dates already has the order in it
+      var paid = appPaid.filter(function (r) { return r.appChannelId === id && !covered(r.date); });
+      paid.forEach(function (r) { conf.customerPaid += toPaise(num(r.received)); });
+      var estLines = ls.filter(function (l) { return !covered(l.date) && !appOrder[l.receiptId]; });
       var est = estimatePaise(estLines, info.ch);
       var sum = addPaise(addPaise(zeroPaise(), conf), est);
       addPaise(total, sum);
       var cNet = statement(conf).net, eNet = statement(est).net;
       confirmedNet += toPaise(cNet); estimatedNet += toPaise(eNet);
       var plates = ls.reduce(function (a, l) { return a + soldQty(l); }, 0);
-      var status = mine.length && estLines.length ? 'mixed' : mine.length ? 'confirmed' : estLines.length ? 'estimated' : '';
+      var sure = mine.length + paid.length;
+      var status = sure && estLines.length ? 'mixed' : sure ? 'confirmed' : estLines.length ? 'estimated' : '';
       return {
         channelId: id, name: info.ch.name, order: info.order, plates: plates, payouts: mine.length,
         confirmed: statement(conf), estimated: statement(est), total: statement(sum), net: statement(sum).net, status: status,

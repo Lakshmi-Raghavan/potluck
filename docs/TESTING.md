@@ -96,6 +96,12 @@ clear it at the end.
       On Stock, Parcel box and Carry bag went down by what you chose (not by the
       rule as well). Reports › Day says "packing used (receipt R-…)".
 - [ ] **Void** that receipt: its packing goes back into stock.
+- [ ] Make a receipt with payment mode **Swiggy**: no rate, offer or total boxes. The PDF
+      shows only items and Qty, and "Order on Swiggy". Receipts says *Amount not typed*.
+      Open it, type what Swiggy paid, Save amount: Reports count it once (a payout for
+      that date wins).
+- [ ] More › Menu items › add Podi Idli with **Count: From Idli**. Today's count lists
+      only Idli. Selling Podi Idli takes from Idli's count.
 - [ ] Tap **Make receipt (PDF)**. The PDF downloads. Open it:
   - [ ] business name (large, bold, centred), then address and extra details, small and centred
   - [ ] the date, then the **Receipt No.** in a highlighted box

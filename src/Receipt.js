@@ -82,6 +82,7 @@ function receiptMaker_(r) {
  * received and the change returned. UPI and card print only "Paid by".
  */
 function receiptPaid_(r) {
+  if (r.paymentMode === 'App') return [['Order on', r.appName || 'Delivery app']];
   if (!r.paymentMode) return [];
   var out = [['Paid by', r.paymentMode]];
   if (r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived !== null && r.cashReceived !== undefined && !isNaN(Number(r.cashReceived))) {
@@ -97,7 +98,7 @@ function receiptPaid_(r) {
  * and with it in the totals.
  */
 function receiptLayout_(r) {
-  var v = receiptView_(r), b = v.b, t = v.totals;
+  var v = receiptView_(r), b = v.b, t = v.totals, app = r.paymentMode === 'App';
   var plain = function (n) { return Calc.formatINR(n, { noSymbol: true }); };
   var info = [];
   if (r.customerName) info.push(['Customer', r.customerName]);
@@ -105,12 +106,13 @@ function receiptLayout_(r) {
   var maker = receiptMaker_(r);
   if (maker) info.push(['Made by', maker]);
   var totals = [];
-  if (t.discount) {
+  if (t.discount && !app) {
     totals.push(['Subtotal', Calc.formatINR(t.subtotal)]);
     totals.push([receiptOfferText_(r), '-' + Calc.formatINR(t.discount)]);
   }
   return {
     isVoid: r.status === 'void', voidReason: r.voidReason || '',
+    app: app, // 2.5: an online order: items and quantities only, no money
     name: b.name || '', address: String(b.address || ''), extra: String(r.extraDetails || ''),
     when: Calc.formatDate(r.date), // only the date: a receipt can be made for an earlier day
     number: r.number,
@@ -120,9 +122,9 @@ function receiptLayout_(r) {
     }),
     count: (r.lines || []).reduce(function (a, l) { return a + Number(l.qty || 0); }, 0),
     totals: totals,
-    total: Calc.formatINR(t.total),
+    total: app ? '' : Calc.formatINR(t.total),
     paid: receiptPaid_(r),
-    words: v.words,
+    words: app ? '' : v.words,
     footer: b.footer || '',
     note: 'This is a computer-generated receipt.'
   };
@@ -175,7 +177,11 @@ function receiptHtml_(r) {
   }).join('') + '</table>' : '';
 
   var items;
-  if (narrow) {
+  if (L.app) {
+    items = '<table class="items"><tr><th class="nm">Item</th><th class="q" style="width:18%">Qty</th></tr>' + L.items.map(function (it) {
+      return '<tr><td class="nm">' + e(it.name) + '</td><td class="q n">' + e(it.qty) + '</td></tr>';
+    }).join('') + '</table>';
+  } else if (narrow) {
     // Roll paper: the item name on one line, then "qty x rate" and the amount.
     items = '<table class="items"><tr><th>Item</th><th class="r">Amount (₹)</th></tr>' + L.items.map(function (it) {
       return '<tr class="sub"><td colspan="2" style="padding-top:4pt">' + e(it.name) + '</td></tr>' +
@@ -189,7 +195,7 @@ function receiptHtml_(r) {
   }
   var tot = '<table class="tot">' + L.totals.map(function (x) {
     return '<tr><td class="muted">' + e(x[0]) + '</td><td class="v n">' + e(x[1]) + '</td></tr>';
-  }).join('') + '<tr class="grand"><td>Total</td><td class="v n">' + e(L.total) + '</td></tr></table>' +
+  }).join('') + (L.app ? '' : '<tr class="grand"><td>Total</td><td class="v n">' + e(L.total) + '</td></tr>') + '</table>' +
     (L.paid.length ? '<table class="tot paid">' + L.paid.map(function (x, i) {
       return '<tr><td class="muted">' + e(x[0]) + (i ? '' : ':') + '</td><td class="v' + (i ? ' n' : '') + '">' + e(x[1]) + '</td></tr>';
     }).join('') + '</table>' : '');
@@ -204,7 +210,7 @@ function receiptHtml_(r) {
     '<p class="ctr when n sm">' + e(L.when) + '</p>' +
     '<div class="token"><div class="lbl">Receipt No.</div><div class="no">' + e(L.number) + '</div></div>' +
     info + items + tot +
-    '<p class="ctr words sm">' + e(L.words) + '</p>' +
+    (L.words ? '<p class="ctr words sm">' + e(L.words) + '</p>' : '') +
     '<div class="foot ctr">' + (L.footer ? '<p>' + e(L.footer) + '</p>' : '') + '<p class="sm muted">' + e(L.note) + '</p></div>' +
     '</body></html>';
 }
@@ -329,7 +335,17 @@ function receiptPdfDoc_(r) {
     }
 
     // The items
-    if (narrow) {
+    if (L.app) {
+      var qw = Math.round(W * 0.2);
+      var head3 = body.appendTable([['Item', 'Qty']]);
+      head3.setBorderWidth(0).setColumnWidth(0, W - qw).setColumnWidth(1, qw);
+      cell(head3.getCell(0, 0), 'Item', { size: size.small, color: RECEIPT_MUTED_ });
+      cell(head3.getCell(0, 1), 'Qty', { size: size.small, color: RECEIPT_MUTED_, align: A.RIGHT });
+      para(dashes(W, 6).replace(/-/g, '_'), { mono: true, size: 6, color: RECEIPT_INK_, after: 2, line: 1 });
+      ledger(L.items.map(function (it) { return [it.name, it.qty]; }), [W - qw, qw], function (i, ci) {
+        return ci === 0 ? {} : { mono: true, align: A.RIGHT };
+      }, { dashed: true });
+    } else if (narrow) {
       var aw = Math.round(W * 0.38);
       var rows = [];
       L.items.forEach(function (it) { rows.push([it.name, '']); rows.push([it.qty + ' x ' + it.rate, it.amount]); });
@@ -366,11 +382,13 @@ function receiptPdfDoc_(r) {
         return ci === 0 ? { color: RECEIPT_MUTED_ } : { mono: true, align: A.RIGHT };
       });
     }
-    var grand = body.appendTable([['Total', L.total]]);
-    grand.setBorderWidth(0).setColumnWidth(0, W - tw).setColumnWidth(1, tw);
-    cell(grand.getCell(0, 0), 'Total', { bold: true, size: size.total, padY: 5 });
-    cell(grand.getCell(0, 1), L.total, { bold: true, size: size.total, mono: true, align: A.RIGHT, padY: 5 });
-    para(dashes(W, 6).replace(/-/g, '='), { mono: true, size: 6, color: RECEIPT_INK_, after: 6, line: 1 });
+    if (!L.app) {
+      var grand = body.appendTable([['Total', L.total]]);
+      grand.setBorderWidth(0).setColumnWidth(0, W - tw).setColumnWidth(1, tw);
+      cell(grand.getCell(0, 0), 'Total', { bold: true, size: size.total, padY: 5 });
+      cell(grand.getCell(0, 1), L.total, { bold: true, size: size.total, mono: true, align: A.RIGHT, padY: 5 });
+      para(dashes(W, 6).replace(/-/g, '='), { mono: true, size: 6, color: RECEIPT_INK_, after: 6, line: 1 });
+    }
     // Paid by (and for cash: received and change)
     if (L.paid.length) {
       ledger(L.paid.map(function (x, i) { return [i ? x[0] : x[0] + ':', x[1]]; }), [W - tw, tw], function (i, ci) {
@@ -379,7 +397,7 @@ function receiptPdfDoc_(r) {
       para('', { size: 4, after: 4 });
     }
 
-    para(L.words, { align: A.CENTER, italic: true, size: size.small, after: 10 });
+    if (L.words) para(L.words, { align: A.CENTER, italic: true, size: size.small, after: 10 });
     dashLine({ after: 6 });
     if (L.footer) para(L.footer, { align: A.CENTER, after: 2 });
     para(L.note, { align: A.CENTER, size: size.small, color: RECEIPT_MUTED_ });
@@ -405,12 +423,18 @@ function defineReceiptHandlers_() {
       if (p.id && !was) throw userError_('Receipt not found.');
       if (was && was.status === 'void') throw userError_('This receipt is void, so it cannot be changed.');
       var old = was ? clean_(was) : null;
+      // 2.5: an online order (Swiggy, Zomato): no money on it. What the app pays is typed later.
+      var app = null;
+      if (p.paymentMode === 'App') {
+        app = byId_('Channels', p.appChannelId);
+        if (!app || app.deleted || !Calc.isPlatform(app)) throw userError_('Please choose the delivery app again.');
+      }
       var lines = (p.lines || []).filter(function (l) { return l && String(l.description || '').trim(); }).map(function (l) {
         var qty = num_(l.qty), rate = num_(l.rate);
         if (isNaN(qty) || qty <= 0 || qty > 100000) throw userError_('Please check the quantity for ' + cleanText_(l.description, 40) + '.');
         if (isNaN(rate) || rate < 0 || rate > 1e8) throw userError_('Please check the rate for ' + cleanText_(l.description, 40) + '.');
         var mi = l.menuItemId && byId_('MenuItems', l.menuItemId);
-        var line = { menuItemId: mi ? mi.id : '', description: cleanText_(l.description, 120), qty: qty, rate: Math.round(rate * 100) / 100 };
+        var line = { menuItemId: mi ? mi.id : '', description: cleanText_(l.description, 120), qty: qty, rate: app ? 0 : Math.round(rate * 100) / 100 };
         // 2.2: loose pieces of an item that is sold in sets. per = pieces in one set when it was sold.
         if (l.unit === 'piece') {
           var per = wholeNumber_(l.per, 1000, 'how many pieces are in one set of ' + cleanText_(l.description, 40));
@@ -421,7 +445,7 @@ function defineReceiptHandlers_() {
       if (!lines.length) throw userError_('Please add at least one line.');
       if (lines.length > 60) throw userError_('A receipt can have up to 60 lines.');
       // The offer: flat ₹ or percent %. (An older page may still send a plain ₹ discount.)
-      var offer = p.offer || { type: 'flat', value: p.discount || 0 };
+      var offer = app ? { type: 'flat', value: 0 } : p.offer || { type: 'flat', value: p.discount || 0 };
       var offerType = offer.type === 'percent' ? 'percent' : 'flat';
       var offerValue = offer.value === '' || offer.value === null || offer.value === undefined ? 0 : num_(offer.value);
       if (isNaN(offerValue) || offerValue < 0) throw userError_('Please check the offer.');
@@ -457,7 +481,7 @@ function defineReceiptHandlers_() {
       var seq = was ? was.seq : Number(getSetting_('receiptSeq', 0)) + 1;
       if (!was) setSetting_('receiptSeq', seq);
       var pageSize = ['A5', 'A4', '80mm'].indexOf(p.pageSize) >= 0 ? p.pageSize : getSetting_('pageSize', 'A5');
-      var mode = ['Cash', 'UPI', 'Card'].indexOf(p.paymentMode) >= 0 ? p.paymentMode : '';
+      var mode = app ? 'App' : ['Cash', 'UPI', 'Card'].indexOf(p.paymentMode) >= 0 ? p.paymentMode : '';
       // 2.0: cash received and change. Only for cash, and only if a number was typed.
       var cash = null;
       if (mode === 'Cash' && p.cashReceived !== undefined && p.cashReceived !== null && p.cashReceived !== '') {
@@ -477,6 +501,8 @@ function defineReceiptHandlers_() {
           logo: getSetting_('receiptLogo', true) !== false && logoMeta_() ? (function (m) { return { id: m.id, mime: m.mime, w: m.w, h: m.h }; })(logoMeta_()) : null },
         pageSize: pageSize, recordSales: !!p.recordSales, status: 'active', voidReason: '', packing: packing,
         cashReceived: cash ? cash.received : '', changeReturned: cash ? cash.change : '',
+        appChannelId: app ? app.id : '', appName: app ? app.name : '',
+        received: app && was && was.appChannelId === app.id ? was.received : '',
         createdBy: was ? was.createdBy : user.id, createdAt: was ? was.createdAt : stamp,
         updatedBy: was ? user.id : '', updatedAt: was ? stamp : '', deleted: false, isSample: was ? !!was.isSample : false
       };
@@ -499,8 +525,9 @@ function defineReceiptHandlers_() {
       if (r.recordSales) {
         var shop = liveRows_('Channels').filter(function (c) { return c.isShop; })[0] || liveRows_('Channels')[0];
         if (!shop) throw userError_('Please add a sales channel first.');
-        // A changed receipt stays in the channel (and fee) it was first recorded in.
-        if (oldSale) shop = { id: oldSale.channelId, name: oldSale.channelName, commissionPct: oldSale.commissionPct };
+        // A changed receipt stays in the channel (and fee) it was first recorded in. An online order is the app's.
+        if (app) shop = app;
+        else if (oldSale && !(old && old.paymentMode === 'App')) shop = { id: oldSale.channelId, name: oldSale.channelName, commissionPct: oldSale.commissionPct };
         var sales = lines.map(function (l) {
           var mi = l.menuItemId ? byId_('MenuItems', l.menuItemId) : null;
           return {
@@ -535,6 +562,23 @@ function defineReceiptHandlers_() {
       out.pdfError = 'The receipt is saved, but the PDF could not be made just now. Open it from Receipts to try again.';
     }
     return out;
+  });
+
+  /** 2.5: what Swiggy or Zomato paid for an online order. Blank = not known yet. */
+  handler_('receipt.received', {}, function (p, ctx) {
+    return withLock_(function () {
+      var r = byId_('Receipts', p.id);
+      if (!r || r.deleted) throw userError_('Receipt not found.');
+      if (r.status === 'void') throw userError_('This receipt is void, so it cannot be changed.');
+      if (r.paymentMode !== 'App') throw userError_('Only an online order waits for the app to pay.');
+      var old = clean_(r);
+      r.received = p.amount === '' || p.amount === null || p.amount === undefined ? '' : money_(p.amount, 'the amount received', true);
+      r.updatedBy = ctx.user.id; r.updatedAt = Auth.stamp();
+      Db.update('Receipts', [r]);
+      auditLater_(ctx.user, 'edit', 'Receipts', r.id, old, clean_(r));
+      flushAudit_();
+      return { changes: { Receipts: [clean_(r)] } };
+    });
   });
 
   handler_('receipt.pdf', {}, function (p) {

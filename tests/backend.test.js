@@ -568,3 +568,60 @@ test('Day Sales adds each save; Cash, GPay or both; one sale changed; old days s
   assert.equal(split(old, old).open, 630);
   assert.equal(split(old, date).total, 630 + 620);
 });
+
+test('online orders on receipts: no money until the app pays; a payout wins', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc;
+  const t = ok(s.call(token, 'snapshot', {})).tables;
+  const app = t.Channels.find((c) => C.isPlatform(c));
+  const item = ok(s.call(token, 'save', { table: 'MenuItems', record: { name: 'Idli', shopPrice: 30, channelPrices: {}, piecesPerSet: 3 } })).changes.MenuItems[0];
+  const date = C.addDays(C.todayISO(), -2);
+  const made = ok(s.call(token, 'receipt.make', { pdf: false, recordSales: true, date, paymentMode: 'App', appChannelId: app.id, offer: { type: 'flat', value: 10 },
+    lines: [{ description: 'Idli', menuItemId: item.id, qty: 4, rate: 30 }] }));
+  const r = made.receipt;
+  assert.deepEqual([r.paymentMode, r.appName, r.total, r.discount, r.lines[0].rate, r.received], ['App', app.name, 0, 0, 0, '']);
+  const lines = made.changes.Sales;
+  assert.deepEqual(lines.map((l) => [l.channelId, l.qty, l.price]), [[app.id, 4, 0]]);
+  const money = () => C.salesMoney(s.ctx.calcData_(), date, date);
+  let m = money();
+  assert.equal(m.money, 0, 'no money until the app pays'); assert.equal(m.plates, 4);
+  const L = s.ctx.receiptLayout_(r);
+  assert.deepEqual([L.app, L.total, L.words, L.paid[0][0]], [true, '', '', 'Order on']);
+  assert.ok(!/Amount|Rate|Total/.test(s.ctx.receiptHtml_(r)), 'only items and quantities are printed');
+  ok(s.call(token, 'receipt.received', { id: r.id, amount: 105 }));
+  m = money();
+  assert.equal(m.money, 105); assert.equal(m.delivery[0].status, 'confirmed');
+  assert.equal(C.paySplit(s.ctx.calcData_(), date, date).apps, 105);
+  // a payout for those dates already has it: counted once
+  ok(s.call(token, 'save', { table: 'Payouts', record: { channelId: app.id, fromDate: date, toDate: date, payoutDate: date, customerPaid: 500, commission: -100 } }));
+  assert.equal(money().money, 400);
+  // changing it to a cash receipt moves it to the shop with its prices
+  const shop = t.Channels.find((c) => c.isShop);
+  const ch = ok(s.call(token, 'receipt.make', { id: r.id, pdf: false, recordSales: true, date, paymentMode: 'Cash', lines: [{ description: 'Idli', menuItemId: item.id, qty: 4, rate: 30 }] }));
+  assert.deepEqual(ch.changes.Sales.filter((l) => !l.deleted).map((l) => [l.channelId, l.price]), [[shop.id, 30]]);
+  assert.equal(s.call(token, 'receipt.received', { id: r.id, amount: 5 }).ok, false);
+  assert.equal(s.call(token, 'receipt.make', { pdf: false, paymentMode: 'App', appChannelId: shop.id, lines: [{ description: 'Idli', qty: 1, rate: 1 }] }).ok, false);
+});
+
+test('an item can take from another item\'s count (Podi Idli from Idli)', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc;
+  const shop = ok(s.call(token, 'snapshot', {})).tables.Channels.find((c) => c.isShop);
+  const save = (rec) => s.call(token, 'save', { table: 'MenuItems', record: rec });
+  const idli = ok(save({ name: 'Idli', shopPrice: 30, channelPrices: {}, piecesPerSet: 3 })).changes.MenuItems[0];
+  const podi = ok(save({ name: 'Podi Idli', shopPrice: 45, channelPrices: {}, piecesPerSet: 3, countFrom: idli.id })).changes.MenuItems[0];
+  assert.equal(podi.countFrom, idli.id);
+  // no chains, and not itself
+  assert.equal(save({ name: 'Ghee Podi Idli', shopPrice: 50, channelPrices: {}, countFrom: podi.id }).ok, false);
+  assert.equal(save({ id: idli.id, name: 'Idli', shopPrice: 30, channelPrices: {}, countFrom: podi.id }).ok, false);
+  assert.equal(save({ id: podi.id, name: 'Podi Idli', shopPrice: 45, channelPrices: {}, countFrom: podi.id }).ok, false);
+  const date = C.todayISO();
+  ok(s.call(token, 'counts.save', { date, items: [{ menuItemId: idli.id, pieces: 30, perSet: 3 }] }));
+  ok(s.call(token, 'sales.add', { date, lines: [
+    { menuItemId: idli.id, channelId: shop.id, qty: 2, price: 30 },
+    { menuItemId: podi.id, channelId: shop.id, qty: 3, price: 45 },
+    { menuItemId: podi.id, channelId: shop.id, qty: 1, price: 15, unit: 'piece', per: 3 }] }));
+  // 30 - 6 - 9 - 1 = 14 pieces left, taken home at Idli's price: 4 sets and 2 pieces
+  const home = C.homeFood(s.ctx.calcData_(), date, date);
+  assert.equal(JSON.stringify(home.items.map((x) => [x.name, x.sets, x.loose])), JSON.stringify([['Idli', 4, 2]]));
+});
