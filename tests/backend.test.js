@@ -644,3 +644,18 @@ test('receipts: part cash, part UPI, printed and split; all of it one way is jus
   assert.equal(split(), '250,0,250,0');
   assert.equal(again({ paymentMode: 'Card', upiPart: 50 }).upiPart, '');
 });
+
+test('receipts: remarks are printed below the amount in words, escaped, and kept when changed', () => {
+  const { s, token } = setupServer();
+  const make = (x) => ok(s.call(token, 'receipt.make', Object.assign({ pdf: false, lines: [{ description: 'Idli', qty: 1, rate: 100 }] }, x))).receipt;
+  const r = make({ remarks: 'Advance ₹40 paid\nBalance <b>₹60</b>' });
+  const html = s.ctx.receiptHtml_(r);
+  assert.ok(html.indexOf('Remarks:</b> Advance ₹40 paid<br>Balance &lt;b&gt;₹60') > html.indexOf('class="ctr words'));
+  assert.ok(html.indexOf('Remarks:') < html.indexOf('class="foot'));
+  const none = make({});
+  assert.ok(!/Remarks/.test(s.ctx.receiptHtml_(none)));
+  const height = (x) => s.ctx.receiptRollHeight_(x, s.ctx.receiptLayout_(x));
+  assert.ok(height(r) > height(none), 'roll paper gets longer');
+  assert.equal(make({ id: r.id }).remarks, r.remarks, 'an older page does not wipe it');
+  assert.equal(make({ id: r.id, remarks: '' }).remarks, '');
+});

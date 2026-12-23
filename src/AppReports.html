@@ -385,6 +385,7 @@
       var cname = A.textInput(r ? r.customerName : '', { placeholder: 'Optional', maxlength: 200 });
       var cphone = h('input', { type: 'tel', value: r ? r.customerPhone : '', placeholder: 'Optional', maxlength: 20, autocomplete: 'off' });
       var extra = h('textarea', { rows: 3, maxlength: 600, value: (r ? r.extraDetails : B.extra) || '' });
+      var remarks = h('textarea', { rows: 2, maxlength: 500, value: (r && r.remarks) || '', placeholder: 'e.g. Advance ₹500 paid on 20-12-2026, balance ₹700' });
       var size = A.select([{ value: 'A5', label: 'A5 (half page)' }, { value: 'A4', label: 'A4 (full page)' }, { value: '80mm', label: '80 mm roll (thermal printer)' }], (r && r.pageSize) || A.S.settings.pageSize || 'A5');
       var record = h('input', { type: 'checkbox', checked: r ? !!r.recordSales : true }); // recorded in sales unless someone unticks it
 
@@ -574,7 +575,7 @@
         A.track(A.call('receipt.make', {
           id: r ? r.id : null, date: dateIn.value, pdf: false, lines: flat(clean),
           offer: app ? { type: 'flat', value: 0 } : offerNow(), paymentMode: app ? 'App' : mode, appChannelId: app ? app.id : '', upiPart: mode === 'Both' ? upiNow() : null, cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
-          extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
+          extraDetails: extra.value, remarks: remarks.value, pageSize: size.value, recordSales: record.checked,
           packing: oldPacking ? null : packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
         })).then(function (d) {
           A.applyChanges(d.changes);
@@ -601,6 +602,7 @@
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips, appNote),
         cashCard, bothCard,
         h('div', { class: 'inline-fields' }, A.field('Customer name', cname), A.field('Phone', cphone)),
+        A.field('Remarks', remarks, 'Printed at the bottom, below the amount in words. Leave it empty if there is nothing to say.'),
         A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
         A.field('Paper size', size),
         h('label', { class: 'check' }, record, h('span', null, h('b', { text: 'Also record these items in sales' }), h('br'),
@@ -676,7 +678,8 @@
           t.discount ? kv('Subtotal', money(t.subtotal)) : null,
           t.discount ? kv(offerWords, '−' + money(t.discount), 'offer-line') : null,
           h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
-          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })]),
+          h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })],
+          r.remarks ? h('p', { class: 'rc-remarks' }, h('b', { text: 'Remarks: ' }), r.remarks) : null),
         appCard,
         h('section', { class: 'card' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),

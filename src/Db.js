@@ -95,7 +95,8 @@ var SCHEMA = {
     // 2.5: an online order (paymentMode 'App'): which app, its name as printed, and what the app paid for it (blank until typed)
     appChannelId: 'text', appName: 'text', received: 'num',
     // 2.6: paid partly in cash and partly by UPI (paymentMode 'Both'): the UPI part in ₹; the rest is cash
-    upiPart: 'num'
+    upiPart: 'num',
+    remarks: 'text' // 2.7: our note, printed below the amount in words ("Advance ₹500 paid, balance ₹700")
   } }
 };
 
@@ -104,7 +105,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.6';
+var SCHEMA_VERSION = '2.7';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

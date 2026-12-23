@@ -128,6 +128,7 @@ function receiptLayout_(r) {
     total: app ? '' : Calc.formatINR(t.total),
     paid: receiptPaid_(r),
     words: app ? '' : v.words,
+    remarks: String(r.remarks || ''),
     footer: b.footer || '',
     note: 'This is a computer-generated receipt.'
   };
@@ -170,6 +171,7 @@ function receiptHtml_(r) {
     '.tot{margin-top:6pt}.tot td{padding:3pt 0}.tot td.v{text-align:right}.paid{margin-top:2pt}.paid td{padding:1.5pt 0}.paid tr:first-child td.v{font-weight:bold}' +
     '.grand td{border-top:1.2pt solid ' + RECEIPT_INK_ + ';border-bottom:3pt double ' + RECEIPT_INK_ + ';font-size:' + size.total + 'pt;font-weight:bold;padding:6pt 0}' +
     '.words{margin:8pt 0 0;font-style:italic}' +
+    '.rem{margin:8pt 0 0;overflow-wrap:break-word}' +
     '.foot{margin-top:14pt;padding-top:9pt;border-top:.6pt dashed ' + RECEIPT_RULE_ + '}' +
     '.foot p{margin:0 0 3pt}' +
     '.void{border:1.5pt solid ' + RECEIPT_VOID_ + ';color:' + RECEIPT_VOID_ + ';border-radius:6pt;padding:5pt;margin-bottom:10pt;text-align:center;font-weight:bold}' +
@@ -214,6 +216,7 @@ function receiptHtml_(r) {
     '<div class="token"><div class="lbl">Receipt No.</div><div class="no">' + e(L.number) + '</div></div>' +
     info + items + tot +
     (L.words ? '<p class="ctr words sm">' + e(L.words) + '</p>' : '') +
+    (L.remarks ? '<p class="rem"><b>Remarks:</b> ' + lines(L.remarks) + '</p>' : '') +
     '<div class="foot ctr">' + (L.footer ? '<p>' + e(L.footer) + '</p>' : '') + '<p class="sm muted">' + e(L.note) + '</p></div>' +
     '</body></html>';
 }
@@ -223,7 +226,8 @@ function receiptRollHeight_(r, L) {
   var extraLines = String(L.extra || '').split('\n').length + String(L.address || '').split('\n').length;
   var nameLines = L.items.reduce(function (a, it) { return a + Math.ceil(String(it.name).length / 30); }, 0);
   var infoWraps = L.info.reduce(function (a, x) { return a + Math.ceil(String(x[1]).length / 20) - 1; }, 0); // a long customer name
-  return Math.round(118 + 5 * extraLines + 6.5 * L.info.length + 5 * infoWraps + 5 * nameLines + 5.5 * L.items.length + 6 * L.totals.length +
+  var remLines = L.remarks ? ('Remarks: ' + L.remarks).split('\n').reduce(function (a, x) { return a + Math.max(1, Math.ceil(x.length / 28)); }, 1) : 0;
+  return Math.round(118 + 5 * remLines + 5 * extraLines + 6.5 * L.info.length + 5 * infoWraps + 5 * nameLines + 5.5 * L.items.length + 6 * L.totals.length +
     (L.footer ? 6 : 0) + (L.isVoid ? 12 : 0));
 }
 
@@ -401,6 +405,7 @@ function receiptPdfDoc_(r) {
     }
 
     if (L.words) para(L.words, { align: A.CENTER, italic: true, size: size.small, after: 10 });
+    if (L.remarks) para('Remarks: ' + L.remarks, { align: A.LEFT, after: 10 });
     dashLine({ after: 6 });
     if (L.footer) para(L.footer, { align: A.CENTER, after: 2 });
     para(L.note, { align: A.CENTER, size: size.small, color: RECEIPT_MUTED_ });
@@ -510,6 +515,7 @@ function defineReceiptHandlers_() {
         extraDetails: cleanText_(p.extraDetails === undefined ? business.extra : p.extraDetails, 600),
         business: was ? was.business : { name: business.name, address: business.address, footer: business.footer,
           logo: getSetting_('receiptLogo', true) !== false && logoMeta_() ? (function (m) { return { id: m.id, mime: m.mime, w: m.w, h: m.h }; })(logoMeta_()) : null },
+        remarks: cleanText_(p.remarks === undefined && was ? was.remarks : p.remarks, 500),
         pageSize: pageSize, recordSales: !!p.recordSales, status: 'active', voidReason: '', packing: packing,
         cashReceived: cash ? cash.received : '', changeReturned: cash ? cash.change : '',
         upiPart: upiPart,
