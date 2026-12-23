@@ -84,6 +84,9 @@ function receiptMaker_(r) {
 function receiptPaid_(r) {
   if (r.paymentMode === 'App') return [['Order on', r.appName || 'Delivery app']];
   if (!r.paymentMode) return [];
+  if (r.paymentMode === 'Both') {
+    return [['Paid by', 'Cash and UPI'], ['Cash', Calc.formatINR(Calc.round2(r.total - r.upiPart))], ['UPI', Calc.formatINR(r.upiPart)]];
+  }
   var out = [['Paid by', r.paymentMode]];
   if (r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived !== null && r.cashReceived !== undefined && !isNaN(Number(r.cashReceived))) {
     out.push(['Cash received', Calc.formatINR(Number(r.cashReceived))]);
@@ -482,6 +485,14 @@ function defineReceiptHandlers_() {
       if (!was) setSetting_('receiptSeq', seq);
       var pageSize = ['A5', 'A4', '80mm'].indexOf(p.pageSize) >= 0 ? p.pageSize : getSetting_('pageSize', 'A5');
       var mode = app ? 'App' : ['Cash', 'UPI', 'Card'].indexOf(p.paymentMode) >= 0 ? p.paymentMode : '';
+      // 2.6: part in cash, part by UPI. All of it one way is just that way.
+      var upiPart = '';
+      if (!app && p.paymentMode === 'Both') {
+        upiPart = money_(p.upiPart, 'the UPI part', true);
+        if (upiPart > totals.total) throw userError_('The UPI part is more than the total, ' + Calc.formatINR(totals.total) + '.');
+        mode = upiPart === 0 ? 'Cash' : upiPart === totals.total ? 'UPI' : 'Both';
+        if (mode !== 'Both') upiPart = '';
+      }
       // 2.0: cash received and change. Only for cash, and only if a number was typed.
       var cash = null;
       if (mode === 'Cash' && p.cashReceived !== undefined && p.cashReceived !== null && p.cashReceived !== '') {
@@ -501,6 +512,7 @@ function defineReceiptHandlers_() {
           logo: getSetting_('receiptLogo', true) !== false && logoMeta_() ? (function (m) { return { id: m.id, mime: m.mime, w: m.w, h: m.h }; })(logoMeta_()) : null },
         pageSize: pageSize, recordSales: !!p.recordSales, status: 'active', voidReason: '', packing: packing,
         cashReceived: cash ? cash.received : '', changeReturned: cash ? cash.change : '',
+        upiPart: upiPart,
         appChannelId: app ? app.id : '', appName: app ? app.name : '',
         received: app && was && was.appChannelId === app.id ? was.received : '',
         createdBy: was ? was.createdBy : user.id, createdAt: was ? was.createdAt : stamp,

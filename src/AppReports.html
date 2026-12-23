@@ -309,10 +309,11 @@
       var mode = r ? (r.paymentMode === 'App' ? 'app:' + r.appChannelId : r.paymentMode || '') : '';
       function appNow() { return mode.indexOf('app:') === 0 ? A.byId('Channels', mode.slice(4)) : null; }
       var appNote = h('p', { class: 'muted small hidden' });
-      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Card', label: 'Card' }]
+      var modeChips = A.chips([{ value: '', label: 'Not shown' }, { value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }, { value: 'Both', label: 'Cash + UPI' }, { value: 'Card', label: 'Card' }]
         .concat(apps.map(function (c) { return { value: 'app:' + c.id, label: c.name }; })), mode, function (v) {
-        mode = v; cashCard.classList.toggle('hidden', v !== 'Cash'); drawApp(); drawChange(); drawTotal();
+        mode = v; cashCard.classList.toggle('hidden', v !== 'Cash'); bothCard.classList.toggle('hidden', v !== 'Both'); drawApp(); drawChange(); drawTotal();
         if (v === 'Cash') setTimeout(function () { received.focus(); }, 30);
+        if (v === 'Both') setTimeout(function () { cashPart.focus(); }, 30);
       });
       function drawApp() {
         var a = appNow();
@@ -349,6 +350,30 @@
         }
       }
       received.addEventListener('input', drawChange);
+      // 2.6: part cash, part UPI. Type one; the other is the rest of the total, also when the total changes.
+      var wasBoth = !!r && r.paymentMode === 'Both', typedPart = 'upi';
+      var cashPart = A.moneyInput('', { 'aria-label': 'Cash part' }), upiPart = A.moneyInput(wasBoth ? r.upiPart : '', { 'aria-label': 'UPI part' });
+      var bothNote = h('p', { class: 'muted small', 'aria-live': 'polite' });
+      /** The UPI part in ₹, or null when what is typed does not fit the total. */
+      function upiNow() {
+        var mine = typedPart === 'upi' ? upiPart : cashPart, v = A.parseNum(mine.value), t = Calc.toPaise(totalNow()), n = Calc.toPaise(v);
+        if (!mine.value.trim() || !(v >= 0) || n > t) return null;
+        return (typedPart === 'upi' ? n : t - n) / 100;
+      }
+      function drawBoth() {
+        if (mode !== 'Both') return;
+        var mine = typedPart === 'upi' ? upiPart : cashPart, other = typedPart === 'upi' ? cashPart : upiPart, u = upiNow(), t = totalNow();
+        other.value = u === null ? '' : String(typedPart === 'upi' ? Calc.round2(t - u) : u);
+        var bad = u === null && !!mine.value.trim();
+        bothNote.textContent = bad ? 'Please check: together they must make ' + money(t) + '.' : 'Type one, and the other fills itself. Together they make ' + money(t) + '.';
+        bothNote.classList.toggle('warn-text', bad);
+      }
+      [[cashPart, 'cash'], [upiPart, 'upi']].forEach(function (x) {
+        x[0].addEventListener('input', function () { typedPart = x[1]; drawBoth(); });
+        x[0].addEventListener('focus', function () { x[0].select(); });
+      });
+      var bothCard = h('section', { class: 'card' + (mode === 'Both' ? '' : ' hidden') },
+        h('div', { class: 'ds-boxes' }, h('label', null, h('span', { text: 'Cash ₹' }), cashPart), h('label', null, h('span', { text: 'UPI ₹' }), upiPart)), bothNote);
       var cashCard = h('section', { class: 'card cash-card' + (mode === 'Cash' ? '' : ' hidden') },
         h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Amount received from customer' }), received),
         h('div', { class: 'note-row', role: 'group', 'aria-label': 'Quick amounts' },
@@ -428,6 +453,7 @@
           : 'Printed as: ' + Calc.offerText(o.label, o.type, o.value);
         offerHint.classList.toggle('warn-text', /^(Please|A percent|Only)/.test(offerHint.textContent));
         if (typeof drawChange === 'function' && received) drawChange();
+        drawBoth();
         A.clear(totalBox);
         var app = appNow();
         // On a laptop this card is a small picture of the receipt; on a phone only the totals show.
@@ -536,6 +562,7 @@
           if (!(sets > 0)) return A.ui.fail('Please check the quantity for ' + l.description + '.');
           if (!app && (isNaN(A.parseNum(clean[i].rate)) || A.parseNum(clean[i].rate) < 0)) return A.ui.fail('Please enter the rate for ' + clean[i].description + '.');
         }
+        if (mode === 'Both' && upiNow() === null) return A.ui.fail('Please type the cash part or the UPI part. Together they must make ' + money(totalNow()) + '.');
         var c = cashNow();
         if (mode === 'Cash' && received.value.trim() && !c) return A.ui.fail('Please check the amount received.');
         var ask = c && c.short ? A.confirmBox('The customer gave ' + money(c.received) + ', which is short by ' + money(c.short) + (r ? '. Save it anyway?' : '. Make the receipt anyway?'), r ? 'Save it anyway' : 'Make it anyway', true) : Promise.resolve(true);
@@ -546,7 +573,7 @@
         A.busy(makeBtn, true, 'Saving…');
         A.track(A.call('receipt.make', {
           id: r ? r.id : null, date: dateIn.value, pdf: false, lines: flat(clean),
-          offer: app ? { type: 'flat', value: 0 } : offerNow(), paymentMode: app ? 'App' : mode, appChannelId: app ? app.id : '', cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
+          offer: app ? { type: 'flat', value: 0 } : offerNow(), paymentMode: app ? 'App' : mode, appChannelId: app ? app.id : '', upiPart: mode === 'Both' ? upiNow() : null, cashReceived: c ? c.received : null, customerName: cname.value, customerPhone: cphone.value,
           extraDetails: extra.value, pageSize: size.value, recordSales: record.checked,
           packing: oldPacking ? null : packing.map(function (p) { return { stockItemId: p.stockItemId, qty: p.qty }; })
         })).then(function (d) {
@@ -572,7 +599,7 @@
           h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
           packNote, packEditor, refill),
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips, appNote),
-        cashCard,
+        cashCard, bothCard,
         h('div', { class: 'inline-fields' }, A.field('Customer name', cname), A.field('Phone', cphone)),
         A.field('Details printed at the top', extra, 'Changes here are for this receipt only. To change it for all receipts, go to More › Business details.'),
         A.field('Paper size', size),
@@ -635,7 +662,8 @@
         h('div', { class: 'card' },
           kv('Receipt No.', r.number), kv('Date', fdate(r.date)),
           r.customerName ? kv('Customer', r.customerName) : null, r.customerPhone ? kv('Phone', r.customerPhone) : null,
-          kv('Made by', A.userName(r.createdBy)), r.updatedBy && r.status !== 'void' ? kv('Changed by', A.userName(r.updatedBy) + ', ' + A.whenText(r.updatedAt)) : null, app ? kv('Order on', r.appName) : r.paymentMode ? kv('Paid by', r.paymentMode) : null,
+          kv('Made by', A.userName(r.createdBy)), r.updatedBy && r.status !== 'void' ? kv('Changed by', A.userName(r.updatedBy) + ', ' + A.whenText(r.updatedAt)) : null, app ? kv('Order on', r.appName) : r.paymentMode ? kv('Paid by', r.paymentMode === 'Both' ? 'Cash and UPI' : r.paymentMode) : null,
+          r.paymentMode === 'Both' ? [kv('Cash', money(Calc.round2(r.total - r.upiPart))), kv('UPI', money(r.upiPart))] : null,
           r.paymentMode === 'Cash' && r.cashReceived !== '' && r.cashReceived != null ? [kv('Cash received', money(r.cashReceived)), kv('Change returned', money(r.changeReturned || 0))] : null,
           kv('Recorded in sales', r.recordSales ? 'Yes' : 'No')),
         h('div', { class: 'card' },

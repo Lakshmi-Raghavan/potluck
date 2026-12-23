@@ -625,3 +625,22 @@ test('an item can take from another item\'s count (Podi Idli from Idli)', () => 
   const home = C.homeFood(s.ctx.calcData_(), date, date);
   assert.equal(JSON.stringify(home.items.map((x) => [x.name, x.sets, x.loose])), JSON.stringify([['Idli', 4, 2]]));
 });
+
+test('receipts: part cash, part UPI, printed and split; all of it one way is just that way', () => {
+  const { s, token } = setupServer();
+  const C = s.ctx.Calc, date = C.todayISO();
+  const make = (x) => s.call(token, 'receipt.make', Object.assign({ pdf: false, recordSales: true, paymentMode: 'Both',
+    lines: [{ description: 'Idli', qty: 2, rate: 100 }, { description: 'Vada', qty: 1, rate: 60 }], offer: { type: 'flat', value: 10 } }, x));
+  const split = () => { const p = C.paySplit(s.ctx.calcData_(), date, date); return [p.total, p.cash, p.upi, p.open].join(); };
+  const r = ok(make({ upiPart: 170.5 })).receipt;
+  assert.equal(r.total, 250);
+  assert.equal(split(), '250,79.5,170.5,0');
+  assert.equal(JSON.stringify(s.ctx.receiptPaid_(r)), JSON.stringify([['Paid by', 'Cash and UPI'], ['Cash', '₹79.50'], ['UPI', '₹170.50']]));
+  assert.ok(/Cash and UPI/.test(s.ctx.receiptHtml_(r)));
+  for (const bad of [251, -1, 'x']) assert.equal(make({ upiPart: bad }).ok, false);
+  const again = (x) => ok(make(Object.assign({ id: r.id }, x))).receipt;
+  assert.equal(again({ upiPart: 0 }).paymentMode, 'Cash');
+  assert.equal(again({ upiPart: 250 }).paymentMode, 'UPI');
+  assert.equal(split(), '250,0,250,0');
+  assert.equal(again({ paymentMode: 'Card', upiPart: 50 }).upiPart, '');
+});

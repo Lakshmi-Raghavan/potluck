@@ -96,6 +96,8 @@ clear it at the end.
       On Stock, Parcel box and Carry bag went down by what you chose (not by the
       rule as well). Reports › Day says "packing used (receipt R-…)".
 - [ ] **Void** that receipt: its packing goes back into stock.
+- [ ] Payment mode **Cash + UPI**: type the cash part and the UPI part fills itself (and the
+      other way round). The PDF prints both. Sales table adds each to Cash and GPay.
 - [ ] Make a receipt with payment mode **Swiggy**: no rate, offer or total boxes. The PDF
       shows only items and Qty, and "Order on Swiggy". Receipts says *Amount not typed*.
       Open it, type what Swiggy paid, Save amount: Reports count it once (a payout for

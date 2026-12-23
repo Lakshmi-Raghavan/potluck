@@ -208,7 +208,7 @@ function CalcFactory() {
 
   /** 2.4: how a sales line was paid: 'Cash', 'UPI', 'Both', 'Card', or '' when nobody said. A receipt's lines take its payment mode. */
   function payOf(line, receipt) {
-    if (line.receiptId) { var m = receipt && receipt.paymentMode; return m === 'Cash' || m === 'UPI' || m === 'Card' ? m : ''; }
+    if (line.receiptId) { var m = receipt && receipt.paymentMode; return m === 'Cash' || m === 'UPI' || m === 'Card' || m === 'Both' ? m : ''; }
     return line.pay === 'Cash' || line.pay === 'UPI' || line.pay === 'Both' ? line.pay : '';
   }
   /**
@@ -217,7 +217,7 @@ function CalcFactory() {
    * chId: one channel only. days: [{ date, amount (not said, before the split), split, upi, cash, changed }].
    */
   function paySplit(data, from, to, chId) {
-    var ch = {}, rc = {}, out = { total: 0, cash: 0, upi: 0, card: 0, apps: 0, open: 0 }, open = {}, openAll = {};
+    var ch = {}, rc = {}, out = { total: 0, cash: 0, upi: 0, card: 0, apps: 0, open: 0 }, open = {}, openAll = {}, parts = {};
     (data.channels || []).forEach(function (c) { ch[c.id] = c; });
     (data.receipts || []).forEach(function (r) { rc[r.id] = r; });
     live(data.sales).forEach(function (l) {
@@ -230,10 +230,15 @@ function CalcFactory() {
       if (p === 'Cash') out.cash += g;
       else if (p === 'UPI') out.upi += g;
       else if (p === 'Card') out.card += g;
+      else if (p === 'Both' && l.receiptId) parts[l.receiptId] = (parts[l.receiptId] || 0) + g; // the whole receipt is split, below
       else if (p === 'Both') { var u = Math.max(0, Math.min(toPaise(line(l)), g)); out.upi += u; out.cash += g - u; }
       else open[l.date] = (open[l.date] || 0) + g;
     });
     function line(l) { return l.upi; }
+    Object.keys(parts).forEach(function (id) {
+      var u = Math.max(0, Math.min(toPaise(num(rc[id].upiPart)), parts[id]));
+      out.upi += u; out.cash += parts[id] - u;
+    });
     live(data.receipts).forEach(function (r) {
       if (r.paymentMode !== 'App' || r.status === 'void' || r.date < from || r.date > to || !(num(r.received) > 0)) return;
       if (chId && r.appChannelId !== chId) return;

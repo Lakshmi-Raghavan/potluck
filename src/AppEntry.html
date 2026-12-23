@@ -41,7 +41,7 @@
   /** "GPay", "Cash", "Cash ₹100 + GPay ₹200", or '' when nobody said. */
   function payText(l) {
     var p = Calc.payOf(l, A.byId('Receipts', l.receiptId));
-    if (p !== 'Both') return PAY_WORDS[p] || '';
+    if (p !== 'Both' || l.receiptId) return PAY_WORDS[p] || '';
     var g = Calc.saleLine(l).gross;
     return 'Cash ' + money(Calc.round2(g - l.upi)) + ' + GPay ' + money(l.upi);
   }

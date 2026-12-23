@@ -35,7 +35,8 @@ What it does:
   partner's share), each with a plain-words "How was this calculated?".
 - **Receipts**: a neat, till-style PDF receipt (A5, A4 or 80 mm roll) with your
   logo, an optional offer ("Offer at 10% off") and numbers that never repeat. You can also note which boxes and covers you packed it in
-  (for stock only; this is never printed). For an online order, choose **Swiggy** or
+  (for stock only; this is never printed). A customer can pay part in cash and part by
+  UPI: choose **Cash + UPI**, type one part and the other fills itself. For an online order, choose **Swiggy** or
   **Zomato** as the payment mode: the receipt shows only the items and how many, and
   the sale has no money until you type what the app paid (on the receipt, or as a
   payout for many days in Sales › Payouts).
