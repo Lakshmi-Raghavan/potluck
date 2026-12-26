@@ -171,8 +171,8 @@ var Db = (function () {
   function read(name) {
     if (cache[name]) return cache[name];
     var sh = sheet(name);
-    var lr = sh.getLastRow(), lc = sh.getLastColumn();
-    var values = lr > 0 && lc > 0 ? sh.getRange(1, 1, lr, lc).getValues() : [[]];
+    var values = sh.getDataRange().getValues(); // one request for a tab, not three: opening the app reads them all
+    if (values.length === 1 && values[0].length === 1 && values[0][0] === '') values = [[]]; // an empty tab
     var header = values[0].map(String);
     var types = columns(name);
     var rows = [];
@@ -188,7 +188,7 @@ var Db = (function () {
       }
       rows.push(o);
     }
-    cache[name] = { header: header, rows: rows, lastRow: Math.max(lr, 1) };
+    cache[name] = { header: header, rows: rows, lastRow: values.length };
     return cache[name];
   }
 

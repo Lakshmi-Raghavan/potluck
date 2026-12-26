@@ -113,3 +113,24 @@ test('server: a Sheet from 1.3 upgrades and keeps its shares', () => {
   assert.deepEqual(snap.tables.Partners.map((p) => [p.name, p.sharePct]), [['Asha', 70], ['Kiran', 30]]);
   assert.equal(snap.settings.shareMode, 'custom');
 });
+
+test('a login that is not a partner: the Admin adds it in one tap and everyone shares equally', () => {
+  const s = createServer();
+  const setup = ok(s.call(null, 'setup', { business: { name: 'Test Shop' }, admin: { name: 'Asha', pin: '1111' }, partners: [{ name: 'Ravi', pin: '2222' }, { name: 'Amma', pin: '3333' }], channels: [{ name: 'Shop' }] }));
+  const token = setup.token, users = ok(s.call(token, 'snapshot', {})).users, id = (n) => users.find((u) => u.name === n).id;
+  ok(s.call(token, 'partners.save', { mode: 'custom', partners: [{ name: 'Ravi', userId: id('Ravi'), sharePct: 50 }, { name: 'Example', sharePct: 50 }] }));
+  const member = ok(s.call(null, 'login', { userId: id('Amma'), pin: '3333' })).token;
+  assert.equal(s.call(member, 'partners.login', { userId: id('Amma'), partner: true }).ok, false, 'only the Admin');
+  assert.equal(JSON.stringify(ok(s.call(token, 'partners.login', { userId: id('Asha'), partner: false })).settings.notPartners), JSON.stringify([id('Asha')]));
+  const on = (d) => d.partners.filter((p) => p.active).sort((a, b) => a.sortOrder - b.sortOrder);
+  let d = ok(s.call(token, 'partners.login', { userId: id('Amma'), partner: true }));
+  assert.equal(d.settings.shareMode, 'equal');
+  assert.equal(on(d).map((p) => p.name).join(), 'Ravi,Example,Amma');
+  assert.deepEqual(amounts(Calc.partnerShares(-300, on(d), 'equal')), [-100, -100, -100], 'a loss is shared by three');
+  assert.equal(s.call(token, 'partners.login', { userId: id('Amma'), partner: true }).ok, false, 'not twice');
+  // removed and added again: the same partner, not a copy
+  const amma = on(d)[2];
+  ok(s.call(token, 'partners.save', { mode: 'equal', partners: on(d).slice(0, 2) }));
+  d = ok(s.call(token, 'partners.login', { userId: id('Amma'), partner: true }));
+  assert.equal(on(d)[2].id, amma.id);
+});

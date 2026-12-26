@@ -31,8 +31,8 @@
   display: grid; place-items: center;
   background: var(--splash-bg);
   cursor: pointer; -webkit-tap-highlight-color: transparent;
-  /* An empty animation that only measures the whole opening: 2.6 s + 0.4 s hold. */
-  animation: sp-hold 3000ms linear both;
+  /* An empty animation that only measures the whole opening: 1.15 s + a short hold. */
+  animation: sp-hold 1200ms linear both;
 }
 .splash-logo { width: var(--splash-logo-w); height: auto; aspect-ratio: 638.47 / 320; overflow: visible; display: block; }
 .splash-wait {
@@ -44,15 +44,15 @@
 .sp-p, .sp-rest, .sp-move, .sp-pop, .sp-spin, .sp-tag { will-change: transform, opacity; }
 
 /* 1. Fade in and grow (0 to 0.3 s), around the ring's true centre (128, 128). */
-.sp-pop { transform-box: view-box; transform-origin: 128px 128px; animation: sp-pop 300ms var(--ease-glide) both; }
+.sp-pop { transform-box: view-box; transform-origin: 128px 128px; animation: sp-pop 150ms var(--ease-glide) both; }
 /* 2. One full turn (0.3 to 1.3 s), around the same centre: it ends at exactly 360 degrees. */
-.sp-spin { transform-box: view-box; transform-origin: 128px 128px; animation: sp-spin 1000ms var(--ease-spin) 300ms both; }
+.sp-spin { transform-box: view-box; transform-origin: 128px 128px; animation: sp-spin 500ms var(--ease-spin) 100ms both; }
 /* 3. Glide into the "o" (1.3 to 2.0 s): from "ring in the middle of the screen" to no transform at all. */
-.sp-move { transform-box: view-box; transform-origin: 0 0; animation: sp-move 700ms var(--ease-land) 1300ms both; }
-.sp-p { animation: sp-from-left 700ms var(--ease-glide) 1300ms both; }
-.sp-rest { animation: sp-from-right 700ms var(--ease-glide) 1300ms both; }
+.sp-move { transform-box: view-box; transform-origin: 0 0; animation: sp-move 350ms var(--ease-land) 550ms both; }
+.sp-p { animation: sp-from-left 350ms var(--ease-glide) 550ms both; }
+.sp-rest { animation: sp-from-right 350ms var(--ease-glide) 550ms both; }
 /* 4. The tagline (2.0 to 2.6 s). */
-.sp-tag { animation: sp-rise 600ms var(--ease-glide) 2000ms both; }
+.sp-tag { animation: sp-rise 300ms var(--ease-glide) 850ms both; }
 
 @keyframes sp-hold { from { opacity: 1; } to { opacity: 1; } }
 @keyframes sp-pop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
@@ -85,7 +85,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sp-p, .sp-rest, .sp-move, .sp-pop, .sp-spin, .sp-tag { animation: none; }
   .splash-logo { animation: sp-fade 500ms ease-out both; }
-  .splash { animation-duration: 1200ms; }
+  .splash { animation-duration: 800ms; }
   .splash.waiting .sp-coins { animation: none; }
 }
 </style>
@@ -171,7 +171,7 @@
   // Safety: never wait for ever on a lost animation event. Counted from the moment the
   // opening really starts (the first frame can come later than this script, on a slow phone).
   el.addEventListener('animationstart', function (e) {
-    if (e.target === el && e.animationName === 'sp-hold') setTimeout(finishPlay, 3600);
+    if (e.target === el && e.animationName === 'sp-hold') setTimeout(finishPlay, 1600);
   });
   setTimeout(finishPlay, 8000); // and if it never starts at all (for example a hidden tab)
   el.addEventListener('animationend', function (e) {

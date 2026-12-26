@@ -61,6 +61,7 @@ class FakeRange {
 class FakeSheet {
   constructor(name, data, maxRows) { this.name = name; this.data = data || []; this.maxRows = maxRows || 1000; this.hidden = false; }
   getName() { return this.name; }
+  getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
   getLastRow() {
     for (let i = this.data.length - 1; i >= 0; i--) if ((this.data[i] || []).some((v) => v !== '' && v !== undefined && v !== null)) return i + 1;
     return 0;

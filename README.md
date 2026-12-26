@@ -47,6 +47,8 @@ What it does:
 - **Home dashboard** with search, the money at a glance and partner photos.
 - **Money from apps** (Swiggy, Zomato or any app that pays you later): type the one
   amount that reached you, on the day it came. It is added to that day's direct sales.
+- **Opens quickly**: a logged-in phone keeps a copy of the last data and shows Home from it at
+  once, while the latest entries load. Logging out wipes the copy.
 - **History first**: tapping an expense, bill, income or stock item shows its
   log (every entry, newest first, with who entered it). Editing starts from there.
 - **Download everything** as an Excel file, plus an optional weekly backup.
@@ -643,7 +645,7 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
 - **Partner shares**: equal by default, custom percentages that must add up
   to 100%, or by amount invested (each partner's money put in ÷ all money put
   in). Only partners share; a login is not a partner unless it is on the
-  partners list. Any paisa left over goes to the last partner, so shares add up
+  partners list. The Admin is asked about each login that is not on it (Home, Reports). Any paisa left over goes to the last partner, so shares add up
   exactly. A loss is shared the same way.
 - **Cash change**: amount received − total, in paise. Shown as "Change to
   return", or "Short by" when the customer gave less.

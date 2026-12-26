@@ -198,6 +198,10 @@ clear it at the end.
 - [ ] Reports: **Today**, **Last 7 days**, **This month**, **Last month**, the arrows, and
       **Other dates**. The result, the partner shares, cash, GPay and app money, and each cost
       add up. In "Day by day" the last line equals the result at the top. Tap a date.
+- [ ] With a login that is not a partner, Home and Reports ask the Admin. **Make a partner** shares
+      equally between everyone; **Not a partner** is not asked again.
+- [ ] Open the app a second time: Home shows right after the logo, "Updating…" is at the top, and
+      entries made on another phone appear a moment later. Log out: the login screen, no old data.
 - [ ] A day without sales shows a **loss**, and how it is shared.
 - [ ] Download the PDF: the same numbers.
 - [ ] Download the Excel file: it has a **Payouts** tab.

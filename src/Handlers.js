@@ -111,7 +111,8 @@ function appSettings_() {
     homePicture: (function (m) { return { choice: m.choice, picture: imageInfo_(m) }; })(homePicture_()),
     words: wordsSetting_(),
     kind: getSetting_('kind', ''),
-    gettingStarted: getSetting_('gettingStarted', null) || {}
+    gettingStarted: getSetting_('gettingStarted', null) || {},
+    notPartners: getSetting_('notPartners', []) // 2.9: logins the Admin said are not partners
   };
 }
 
@@ -896,6 +897,39 @@ function defineCoreHandlers_() {
       auditLater_(ctx.user, 'unlock', 'Users', u.id, null, null);
       flushAudit_();
       return { users: usersPayload_(true) };
+    });
+  });
+
+  /**
+   * 2.9: someone with a login who is not in the partners list: { userId, partner }. Yes adds them and shares
+   * equally between everyone; no remembers it, so the Admin is not asked again.
+   */
+  handler_('partners.login', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var u = byId_('Users', p.userId), all = liveRows_('Partners'), on = all.filter(function (r) { return r.active; });
+      if (!u || !u.active) throw userError_('This person was not found.');
+      if (on.some(function (r) { return r.userId === u.id; })) throw userError_(u.name + ' is already a partner.');
+      if (p.partner !== true) {
+        setSetting_('notPartners', getSetting_('notPartners', []).filter(function (id) { return id !== u.id; }).concat([u.id]));
+        return { partners: all.map(clean_), settings: appSettings_() };
+      }
+      if (on.length >= MAX_PARTNERS_) throw userError_('PotLuck can share between at most ' + MAX_PARTNERS_ + ' partners.');
+      if (on.some(function (r) { return r.name.toLowerCase() === u.name.toLowerCase(); })) throw userError_('Two partners are called ' + u.name + '. Please make them different.');
+      var now = Auth.stamp(), oldMode = getSetting_('shareMode', 'equal'), before = on.map(clean_);
+      var last = on.reduce(function (n, r) { return Math.max(n, r.sortOrder || 0); }, -1);
+      var was = all.filter(function (r) { return !r.active && r.userId === u.id; })[0]; // a partner before: the same one comes back
+      if (was) {
+        was.active = true; was.sortOrder = last + 1; was.updatedAt = now; was.updatedBy = ctx.user.id;
+        Db.update('Partners', [was]);
+      } else {
+        Db.insert('Partners', [{ id: Auth.randomId(), name: u.name, userId: u.id, invested: 0, joinedOn: Calc.todayISO(), sharePct: 0, sortOrder: last + 1, active: true,
+          createdAt: now, createdBy: ctx.user.id, updatedAt: now, updatedBy: ctx.user.id }]);
+      }
+      setSetting_('shareMode', 'equal');
+      var list = liveRows_('Partners').map(clean_);
+      auditLater_(ctx.user, 'edit', 'Partners', 'shares', { mode: oldMode, partners: before }, { mode: 'equal', partners: list.filter(function (r) { return r.active; }) });
+      flushAudit_();
+      return { partners: list, settings: appSettings_() };
     });
   });
 

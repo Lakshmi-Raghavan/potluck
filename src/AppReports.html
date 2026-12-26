@@ -181,7 +181,7 @@
 
     return h('div', null, periodPicker('all', from, to),
       h('div', { class: 'cols' },
-        h('div', null, answer, shares, received, one ? sold : null),
+        h('div', null, answer, shares, A.partnerAsk(), received, one ? sold : null),
         h('div', null, costs, one ? null : sold, paid, invest)),
       each, more, pdfButton({ view: 'range', from: from, to: to }));
   }

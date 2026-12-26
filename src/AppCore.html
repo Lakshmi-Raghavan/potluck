@@ -174,7 +174,7 @@ var App = (function () {
   /** Follow a server call in the top bar: Saving…, then Saved (or Not saved). kind 'load' only reads. */
   function track(p, kind) {
     var load = kind === 'load';
-    S.pending++; if (!load) S.saves = (S.saves || 0) + 1;
+    S.pending++; if (!load) { S.saves = (S.saves || 0) + 1; S.saveCount = (S.saveCount || 0) + 1; }
     S.failed = false; S.justSaved = false; updateSaving();
     return p.then(function (x) {
       S.pending--; if (!load) { S.saves--; if (!S.saves) flashSaved(); }
@@ -185,6 +185,7 @@ var App = (function () {
     });
   }
   function flashSaved() {
+    keepCopy();
     S.justSaved = true; clearTimeout(savedTimer);
     savedTimer = setTimeout(function () { S.justSaved = false; updateSaving(); }, 2500);
   }
@@ -228,6 +229,36 @@ var App = (function () {
   function partners() {
     return rows('Partners').filter(function (p) { return p.active && !p.deleted; })
       .sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+  }
+  /** 2.9: people with a login who are not partners, and nobody said yet that this is right. Only the Admin is asked. */
+  function maybePartners() {
+    var on = partners(), no = S.settings.notPartners || [];
+    if (!isAdmin() || !on.length) return [];
+    return activeUsers().filter(function (u) {
+      return no.indexOf(u.id) < 0 && !on.some(function (p) { return p.userId === u.id || (!p.userId && p.name.toLowerCase() === u.name.toLowerCase()); });
+    });
+  }
+  /** Asks the Admin about each of them. Yes shares the profit and loss equally between everyone. */
+  function partnerAsk() {
+    var list = maybePartners();
+    if (!list.length) return null;
+    function send(u, yes) {
+      track(call('partners.login', { userId: u.id, partner: yes })).then(function (d) {
+        S.tables.Partners = d.partners; S.settings = d.settings; S.version++;
+        toast(yes ? u.name + ' is now a partner' : 'Noted. ' + u.name + ' is not a partner'); render();
+      }).catch(toastError);
+    }
+    return h('section', { class: 'card warn partner-ask' }, h('div', { class: 'card-head' }, h('h2', { text: 'Is everyone in the profit share?' })),
+      h('p', { text: 'Now shared between ' + partners().map(function (p) { return p.name; }).join(', ') + '. A login alone does not make someone a partner.' }),
+      list.map(function (u) {
+        return h('div', { class: 'partner-ask-row' }, h('b', { text: u.name }), h('div', { class: 'btn-row' },
+          h('button', { class: 'btn', type: 'button', text: 'Not a partner', onclick: function () { send(u, false); } }),
+          h('button', { class: 'btn primary', type: 'button', text: 'Make a partner', onclick: function () {
+            var names = partners().map(function (p) { return p.name; }).concat([u.name]);
+            confirmBox('Share profit and loss equally between ' + names.length + ' partners: ' + names.join(', ') + '? Each gets ' + Calc.round2(100 / names.length) + '%. All reports will show the new shares.', 'Yes, share equally')
+              .then(function (y) { if (y) send(u, true); });
+          } })));
+      }));
   }
   function shareModeText(mode) {
     return mode === 'custom' ? 'by the agreed %' : mode === 'invested' ? 'by how much each one invested' : 'equally';
@@ -528,7 +559,7 @@ var App = (function () {
       var leave = function () {
         if (gone) return;
         gone = true;
-        S.token = null; S.me = null; store(TOKEN_KEY, null);
+        S.token = null; S.me = null; store(TOKEN_KEY, null); forgetCopy();
         appCommand('disconnect');
       };
       call('logout').then(leave, leave);
@@ -775,6 +806,7 @@ var App = (function () {
 
   function render() {
     if (!S.me) return;
+    S.touched = false;
     var r = S.route;
     var def = routes[r.name] || routes.home;
     var title = typeof def.title === 'function' ? def.title(r.params) : def.title;
@@ -911,13 +943,16 @@ var App = (function () {
   // ------------------------------------------------------------ boot/login
   function start() {
     initHistory();
+    ['input', 'click'].forEach(function (k) { // has anyone started typing or choosing on this screen?
+      document.addEventListener(k, function (e) { if (e.target.closest && e.target.closest('#view')) S.touched = true; }, true);
+    });
     readLink(function (hp) {
       S.token = load(TOKEN_KEY);
       S.startLink = hp; // join=CODE, reset=CODE or start=owner&link=… (from an invite or the app)
       // A PIN reset link always wins: the old login on this phone was ended by the reset.
-      if (hp.reset) { S.token = null; store(TOKEN_KEY, null); }
+      if (hp.reset) { S.token = null; store(TOKEN_KEY, null); forgetCopy(); }
       if (S.token) {
-        loadSnapshot(true).then(function () {
+        openFast().then(function () {
           if (hp.join !== undefined) toast('You are already in ' + (businessName() || 'this business') + '.');
         }).catch(function (e) {
           if (e.code === 'auth') return;
@@ -970,10 +1005,48 @@ var App = (function () {
     try { google.script.url.getLocation(function (l) { finish(l && l.hash); }); } catch (e) { finish(''); }
     setTimeout(function () { finish(''); }, 2000);
   }
-  function applySnapshot(d) {
+  function applySnapshot(d, fromCopy) {
     S.me = d.me; S.users = d.users; S.settings = d.settings; S.tables = d.tables; S.today = d.today; S.appVersion = d.version;
     S.version++; S.lastLoad = Date.now();
     syncLogo(d.settings.logo);
+    if (!fromCopy) keepCopy();
+  }
+  /*
+   * Opening quickly. This device keeps a copy of the last data it showed, only while someone is logged in here.
+   * The next time, Home is drawn from it at once and the latest entries are fetched behind it. The copy is
+   * tied to this login and is wiped on logout, on a PIN reset, or when the login is no longer allowed.
+   */
+  var COPY_KEY = 'potluck.copy', copyTimer = null;
+  function forgetCopy() { clearTimeout(copyTimer); store(COPY_KEY, null); }
+  function keepCopy() {
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(function () {
+      if (!S.token || !S.me || S.saves) return;
+      store(COPY_KEY, null); // so an old copy never stays if the new one does not fit
+      store(COPY_KEY, JSON.stringify({ t: S.token.slice(-12), d: { me: S.me, users: S.users, settings: S.settings, tables: S.tables, today: S.today, version: S.appVersion } }));
+    }, 800);
+  }
+  function readCopy() {
+    try { var x = JSON.parse(load(COPY_KEY) || 'null'); return x && x.t === S.token.slice(-12) && x.d && x.d.me && x.d.settings && x.d.tables ? x.d : null; } catch (e) { return null; }
+  }
+  function openFast() {
+    var c = readCopy();
+    if (!c) return loadSnapshot(true);
+    try { applySnapshot(c, true); go('home', {}, { replace: true }); } catch (e) { forgetCopy(); return loadSnapshot(true); }
+    S.lastLoad = 0;
+    freshData(true).catch(function (e) { if (e.code !== 'auth') toast('Could not get the latest entries. You are seeing the last ones on this device.'); });
+    return Promise.resolve();
+  }
+  /** The latest data from the Sheet. If something was saved here meanwhile, it asks again, so that entry never disappears. */
+  function freshData(opening) {
+    var n = S.saves ? -1 : S.saveCount || 0, who = S.token;
+    return track(call('snapshot'), 'load').then(function (d) {
+      if (S.token !== who) return; // logged out meanwhile
+      if (S.saves || (S.saveCount || 0) !== n) return freshData(opening);
+      var same = opening && JSON.stringify([S.users, S.settings, S.tables, S.today]) === JSON.stringify([d.users, d.settings, d.tables, d.today]);
+      applySnapshot(d);
+      if (!same && !$('#modal-host').firstChild && (isLive() || (opening && !S.touched))) render();
+    });
   }
   function loadSnapshot(first) {
     return call('snapshot').then(function (d) {
@@ -982,14 +1055,12 @@ var App = (function () {
     });
   }
   function refreshData(quiet) {
-    return track(call('snapshot'), 'load').then(function (d) {
-      applySnapshot(d);
-      if (!$('#modal-host').firstChild && isLive()) render();
+    return freshData(false).then(function () {
       if (!quiet) toast('Up to date');
     }).catch(function (e) { if (!quiet) toastError(e); });
   }
   function authLost(msg) {
-    S.token = null; S.me = null; store(TOKEN_KEY, null);
+    S.token = null; S.me = null; store(TOKEN_KEY, null); forgetCopy();
     showEntry(msg);
   }
   /** PotLuck's own logo (the app's branding, never a business's logo). Drawn from the shapes in Splash.html. */
@@ -1079,7 +1150,7 @@ var App = (function () {
     confirmBox('Log out of PotLuck on this device?', 'Log out').then(function (yes) {
       if (!yes) return;
       call('logout').catch(function () { /* ignore */ });
-      S.token = null; S.me = null; store(TOKEN_KEY, null);
+      S.token = null; S.me = null; store(TOKEN_KEY, null); forgetCopy();
       showEntry();
     });
   }
@@ -1612,7 +1683,8 @@ var App = (function () {
             function () { go('stock.purchase', { stockItemId: x.item.id }); });
         })) : null;
       var left = leftCard();
-      var tops = (left ? [left] : []).concat(Join.homeCards(), lowCard ? [lowCard] : []);
+      var ask = partnerAsk();
+      var tops = (ask ? [ask] : []).concat(left ? [left] : [], Join.homeCards(), lowCard ? [lowCard] : []);
       return h('div', { class: 'wide dash' + (channels().length > 4 ? ' many-ch' : '') },
         tops.length ? h('div', { class: 'a-alert stack' }, tops) : null,
         h('div', { class: 'a-over' }, overviewCard(o)),
@@ -1660,7 +1732,7 @@ var App = (function () {
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
     split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
-    monthSelect: monthSelect, LIFE_WORDS: LIFE_WORDS, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
+    partnerAsk: partnerAsk, monthSelect: monthSelect, LIFE_WORDS: LIFE_WORDS, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
     applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, load: load, TOKEN_KEY: TOKEN_KEY,

@@ -664,6 +664,7 @@
         }
         var logins = [{ value: '', label: 'No login (for example an investor)' }].concat(A.activeUsers().map(function (u) { return { value: u.id, label: u.name }; }));
         A.add(root, [
+          A.partnerAsk(),
           h('p', { class: 'muted', text: 'Partners share the profit. They are separate from logins: a partner may have no login, and a login does not have to be a partner.' }),
           h('label', { class: 'check' }, adminBox, h('span', null, h('b', { text: 'Admin is also a partner' }), h('br'), h('span', { class: 'muted small', text: 'You (' + A.S.me.name + ') get a share of the profit too.' }))),
           h('h2', { class: 'mt', text: 'How is the profit shared?' }),
