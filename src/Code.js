@@ -103,6 +103,15 @@ function ensureSchema_() {
   if (untyped.length) Db.update('Channels', untyped);
   // 2.0: people who were in the shares become partners, with the same %.
   movePartners_();
+  // 2.9: purchases entered so far are spread by how long they last, once. Where someone chose a number of months
+  // (not 1 month, and not the financial year PotLuck gave), that choice stays.
+  if (!getSetting_('spreadsFitted', false)) {
+    fitSpreads_(null, function (r, start) {
+      var y = Calc.yearSpread(r.date, start);
+      return r.months === 1 || (r.spreadFrom === y.from && r.months === y.months);
+    });
+    setSetting_('spreadsFitted', true);
+  }
   setSetting_('schemaVersion', SCHEMA_VERSION);
 }
 

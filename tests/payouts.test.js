@@ -1,120 +1,99 @@
-/* Swiggy / Zomato payouts (Phase 1.2): the A-F statement, estimates, month split, profit. */
+/* 2.9: money from Swiggy / Zomato (one amount on the day it came), and the report for any dates. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Calc = require('../src/Calc.js');
 
 let n = 0;
 const id = (p) => p + (++n);
+const sale = (date, qty, ch, price) => ({ id: id('s'), date, menuItemId: 'm', itemName: 'Idli', channelId: ch, qty, price, commissionPct: ch === 'app' ? 30 : 0 });
 function data() {
   return {
     channels: [
-      { id: 'ch-shop', name: 'Shop', commissionPct: 0, isShop: true },
-      { id: 'ch-swiggy', name: 'Swiggy', commissionPct: 30, paymentPct: 2, gstOnFeesPct: 18, tdsPct: 1, gstDeductPct: 0 }
+      { id: 'shop', name: 'Shop', commissionPct: 0, isShop: true, kind: 'direct' },
+      { id: 'app', name: 'Swiggy', commissionPct: 30, kind: 'platform' }
     ],
-    menuItems: [], stockItems: [], usageRules: [], sales: [], otherIncome: [], expenses: [], bills: [], billTemplates: [],
-    stockPurchases: [], stockAdjust: [], receipts: [], payouts: []
+    menuItems: [], usageRules: [{ id: 'u', stockItemId: 'box', menuItemId: 'm', qtyPerUnit: 1 }],
+    stockItems: [{ id: 'box', name: 'Box', unit: 'pcs' }], stockAdjust: [], receipts: [], payouts: [], billTemplates: [],
+    sales: [sale('2026-11-29', 10, 'shop', 49), sale('2026-11-30', 3, 'app', 59), sale('2026-12-01', 7, 'shop', 49.5), sale('2026-12-14', 4, 'app', 59)],
+    otherIncome: [{ id: 'o', date: '2026-12-02', amount: 100, description: 'Catering' }],
+    expenses: [
+      { id: 'e1', kind: 'everyday', date: '2026-11-30', amount: 333.33, description: 'Vegetables' },
+      { id: 'e2', kind: 'onetime', date: '2026-11-10', amount: 10000, months: 36, spreadFrom: '2026-11', description: 'Stove' },
+      { id: 'e3', kind: 'onetime', date: '2026-11-10', amount: 50000, months: 0, description: 'Shop deposit' }
+    ],
+    bills: [{ id: 'b1', templateId: 't', month: '2026-11', amount: 1000, name: 'Rent' }, { id: 'b2', templateId: 't', month: '2026-12', amount: 1000.01, name: 'Rent' }],
+    stockPurchases: [{ id: 'p', date: '2026-11-01', stockItemId: 'box', qty: 100, totalCost: 500 }]
   };
 }
-function swiggySale(date, qty) {
-  return { id: id('s'), date, menuItemId: 'm', itemName: 'Idli', channelId: 'ch-swiggy', channelName: 'Swiggy', qty, price: 59, commissionPct: 30 };
-}
-function shopSale(date, qty) {
-  return { id: id('s'), date, menuItemId: 'm', itemName: 'Idli', channelId: 'ch-shop', channelName: 'Shop', qty, price: 49, commissionPct: 0 };
-}
+const paise = (list, f) => list.reduce((a, x) => a + Calc.toPaise(f(x)), 0);
 
-test('net payout is a plain sum of A to F; deductions typed without a minus still count as minus', () => {
-  const p = {
-    customerPaid: '10,000', commission: '2000', paymentCharges: '-200', complaints: '−50',
-    gstDeduct: 0, tds: '10', gst18: '-396', ads: 300, other: '-45.50'
-  };
-  const s = Calc.payoutBreakdown(p);
-  assert.equal(s.A, 10000);
-  assert.equal(s.commission, -2000, 'commission typed without a minus is still a deduction');
-  assert.equal(s.B, -2200);
-  assert.equal(s.C, -50);
-  assert.equal(s.D, -406);
-  assert.equal(s.E, -300);
-  assert.equal(s.F, -45.5, 'F keeps its minus');
-  assert.equal(s.net, 6998.5); // 10000 - 2200 - 50 - 406 - 300 - 45.50
-
-  const refund = Calc.payoutBreakdown(Object.assign({}, p, { other: '120' }));
-  assert.equal(refund.F, 120, 'F keeps a plus too (a refund)');
-  assert.equal(refund.net, 7164);
-});
-
-test('an estimate from the default rates', () => {
+test('app money counts whole, on the day it came, next to direct sales', () => {
   const d = data();
-  const est = Calc.estimatePayout([swiggySale('2026-11-03', 10)], d.channels[1]);
-  // A = 10 x 59 = 590; commission 30% = 177; payment collection 2% = 11.80;
-  // GST 18% on those fees (188.80) = 33.98; TDS 1% of A = 5.90
-  assert.equal(est.A, 590);
-  assert.equal(est.commission, -177);
-  assert.equal(est.paymentCharges, -11.8);
-  assert.equal(est.gst18, -33.98);
-  assert.equal(est.tds, -5.9);
-  assert.equal(est.net, 361.32);
+  d.payouts.push({ id: 'p1', channelId: 'app', payoutDate: '2026-12-01', amount: 200 });
+  const m = Calc.salesMoney(d, '2026-12-01', '2026-12-01');
+  assert.equal(m.counter.net, 346.5);
+  assert.equal(m.appsTotal, 200);
+  assert.equal(m.money, 546.5);
+  const none = Calc.salesMoney(d, '2026-12-14', '2026-12-14');
+  assert.equal(none.plates, 4, 'plates sold on the app are counted');
+  assert.equal(none.money, 0, 'but there is no guessed money');
+  const ps = Calc.paySplit(d, '2026-12-01', '2026-12-01');
+  assert.deepEqual([ps.total, ps.apps, ps.open], [546.5, 200, 346.5]);
 });
 
-test('a payout period that crosses two months is split by number of days, and the parts add up exactly', () => {
-  // 25 Nov to 4 Dec = 10 days: 6 in November, 4 in December
-  const p = { channelId: 'ch-swiggy', fromDate: '2026-11-25', toDate: '2026-12-04', customerPaid: 1000.01, commission: -333.33, gst18: -60, other: 0.07 };
-  const nov = Calc.payoutShare(p, '2026-11-01', '2026-11-30');
-  const dec = Calc.payoutShare(p, '2026-12-01', '2026-12-31');
-  const all = Calc.payoutBreakdown(p);
-  assert.equal(nov.A, 600.01);
-  assert.equal(dec.A, 400);
-  for (const k of Calc.PAYOUT_LINES) {
-    assert.equal(Calc.toPaise(nov[k]) + Calc.toPaise(dec[k]), Calc.toPaise(all[k]), k + ' adds up');
-  }
-  assert.equal(Calc.toPaise(nov.net) + Calc.toPaise(dec.net), Calc.toPaise(all.net));
-  // a month the payout does not touch gets nothing
-  assert.equal(Calc.payoutShare(p, '2027-01-01', '2027-01-31').net, 0);
+test('statements typed before 2.9 count as what reached the bank', () => {
+  assert.equal(Calc.appAmount({ customerPaid: 10000, commission: -2000, gst18: -360, bankAmount: 7600 }), 7600);
+  assert.equal(Calc.appAmount({ customerPaid: 10000, commission: -2000, gst18: -360, other: 45.5 }), 7685.5);
+  assert.equal(Calc.appAmount({ amount: 900, bankAmount: 7600 }), 900, 'a corrected amount wins');
+  assert.equal(Calc.appDate({ fromDate: '2026-11-01', toDate: '2026-11-07' }), '2026-11-07');
 });
 
-test('month profit uses the confirmed payout where there is one, and the estimate where there is not', () => {
+test('the days of a period add up to the period, to the paisa', () => {
   const d = data();
-  d.sales.push(shopSale('2026-11-02', 10)); // counter: 490
-  d.sales.push(swiggySale('2026-11-03', 10)); // first half
-  d.sales.push(swiggySale('2026-11-20', 10)); // second half
-  const before = Calc.monthReport(d, '2026-11', [], 'equal');
-  const sw = before.money.delivery[0];
-  assert.equal(sw.status, 'estimated');
-  assert.equal(sw.net, 722.63); // both sales estimated together (GST on fees rounds once)
-  assert.equal(before.profit, Calc.round2(490 + 722.63));
-
-  // The payout for 1-15 Nov arrives: that half is confirmed, the rest stays an estimate
-  d.payouts.push({ id: 'p1', channelId: 'ch-swiggy', fromDate: '2026-11-01', toDate: '2026-11-15', payoutDate: '2026-11-18',
-    customerPaid: 590, commission: -177, paymentCharges: -11.8, complaints: -20, gstDeduct: 0, tds: -5.9, gst18: -33.98, ads: -50, other: 0 });
-  const mixed = Calc.monthReport(d, '2026-11', [], 'equal');
-  const m = mixed.money.delivery[0];
-  assert.equal(m.status, 'mixed');
-  assert.equal(m.confirmed.net, 291.32); // 361.32 - 20 complaints - 50 ads
-  assert.equal(m.estimated.net, 361.32); // only the 20 Nov sale is estimated
-  assert.equal(mixed.profit, Calc.round2(490 + 291.32 + 361.32));
-
-  // The second payout arrives: everything is confirmed
-  d.payouts.push({ id: 'p2', channelId: 'ch-swiggy', fromDate: '2026-11-16', toDate: '2026-11-30', payoutDate: '2026-12-02',
-    customerPaid: 590, commission: -177, paymentCharges: -11.8, gst18: -33.98, tds: -5.9, other: 15 });
-  const conf = Calc.monthReport(d, '2026-11', [], 'equal');
-  assert.equal(conf.money.delivery[0].status, 'confirmed');
-  assert.equal(conf.money.delivery[0].estimated.net, 0);
-  assert.equal(conf.money.estimatedNet, 0);
+  d.payouts.push({ id: 'p1', channelId: 'app', payoutDate: '2026-12-05', amount: 321.07 });
+  const whole = Calc.rangeReport(d, '2026-11-20', '2026-12-31', [], 'equal');
+  assert.equal(whole.parts.length, 42);
+  assert.equal(whole.byMonth, false);
+  for (const k of ['income', 'spent', 'profit']) assert.equal(paise(whole.parts, (x) => x[k]), Calc.toPaise(whole.totals[k]), k);
+  // and months add up to a longer period
+  const long = Calc.rangeReport(d, '2026-11-01', '2027-03-31', [], 'equal');
+  assert.equal(long.byMonth, true);
+  assert.deepEqual(long.parts.map((x) => Calc.monthOf(x.from)), ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03']);
+  assert.equal(paise(long.parts, (x) => x.profit), Calc.toPaise(long.profit));
 });
 
-test('no double counting: a covered day is never also estimated or counted with the old commission net', () => {
-  const d = data();
-  d.sales.push(swiggySale('2026-11-10', 100)); // gross 5900; old commission method net 4130
-  d.payouts.push({ id: 'p', channelId: 'ch-swiggy', fromDate: '2026-11-01', toDate: '2026-11-30', payoutDate: '2026-12-01',
-    customerPaid: 5900, commission: -1770, gst18: -318.6, tds: -59, other: 0 });
-  const r = Calc.monthReport(d, '2026-11', [], 'equal');
-  assert.equal(r.money.deliveryTotal.net, 3752.4);
-  assert.equal(r.salesMoney, 3752.4, 'only the payout, not payout + estimate');
-  assert.equal(r.profit, 3752.4, 'not the old 4130 commission net');
-  // The day report spreads the same payout over its 30 days; the shop is not touched
-  const day = Calc.dayReport(d, '2026-11-10');
-  assert.equal(day.money.delivery[0].status, 'confirmed');
-  assert.equal(day.salesMoney, Calc.round2(3752.4 / 30));
-  let sum = 0;
-  for (let i = 1; i <= 30; i++) sum += Calc.toPaise(Calc.dayReport(d, '2026-11-' + String(i).padStart(2, '0')).salesMoney);
-  assert.equal(sum, Calc.toPaise(3752.4), 'the days add up to the month exactly');
+test('a whole month: each cost, the result, and how a loss is shared', () => {
+  const d = data(), partners = [{ id: 'a', name: 'Asha' }, { id: 'b', name: 'Ravi' }, { id: 'c', name: 'Amma' }];
+  const r = Calc.monthReport(d, '2026-12', partners, 'equal'), t = r.totals;
+  assert.deepEqual([t.sales, t.other, t.income], [346.5, 100, 446.5]);
+  assert.deepEqual([t.everyday, t.packing, t.bills], [0, 55, 1000.01]);
+  assert.equal(t.oneTime, Calc.oneTimeCharges(d.expenses, '2026-12')[0].amount, 'one month of the stove; the deposit is no cost');
+  assert.equal(Calc.toPaise(t.profit), Calc.toPaise(t.income) - Calc.toPaise(t.spent));
+  assert.ok(t.profit < 0);
+  assert.equal(paise(r.shares, (s) => s.amount), Calc.toPaise(t.profit), 'the shares add up to the loss');
+  // one day carries only its own part of the rent
+  assert.equal(Calc.rangeReport(d, '2026-12-01', '2026-12-01', [], 'equal').totals.bills, 32.26);
+});
+
+test('investments so far: put in, counted, still to count, and deposits apart', () => {
+  const v = Calc.rangeReport(data(), '2026-12-01', '2026-12-31', [], 'equal').invested;
+  assert.deepEqual([v.put, v.deposits], [10000, 50000]);
+  assert.equal(v.used, 555.54);
+  assert.equal(Calc.round2(v.used + v.left), 10000);
+  assert.equal(Calc.rangeReport(data(), '2030-01-01', '2030-01-01', [], 'equal').invested.left, 0, 'all counted in the end');
+});
+
+test('the spread that fits a purchase', () => {
+  const fit = (description, amount, date) => { const f = Calc.fitSpread({ description, amount, date: date || '2026-12-10' }, '2026-12'); return [f.group, f.from, f.months].join(' '); };
+  assert.equal(fit('Gas stove', 9000), 'machine 2026-12 36');
+  assert.equal(fit('Mixer grinder', 4000, '2026-10-05'), 'machine 2026-12 36', 'bought before opening: from the start');
+  assert.equal(fit('Fridge', 20000, '2027-06-05'), 'machine 2027-06 36');
+  assert.equal(fit('Idli vessel', 3500), 'tools 2026-12 24');
+  assert.equal(fit('Knife', 150), 'small 2026-12 4');
+  assert.equal(fit('FSSAI licence', 2000), 'yearly 2026-12 12');
+  assert.equal(fit('Carry bags', 10000), 'used 2026-12 4');
+  assert.equal(fit('Table cover', 5000), 'used 2026-12 4');
+  assert.equal(fit('Rent advance', 50000), 'deposit  0');
+  assert.equal(fit('Opening pooja', 5000), 'other 2026-12 4');
+  assert.equal(fit('Advertisement', 3000), 'other 2026-12 4');
 });

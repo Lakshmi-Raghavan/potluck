@@ -220,10 +220,10 @@ function CalcFactory() {
     var ch = {}, rc = {}, out = { total: 0, cash: 0, upi: 0, card: 0, apps: 0, open: 0 }, open = {}, openAll = {}, parts = {};
     (data.channels || []).forEach(function (c) { ch[c.id] = c; });
     (data.receipts || []).forEach(function (r) { rc[r.id] = r; });
-    live(data.sales).forEach(function (l) {
+    moneyLines(data).forEach(function (l) {
       if (l.date < from || l.date > to) return;
       var g = toPaise(saleLine(l).gross), p = payOf(l, rc[l.receiptId]), mine = !chId || l.channelId === chId;
-      if (isPlatform(ch[l.channelId])) { if (mine) { out.total += g; out.apps += g; } return; }
+      if (isPlatform(ch[l.channelId])) return;
       if (!p) openAll[l.date] = (openAll[l.date] || 0) + g;
       if (!mine) return;
       out.total += g;
@@ -239,10 +239,9 @@ function CalcFactory() {
       var u = Math.max(0, Math.min(toPaise(num(rc[id].upiPart)), parts[id]));
       out.upi += u; out.cash += parts[id] - u;
     });
-    live(data.receipts).forEach(function (r) {
-      if (r.paymentMode !== 'App' || r.status === 'void' || r.date < from || r.date > to || !(num(r.received) > 0)) return;
-      if (chId && r.appChannelId !== chId) return;
-      var g = toPaise(num(r.received)); out.total += g; out.apps += g;
+    appMoney(data, from, to).forEach(function (x) {
+      if (chId && x.channelId !== chId) return;
+      var g = toPaise(x.amount); out.total += g; out.apps += g;
     });
     var dm = {};
     live(data.dayMoney).forEach(function (d) { if (d.date >= from && d.date <= to) dm[d.date] = d; });
@@ -275,7 +274,9 @@ function CalcFactory() {
     return parts.map(function (p, i) { return { month: addMonths(startMonth, i), amount: fromPaise(p) }; });
   }
   /** 2.8: the months a one-time purchase is counted in: from spreadFrom, or from the month it was bought. */
-  function spreadOf(e) { return spreadMonths(e.amount, e.months, isMonth(e.spreadFrom) ? e.spreadFrom : monthOf(e.date)); }
+  /** 2.9: months 0 = a deposit that comes back. It is never a cost. */
+  function isDeposit(e) { return e.kind === 'onetime' && (e.months === 0 || e.months === '0'); }
+  function spreadOf(e) { return isDeposit(e) ? [] : spreadMonths(e.amount, e.months, isMonth(e.spreadFrom) ? e.spreadFrom : monthOf(e.date)); }
   /** 2.8: the month the business started: as typed in Business details, or else the month of the first sale. '' = not known. */
   function businessStart(business, sales) {
     var s = business && business.start;
@@ -294,6 +295,33 @@ function CalcFactory() {
     var y = Number(ref.slice(0, 4)) - (Number(ref.slice(5)) < 4 ? 1 : 0), from = y + '-04';
     if (start > from) from = start;
     return { from: from, months: monthsRange(from, (y + 1) + '-03').length };
+  }
+  /*
+   * 2.9: how long a purchase is useful, from its name. The first match decides.
+   *   deposit: comes back, never a cost.   used: used up, till 31 March.   yearly: 12 months.
+   *   machine: 36 months.                  tools: 24 months.              Anything else: till 31 March.
+   */
+  var LIFE = [
+    ['deposit', /deposit|refundable|caution money|\b(rent|shop|house|room|building|lease)\b.*\badvance|advance\b.*\b(rent|shop|house|room|building|lease)\b/],
+    ['used', /\b(cover|bag|sticker|label)s?$|\bpaper\b|disposable|recharge|refill|repair|servic|\bleaf|\bleaves/],
+    ['yearly', /fssai|licen[cs]e|registration|permit|certificate|insurance|subscription|domain|website|hosting|software|membership/],
+    ['machine', /stove|burner|grinder|mixer|mixie|blender|fridge|refrigerat|freezer|oven|microwave|induction|steamer|boiler|cooker|chimney|exhaust|\bfans?\b|\blights?\b|machine|motor|\bpump|purifier|heater|\bscales?\b|weighing|printer|\bphone|\bmobile|laptop|computer|\btablet|camera|cctv|\btv\b|inverter|battery|generator|furniture|\btables?\b|\bchairs?\b|\bracks?\b|\bshel(f|ves)\b|cupboard|trolley|\bcart\b|board\b|vehicle|scooter|\bbike|\bcycle|electrical|wiring|plumbing|carpent|interior|painting|\btiles\b|renovat|gas connection/],
+    ['tools', /utensil|vessel|\bplates?\b|spoon|ladle|\bkni(fe|ves)\b|cutter|\bpans?\b|kadh?ai|\bta[wv]a|\bpots?\b|bowl|\btrays?\b|bucket|\bdrums?\b|\btins?\b|steel|stainless|alumini?um|brass|tiffin|casserole|hot ?box|flask|\bmou?lds?\b|strainer|peeler|\bcrates?\b|basket|chopp|lighter/]
+  ];
+  var LIFE_MONTHS = { yearly: 12, tools: 24, machine: 36 }, SMALL_PURCHASE = 2000;
+  /**
+   * 2.9: the fitting spread for a one-time purchase: { from, months, group }. Things that last are counted from the
+   * month they were bought (or the business started, if later) and run on into the next financial years.
+   */
+  function fitSpread(e, start) {
+    var name = String(e.description || '').trim().toLowerCase(), hit = LIFE.filter(function (l) { return l[1].test(name); })[0];
+    var group = hit ? hit[0] : 'other';
+    if (group === 'deposit') return { from: '', months: 0, group: group };
+    if ((group === 'tools' || group === 'machine') && num(e.amount) < SMALL_PURCHASE) group = 'small';
+    var y = yearSpread(e.date, start), m = LIFE_MONTHS[group];
+    if (!m) return { from: y.from, months: y.months, group: group };
+    var bought = monthOf(e.date);
+    return { from: isMonth(start) && start > bought ? start : bought, months: m, group: group };
   }
   /** 2.8: who paid an entry, and how much each: [{ id, amount }]. */
   function paidParts(r, total) {
@@ -495,80 +523,40 @@ function CalcFactory() {
     return { items: list, total: fromPaise(list.reduce(function (a, p) { return a + toPaise(p.cost); }, 0)) };
   }
 
-  // ---------------------------------------------------------------- delivery-app payouts
+  // ---------------------------------------------------------------- money from apps
   /*
-   * A payout statement has lines A to F. Deductions are shown as negative numbers, so
-   * NET PAYOUT = A + B + C + D + E + F is a plain sum.
-   *   A  total customer paid (positive)
-   *   B  fees = commission + payment collection charges (negative)
-   *   C  complaint and cancellation charges (negative)
-   *   D  taxes = GST deduction + TDS + GST @18% on fees (negative)
-   *   E  growth investments, i.e. ads (negative)
-   *   F  other charges and refunds (either sign)
+   * 2.9: Swiggy, Zomato and the like: only the amount that reached us, on the date it came. No fees, taxes or
+   * estimates. Sales on an app count pieces, stock and packing, but bring no money by themselves.
    */
-  var PAYOUT_LINES = ['customerPaid', 'commission', 'paymentCharges', 'complaints', 'gstDeduct', 'tds', 'gst18', 'ads', 'other'];
-  var PAYOUT_DEDUCTIONS = { commission: 1, paymentCharges: 1, complaints: 1, gstDeduct: 1, tds: 1, gst18: 1, ads: 1 };
-
-  /** A number typed on a statement: "1,234.50", "-120", "−80" (a typographic minus) all work. */
-  function parseAmount(v) {
-    if (typeof v === 'number') return isFinite(v) ? v : 0;
-    var s = String(v === null || v === undefined ? '' : v).replace(/[\s,₹]/g, '').replace(/^[−–‑]/, '-');
-    if (s === '' || s === '-' || s === '+') return 0;
-    var n = Number(s);
-    return isFinite(n) ? n : NaN;
+  /** The amount of one app entry. Statements typed before 2.9 (A to F) count as what reached the bank. */
+  function appAmount(p) {
+    if (num(p.amount) > 0) return num(p.amount);
+    if (num(p.bankAmount) > 0) return num(p.bankAmount);
+    return fromPaise(['customerPaid', 'commission', 'paymentCharges', 'complaints', 'gstDeduct', 'tds', 'gst18', 'ads', 'other']
+      .reduce(function (a, k) { return a + toPaise(num(p[k])); }, 0));
   }
-
-  /** The lines of one payout, signs made safe: deductions are always minus, A is plus, F keeps its sign. In paise. */
-  function payoutPaise(p) {
-    var o = {};
-    PAYOUT_LINES.forEach(function (k) {
-      var n = toPaise(parseAmount(p && p[k]) || 0);
-      if (PAYOUT_DEDUCTIONS[k]) n = n ? -Math.abs(n) : 0;
-      if (k === 'customerPaid') n = Math.abs(n);
-      o[k] = n;
+  function appDate(p) { return isISODate(p.payoutDate) ? p.payoutDate : p.toDate || p.fromDate || ''; }
+  /** Every amount from an app between two dates: [{ channelId, date, amount, entry or receipt }]. */
+  function appMoney(data, from, to) {
+    var out = live(data.payouts).map(function (p) { return { channelId: p.channelId, date: appDate(p), amount: appAmount(p), entry: p }; });
+    live(data.receipts).forEach(function (r) { // 2.5 to 2.8: typed on the receipt of one online order
+      if (r.paymentMode !== 'App' || r.status === 'void' || !(num(r.received) > 0)) return;
+      // a statement from before 2.9 that covered this day already has the order in it
+      var had = live(data.payouts).some(function (p) { return p.channelId === r.appChannelId && p.fromDate && r.date >= p.fromDate && r.date <= (p.toDate || p.fromDate); });
+      if (!had) out.push({ channelId: r.appChannelId, date: r.date, amount: num(r.received), receipt: r });
     });
-    return o;
+    return out.filter(function (x) { return x.date >= from && x.date <= to; });
   }
-  /** Turn line amounts (in paise) into the statement: A to F, their parts, and the net. In rupees. */
-  function statement(pp) {
-    var B = pp.commission + pp.paymentCharges, D = pp.gstDeduct + pp.tds + pp.gst18;
-    var net = pp.customerPaid + B + pp.complaints + D + pp.ads + pp.other;
-    var out = { A: fromPaise(pp.customerPaid), B: fromPaise(B), C: fromPaise(pp.complaints), D: fromPaise(D), E: fromPaise(pp.ads), F: fromPaise(pp.other), net: fromPaise(net) };
-    PAYOUT_LINES.forEach(function (k) { out[k] = fromPaise(pp[k]); });
-    return out;
+  /** Sales lines as money: the ones on an app have none (see appMoney). */
+  function moneyLines(data) {
+    var app = {};
+    (data.channels || []).forEach(function (c) { if (isPlatform(c)) app[c.id] = true; });
+    return live(data.sales).map(function (l) { return app[l.channelId] && num(l.price) ? Object.assign({}, l, { price: 0 }) : l; });
   }
-  /** The statement for one payout as typed. */
-  function payoutBreakdown(p) { return statement(payoutPaise(p)); }
-  function zeroPaise() { var o = {}; PAYOUT_LINES.forEach(function (k) { o[k] = 0; }); return o; }
-  function addPaise(a, b) { PAYOUT_LINES.forEach(function (k) { a[k] += b[k]; }); return a; }
 
   /** Number of days from a to b, counting both. */
   function daysBetween(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000) + 1; }
 
-  /**
-   * The part of a payout that belongs to the dates from..to, shared out by number of days.
-   * Each line is shared with running totals, so the parts of one payout always add up to it exactly.
-   */
-  function payoutShare(p, from, to) {
-    var pf = p.fromDate, pt = p.toDate || p.fromDate;
-    var s = from > pf ? from : pf, e = to < pt ? to : pt;
-    var pp = payoutPaise(p), out = zeroPaise();
-    if (!isISODate(pf) || s > e) return out;
-    var T = daysBetween(pf, pt), a = daysBetween(pf, s) - 1, b = daysBetween(pf, e);
-    PAYOUT_LINES.forEach(function (k) { out[k] = Math.round(pp[k] * b / T) - Math.round(pp[k] * a / T); });
-    return out;
-  }
-
-  /** Default rates for a delivery channel (all editable under More › Sales channels). */
-  function channelRates(ch) {
-    ch = ch || {};
-    var r = function (k, d) { var v = Number(ch[k]); return ch[k] === '' || ch[k] === null || ch[k] === undefined || !isFinite(v) ? d : v; };
-    return { paymentPct: r('paymentPct', 0), gstOnFeesPct: r('gstOnFeesPct', 18), tdsPct: r('tdsPct', 0), gstDeductPct: r('gstDeductPct', 0) };
-  }
-  /**
-   * An ESTIMATED statement for sales lines, from the channel's default rates.
-   * Commission uses each sale's own commission % (as saved that day).
-   */
   /**
    * Is this channel a platform (an app with payout statements)? Channels saved before 1.3 have
    * no type: then the shop is direct and every other channel was a delivery app.
@@ -579,85 +567,29 @@ function CalcFactory() {
     if (ch.kind === 'direct') return false;
     return !ch.isShop;
   }
-  function estimatePaise(lines, ch) {
-    var rt = channelRates(ch), o = zeroPaise();
-    lines.forEach(function (l) {
-      var t = saleLine(l);
-      o.customerPaid += toPaise(t.gross);
-      o.commission -= toPaise(t.commission);
-    });
-    var A = o.customerPaid;
-    o.paymentCharges = -Math.round(A * rt.paymentPct / 100);
-    o.gst18 = -Math.round(-(o.commission + o.paymentCharges) * rt.gstOnFeesPct / 100);
-    o.tds = -Math.round(A * rt.tdsPct / 100);
-    o.gstDeduct = -Math.round(A * rt.gstDeductPct / 100);
-    return o;
-  }
-  function estimatePayout(lines, ch) { return statement(estimatePaise(lines, ch)); }
-
-  /**
-   * Money from sales for from..to, split into the counter (shop) and the delivery apps.
-   * For each delivery app and each day: if an entered payout covers that day, its share
-   * is used (confirmed); otherwise the day's sales are estimated from the default rates.
-   * So nothing is counted twice: a day is either confirmed or estimated, never both.
-   */
+  /** Money from sales for from..to: direct sales (after any fee of the channel) and what each app paid. */
   function salesMoney(data, from, to) {
-    var chans = live(data.channels);
-    var chById = {};
-    chans.forEach(function (c, i) { chById[c.id] = { ch: c, order: i }; });
-    var lines = live(data.sales).filter(function (l) { return l.date >= from && l.date <= to; });
-    var payouts = live(data.payouts).filter(function (p) { return isISODate(p.fromDate) && p.fromDate <= to && (p.toDate || p.fromDate) >= from; });
-    var counterLines = [], byCh = {};
-    // 2.5: online orders made as receipts have no money. What the app paid, once typed, counts as confirmed.
-    var appOrder = {}, appPaid = live(data.receipts).filter(function (r) {
-      if (r.paymentMode !== 'App' || r.status === 'void') return false;
-      appOrder[r.id] = true;
-      return r.date >= from && r.date <= to && chById[r.appChannelId] && num(r.received) > 0;
+    var chans = live(data.channels), app = {}, direct = [];
+    chans.forEach(function (c, i) { if (isPlatform(c)) app[c.id] = { channelId: c.id, name: c.name, order: i, plates: 0, paise: 0, entries: 0 }; });
+    moneyLines(data).forEach(function (l) {
+      if (l.date < from || l.date > to) return;
+      if (app[l.channelId]) app[l.channelId].plates += soldQty(l); else direct.push(l);
     });
-    appPaid.forEach(function (r) { byCh[r.appChannelId] = byCh[r.appChannelId] || []; });
-    lines.forEach(function (l) {
-      var info = chById[l.channelId];
-      if (!info || !isPlatform(info.ch)) { counterLines.push(l); return; }
-      (byCh[l.channelId] = byCh[l.channelId] || []).push(l);
+    appMoney(data, from, to).forEach(function (x) {
+      var a = app[x.channelId] = app[x.channelId] || { channelId: x.channelId, name: 'App', order: 999, plates: 0, paise: 0, entries: 0 };
+      a.paise += toPaise(x.amount); a.entries++;
     });
-    payouts.forEach(function (p) { if (chById[p.channelId] && isPlatform(chById[p.channelId].ch)) byCh[p.channelId] = byCh[p.channelId] || []; });
-    var counter = salesSummary(counterLines, chans);
-    var total = zeroPaise(), confirmedNet = 0, estimatedNet = 0;
-    var delivery = Object.keys(byCh).map(function (id) {
-      var info = chById[id], ls = byCh[id];
-      var mine = payouts.filter(function (p) { return p.channelId === id; });
-      var covered = function (d) { return mine.some(function (p) { return d >= p.fromDate && d <= (p.toDate || p.fromDate); }); };
-      var conf = zeroPaise();
-      mine.forEach(function (p) { addPaise(conf, payoutShare(p, from, to)); });
-      // a payout for those dates already has the order in it
-      var paid = appPaid.filter(function (r) { return r.appChannelId === id && !covered(r.date); });
-      paid.forEach(function (r) { conf.customerPaid += toPaise(num(r.received)); });
-      var estLines = ls.filter(function (l) { return !covered(l.date) && !appOrder[l.receiptId]; });
-      var est = estimatePaise(estLines, info.ch);
-      var sum = addPaise(addPaise(zeroPaise(), conf), est);
-      addPaise(total, sum);
-      var cNet = statement(conf).net, eNet = statement(est).net;
-      confirmedNet += toPaise(cNet); estimatedNet += toPaise(eNet);
-      var plates = ls.reduce(function (a, l) { return a + soldQty(l); }, 0);
-      var sure = mine.length + paid.length;
-      var status = sure && estLines.length ? 'mixed' : sure ? 'confirmed' : estLines.length ? 'estimated' : '';
-      return {
-        channelId: id, name: info.ch.name, order: info.order, plates: plates, payouts: mine.length,
-        confirmed: statement(conf), estimated: statement(est), total: statement(sum), net: statement(sum).net, status: status,
-        estimatedPlates: estLines.reduce(function (a, l) { return a + num(l.qty); }, 0)
-      };
-    }).sort(function (a, b) { return a.order - b.order; });
-    var deliveryTotal = statement(total);
+    var counter = salesSummary(direct, chans), appPaise = 0;
+    var delivery = Object.keys(app).map(function (k) { return app[k]; }).filter(function (a) { return a.plates || a.entries; })
+      .sort(function (a, b) { return a.order - b.order; })
+      .map(function (a) { appPaise += a.paise; return { channelId: a.channelId, name: a.name, order: a.order, plates: a.plates, entries: a.entries, net: fromPaise(a.paise) }; });
     var counterPlates = counter.channels.reduce(function (a, c) { return a + c.qty; }, 0);
-    var deliveryPlates = delivery.reduce(function (a, c) { return a + c.plates; }, 0);
     return {
-      counter: counter, counterPlates: counterPlates, delivery: delivery, deliveryTotal: deliveryTotal,
-      confirmedNet: fromPaise(confirmedNet), estimatedNet: fromPaise(estimatedNet),
-      plates: counterPlates + deliveryPlates,
-      money: fromPaise(toPaise(counter.net) + toPaise(deliveryTotal.net)),
-      // the dashboard's "Sales by channel": counter channels, then each delivery app
-      channels: counter.channels.map(function (c) { return { channelId: c.channelId, name: c.name, order: c.order, qty: c.qty, money: c.net, status: '' }; })
-        .concat(delivery.map(function (d) { return { channelId: d.channelId, name: d.name, order: d.order, qty: d.plates, money: d.net, status: d.status }; }))
+      counter: counter, counterPlates: counterPlates, delivery: delivery, appsTotal: fromPaise(appPaise),
+      plates: counterPlates + delivery.reduce(function (a, c) { return a + c.plates; }, 0),
+      money: fromPaise(toPaise(counter.net) + appPaise),
+      channels: counter.channels.map(function (c) { return { channelId: c.channelId, name: c.name, order: c.order, qty: c.qty, money: c.net }; })
+        .concat(delivery.map(function (d) { return { channelId: d.channelId, name: d.name, order: d.order, qty: d.plates, money: d.net }; }))
         .sort(function (a, b) { return a.order - b.order; })
     };
   }
@@ -699,12 +631,12 @@ function CalcFactory() {
   /**
    * Day view.
    * Today's earning = money from sales + other income - everyday expenses - packing used.
-   * Money from sales = counter sales + delivery-app money (confirmed by a payout, or estimated).
+   * Money from sales = direct sales + what the apps paid on that day.
    * (Before rent and other monthly costs.)
    */
   function dayReport(data, date, ledger) {
     ledger = ledger || stockLedger(data);
-    var lines = live(data.sales).filter(function (l) { return l.date === date; });
+    var lines = moneyLines(data).filter(function (l) { return l.date === date; });
     var sales = salesSummary(lines, live(data.channels));
     var other = live(data.otherIncome).filter(function (o) { return o.date === date; });
     var otherTotal = fromPaise(sumPaise(other, function (o) { return o.amount; }));
@@ -720,49 +652,95 @@ function CalcFactory() {
     };
   }
 
+  /** The part of a month's cost (in paise) that falls between two dates, shared by days. The days of a month add up to it exactly. */
+  function monthPart(paise, month, from, to) {
+    var n = daysInMonth(month), first = month + '-01', last = month + '-' + pad2(n);
+    if (from > last || to < first) return 0;
+    var a = from <= first ? 0 : Number(from.slice(8)) - 1, b = to >= last ? n : Number(to.slice(8));
+    return Math.round(paise * b / n) - Math.round(paise * a / n);
+  }
+  /** Bills and one-time purchases between two dates, shared by days: { bills, billsTotal, oneTime, oneTimeTotal }. */
+  function monthlyCosts(data, from, to) {
+    var m1 = monthOf(from), m2 = monthOf(to), by = {}, billsP = 0, oneP = 0, one = [];
+    live(data.bills).forEach(function (b) {
+      if (b.month < m1 || b.month > m2) return;
+      var p = monthPart(toPaise(b.amount), b.month, from, to), k = b.templateId || b.name;
+      by[k] = by[k] || { name: b.name, paise: 0 };
+      by[k].paise += p; billsP += p;
+    });
+    live(data.expenses).forEach(function (e) {
+      if (e.kind !== 'onetime' || !isISODate(e.date)) return;
+      var sched = spreadOf(e), p = 0, hit = false;
+      sched.forEach(function (x) { if (x.month >= m1 && x.month <= m2) { hit = true; p += monthPart(toPaise(x.amount), x.month, from, to); } });
+      if (hit) { oneP += p; one.push({ expense: e, amount: fromPaise(p), from: sched[0].month, to: sched[sched.length - 1].month }); }
+    });
+    return {
+      bills: Object.keys(by).map(function (k) { return { name: by[k].name, amount: fromPaise(by[k].paise) }; }).sort(function (a, b) { return b.amount - a.amount; }),
+      billsTotal: fromPaise(billsP), oneTime: one.sort(function (a, b) { return b.amount - a.amount; }), oneTimeTotal: fromPaise(oneP)
+    };
+  }
+  /** The totals of any dates: { sales, other, income, everyday, packing, bills, oneTime, spent, profit }. */
+  function rangeTotals(data, from, to, ledger) {
+    var hit = function (r) { return r.date >= from && r.date <= to; };
+    var sm = salesMoney(data, from, to), mc = monthlyCosts(data, from, to), o = {
+      sales: sm.money, plates: sm.plates,
+      other: fromPaise(sumPaise(live(data.otherIncome).filter(hit), function (x) { return x.amount; })),
+      everyday: fromPaise(sumPaise(live(data.expenses).filter(function (e) { return e.kind === 'everyday' && hit(e); }), function (x) { return x.amount; })),
+      packing: packingUsed(ledger, from, to).total, bills: mc.billsTotal, oneTime: mc.oneTimeTotal
+    };
+    o.income = fromPaise(toPaise(o.sales) + toPaise(o.other));
+    o.spent = fromPaise(toPaise(o.everyday) + toPaise(o.packing) + toPaise(o.bills) + toPaise(o.oneTime));
+    o.profit = fromPaise(toPaise(o.income) - toPaise(o.spent));
+    return o;
+  }
   /**
-   * Month view.
-   * Monthly profit = money from sales + other income - everyday expenses - packing used
-   *                  - monthly bills - one-time purchase charges for the month.
-   * Money from sales = counter sales + delivery-app money (confirmed by payouts, or estimated).
+   * 2.9: the report for any dates: one day, some days, a month or a year.
+   * Profit = money from sales + other income - everyday expenses - packing used - bills - one-time purchases.
+   * Bills and one-time purchases belong to a month and are shared by its days, so days add up to weeks and months exactly.
    */
-  function monthReport(data, month, partners, shareMode, ledger) {
+  function rangeReport(data, from, to, partners, shareMode, ledger) {
     ledger = ledger || stockLedger(data);
-    var from = month + '-01', to = month + '-' + pad2(daysInMonth(month));
-    var inMonth = function (r) { return r.date >= from && r.date <= to; };
-    var lines = live(data.sales).filter(inMonth);
-    var sales = salesSummary(lines, live(data.channels));
-    var other = live(data.otherIncome).filter(inMonth);
-    var otherTotal = fromPaise(sumPaise(other, function (o) { return o.amount; }));
-    var everyday = live(data.expenses).filter(function (e) { return e.kind === 'everyday' && inMonth(e); });
-    var everydayTotal = fromPaise(sumPaise(everyday, function (e) { return e.amount; }));
-    var packing = packingUsed(ledger, from, to);
-    var bills = live(data.bills).filter(function (b) { return b.month === month; });
-    var billsTotal = fromPaise(sumPaise(bills, function (b) { return b.amount; }));
-    var oneTime = oneTimeCharges(data.expenses, month);
-    var oneTimeTotal = fromPaise(sumPaise(oneTime, function (c) { return c.amount; }));
+    var hit = function (r) { return r.date >= from && r.date <= to; };
+    var lines = moneyLines(data).filter(hit), other = live(data.otherIncome).filter(hit);
+    var t = rangeTotals(data, from, to, ledger), mc = monthlyCosts(data, from, to), sm = salesMoney(data, from, to), ps = paySplit(data, from, to);
+    var by = {}, everyday = live(data.expenses).filter(function (e) { return e.kind === 'everyday' && hit(e); });
+    everyday.forEach(function (e) {
+      var name = String(e.description).trim(), k = name.toLowerCase(), g = by[k] = by[k] || { name: name, count: 0, paise: 0 };
+      g.count++; g.paise += toPaise(e.amount);
+    });
     var closing = stockAt(ledger, to);
-    var closingValue = fromPaise(closing.reduce(function (a, s) { return a + toPaise(s.value); }, 0));
-    var sm = salesMoney(data, from, to);
-    var profitP = toPaise(sm.money) + toPaise(otherTotal) - toPaise(everydayTotal) - toPaise(packing.total)
-      - toPaise(billsTotal) - toPaise(oneTimeTotal);
-    var profit = fromPaise(profitP);
-
-    // Day-by-day earning (before monthly costs)
-    var days = [];
-    for (var d = from; d <= to; d = addDays(d, 1)) {
-      var dr = dayReport(data, d, ledger);
-      if (dr.sales.gross || dr.otherTotal || dr.everydayTotal || dr.packing.total) {
-        days.push({ date: d, net: round2(dr.salesMoney + dr.otherTotal), spent: round2(dr.everydayTotal + dr.packing.total), earning: dr.earning });
-      }
+    // how it went, day by day (up to 62 days) or month by month
+    var parts = [], byMonth = daysBetween(from, to) > 62;
+    if (from !== to) for (var a = from; a <= to;) {
+      var b = a;
+      if (byMonth) { b = monthOf(a) + '-' + pad2(daysInMonth(monthOf(a))); if (b > to) b = to; }
+      var x = rangeTotals(data, a, b, ledger);
+      parts.push({ from: a, to: b, income: x.income, spent: x.spent, profit: x.profit });
+      a = addDays(b, 1);
     }
     return {
-      month: month, from: from, to: to, sales: sales, money: sm, plates: sm.plates, salesMoney: sm.money, channelMoney: sm.channels,
-      items: itemSummary(lines), otherIncome: other, otherTotal: otherTotal,
-      everyday: everyday, everydayTotal: everydayTotal, packing: packing, bills: bills, billsTotal: billsTotal,
-      oneTime: oneTime, oneTimeTotal: oneTimeTotal, closingStock: closing, closingValue: closingValue,
-      profit: profit, shares: partnerShares(profit, partners || [], shareMode), days: days
+      from: from, to: to, totals: t, money: sm, pay: ps, items: itemSummary(lines), otherIncome: other, everyday: everyday,
+      everydayGroups: Object.keys(by).map(function (k) { return { name: by[k].name, count: by[k].count, amount: fromPaise(by[k].paise) }; }).sort(function (p, q) { return q.amount - p.amount; }),
+      packing: packingUsed(ledger, from, to), bills: mc.bills, oneTime: mc.oneTime, profit: t.profit,
+      beforeMonthly: fromPaise(toPaise(t.profit) + toPaise(t.bills) + toPaise(t.oneTime)),
+      shares: partnerShares(t.profit, partners || [], shareMode), parts: parts, byMonth: byMonth,
+      invested: investedSoFar(data, to), closingStock: closing, closingValue: fromPaise(closing.reduce(function (n, s) { return n + toPaise(s.value); }, 0))
     };
+  }
+  /** One-time purchases up to a date: all that was put in, what was counted as a cost so far, what is still to be counted, and deposits. */
+  function investedSoFar(data, date) {
+    var put = 0, used = 0, dep = 0;
+    live(data.expenses).forEach(function (e) {
+      if (e.kind !== 'onetime' || !isISODate(e.date) || e.date > date) return;
+      if (isDeposit(e)) { dep += toPaise(e.amount); return; }
+      put += toPaise(e.amount);
+      spreadOf(e).forEach(function (x) { used += monthPart(toPaise(x.amount), x.month, '0000-01-01', date); });
+    });
+    return { put: fromPaise(put), used: fromPaise(used), left: fromPaise(put - used), deposits: fromPaise(dep) };
+  }
+  /** A whole month (see rangeReport). */
+  function monthReport(data, month, partners, shareMode, ledger) {
+    return Object.assign(rangeReport(data, month + '-01', month + '-' + pad2(daysInMonth(month)), partners, shareMode, ledger), { month: month });
   }
 
   /**
@@ -914,9 +892,8 @@ function CalcFactory() {
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,
-    PAYOUT_LINES: PAYOUT_LINES, PAYOUT_DEDUCTIONS: PAYOUT_DEDUCTIONS, parseAmount: parseAmount, payoutBreakdown: payoutBreakdown,
-    payoutShare: function (p, from, to) { return statement(payoutShare(p, from, to)); }, channelRates: channelRates,
-    estimatePayout: estimatePayout, salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
+    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, isDeposit: isDeposit, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
+    salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
     partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
     isPlatform: isPlatform, receiptTotals: receiptTotals, cashChange: cashChange, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords
   };

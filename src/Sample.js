@@ -85,22 +85,14 @@ function sampleRecords_(adminId, partnerIds, today) {
   ];
   var other = [rec({ date: Calc.addDays(today, -3), description: 'Catering advance (sample)', amount: 1500 })];
 
-  // Two weekly payouts per delivery app, made from the sample sales above. The last week has none yet,
-  // so Reports show those days as an estimate.
+  // What each app paid, twice, from the sample sales above.
   var payouts = [];
-  channels.filter(Calc.isPlatform).forEach(function (c, ci) {
-    [[-20, -14, -12], [-13, -7, -5]].forEach(function (w, wi) {
+  channels.filter(Calc.isPlatform).forEach(function (c) {
+    [[-20, -14, -12], [-13, -7, -5]].forEach(function (w) {
       var from = Calc.addDays(today, w[0]), to = Calc.addDays(today, w[1]);
-      var A = sales.filter(function (l) { return l.channelId === c.id && l.date >= from && l.date <= to; })
+      var sold = sales.filter(function (l) { return l.channelId === c.id && l.date >= from && l.date <= to; })
         .reduce(function (a, l) { return a + Calc.toPaise(l.qty * l.price); }, 0) / 100;
-      if (!A) return;
-      var r2 = function (v) { return Math.round(v * 100) / 100; };
-      var commission = -r2(A * c.commissionPct / 100), pay = -r2(A * 0.02);
-      var p = { channelId: c.id, fromDate: from, toDate: to, payoutDate: Calc.addDays(today, w[2]),
-        customerPaid: A, commission: commission, paymentCharges: pay, complaints: wi ? -r2(A * 0.005) : 0,
-        gstDeduct: 0, tds: -r2(A * 0.001), gst18: -r2(-(commission + pay) * 0.18), ads: ci ? -150 : 0, other: wi ? 0 : 20, note: 'Sample payout' };
-      p.bankAmount = Calc.payoutBreakdown(p).net;
-      payouts.push(rec(p));
+      if (sold) payouts.push(rec({ channelId: c.id, payoutDate: Calc.addDays(today, w[2]), amount: Math.round(sold * 0.65), note: 'Sample' }));
     });
   });
 

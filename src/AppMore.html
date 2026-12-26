@@ -41,7 +41,7 @@
             return n ? n + ' waiting for approval' : 'Names, roles, PIN resets';
           })()),
           link('pie', 'Partners & profit share', 'partners'),
-          link('edit', 'Correct old entries', 'fix.payer', 'Change who paid, or spread old purchases over the year'),
+          link('edit', 'Correct old entries', 'fix.payer', 'Change who paid, or how investments are spread'),
           link('store', 'Sales channels and commission', 'channels'),
           link('page', 'Receipt settings', 'settings.receipt'),
           link('cloud', 'Backup', 'backup'),
@@ -110,6 +110,7 @@
       function keepNote(c, input, note) {
         notes.push(function () {
           var v = A.parseNum(input.value.trim() === '' ? price.value : input.value);
+          if (Calc.isPlatform(c)) { note.textContent = 'Only for your own reference. Type what ' + c.name + ' pays you when it comes.'; return; }
           var pct = Number(c.commissionPct) || 0;
           note.textContent = !(v >= 0) ? '' : pct
             ? c.name + ' keeps ' + money(Calc.saleLine({ qty: 1, price: v, commissionPct: pct }).commission) + '. You get ' + money(Calc.saleLine({ qty: 1, price: v, commissionPct: pct }).net) + '.'
@@ -577,30 +578,39 @@
       }
       drawWho();
 
-      // ---- one-time purchases over the financial year
+      // ---- how investments are spread
       var start = Calc.businessStart(A.S.settings.business, A.rows('Sales'));
-      function year(r) { return Calc.yearSpread(r.date, start); }
-      function span(s) { return A.fmonth(s[0].month) + (s.length > 1 ? ' to ' + A.fmonth(s[s.length - 1].month) : ' only'); }
-      var ones = A.rows('Expenses').filter(function (r) {
-        var y = year(r);
-        return r.kind === 'onetime' && ((r.spreadFrom || Calc.monthOf(r.date)) !== y.from || r.months !== y.months);
-      }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }).map(function (r) { return { r: r, total: r.amount, title: r.description }; });
-      var picks = pickList(ones, function (x) { var y = year(x.r); return 'Now ' + span(Calc.spreadOf(x.r)) + '. Will be ' + span(Calc.spreadMonths(x.total, y.months, y.from)) + '.'; });
-      var go2 = h('button', { class: 'btn primary block big mt', type: 'button', text: 'Spread the ticked purchases' });
+      function span(e) {
+        var s = Calc.spreadOf(e);
+        return !s.length ? 'Not a cost, it comes back' : A.fmonth(s[0].month) + (s.length > 1 ? ' to ' + A.fmonth(s[s.length - 1].month) + ' (' + s.length + ' months)' : ' only');
+      }
+      var ones = A.rows('Expenses').filter(function (r) { return r.kind === 'onetime'; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      var fits = {};
+      ones.forEach(function (r) { var f = Calc.fitSpread(r, start); if (f.months !== r.months || f.from !== (r.spreadFrom || '')) fits[r.id] = f; });
+      var picks = pickList(ones.filter(function (r) { return fits[r.id]; }).map(function (r) { return { r: r, total: r.amount, title: r.description }; }), function (x) {
+        var f = fits[x.r.id];
+        return 'Now ' + span(x.r) + '. Suggested: ' + span(Object.assign({}, x.r, { months: f.months, spreadFrom: f.from })) + '. ' + A.LIFE_WORDS[f.group];
+      });
+      var go2 = h('button', { class: 'btn primary block big mt', type: 'button', text: 'Use the suggestion for the ticked ones' });
       go2.addEventListener('click', function () {
         var sel = picks.chosen();
         if (!sel.length) return fail('Please tick at least one purchase.');
-        A.confirmBox('Spread ' + many(sel.length) + ' over the financial year? The profit of those months will change.', 'Spread them').then(function (y) {
+        A.confirmBox('Change how ' + many(sel.length) + ' are spread? The profit of those months will change.', 'Change them').then(function (y) {
           if (!y) return;
           A.busy(go2, true, 'Changing…');
-          A.track(A.call('onetime.year', { ids: sel.map(function (x) { return x.r.id; }) })).then(function (d) {
-            A.applyChanges(d.changes); A.toast('Spread over the financial year'); go('fix.payer', { from: p.from }, { replace: true });
+          A.track(A.call('onetime.fit', { ids: sel.map(function (x) { return x.r.id; }) })).then(function (d) {
+            A.applyChanges(d.changes); A.toast('Changed'); go('fix.payer', { from: p.from }, { replace: true });
           }).catch(function (e) { A.busy(go2, false); A.toastError(e); });
         });
       });
-      var yearCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Spread purchases over the year' })),
-        h('p', { class: 'muted', text: (start ? 'The business started in ' + A.fmonth(start) + ', so the first year runs from there to March. ' : '') + 'If the start is wrong, change it in More › Business details.' }),
-        ones.length ? [go2, h('div', { class: 'mt' }, picks.rows)] : h('p', { class: 'muted', text: 'Every one-time purchase is already spread over its financial year.' }));
+      var set = ones.filter(function (r) { return !fits[r.id]; });
+      var yearCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How investments are spread' })),
+        h('p', { class: 'muted', text: 'Each investment counts as a cost over the months it is useful.' + (start ? ' The business started in ' + A.fmonth(start) + ', so nothing counts before that. If that is wrong, change it in More › Business details.' : '') }),
+        !ones.length ? h('p', { class: 'muted', text: 'No one-time purchases yet.' }) : null,
+        picks.rows.length ? [h('p', { text: 'These were set by hand, and PotLuck would suggest something else. Leave them if they are right.' }), picks.rows, go2] : null,
+        set.length ? [picks.rows.length ? h('h3', { class: 'mt', text: 'The others' }) : null, set.map(function (r) {
+          return A.listItem(r.description, span(r) + '. ' + A.LIFE_WORDS[Calc.fitSpread(r, start).group], money(r.amount), function () { go('expense.onetime', { id: r.id, from: A.here() }); });
+        }), h('p', { class: 'card-note', text: 'Tap one to change its months.' })] : null);
       return h('div', null, whoCard, yearCard, h('p', { class: 'muted small', text: 'Every change is written in the Activity log.' }));
     }
   });
@@ -643,7 +653,7 @@
           var draft = D.list.filter(function (x) { return x.name.trim(); }).map(function (x, i) {
             return { id: x.id || 'new' + i, name: x.name.trim(), userId: x.userId, invested: A.parseNum(x.invested) || 0, sharePct: A.parseNum(x.sharePct) || 0, active: true };
           });
-          var r = Calc.monthReport(A.calcData(), month, draft, D.mode, A.ledger());
+          var r = Calc.rangeReport(A.calcData(), month + '-01', A.today(), draft, D.mode, A.ledger());
           A.add(preview, [
             h('div', { class: 'card-head' }, h('h2', { text: 'Profit shown in reports' }), h('span', { class: 'muted small', text: A.fmonth(month) })),
             A.kv(r.profit < 0 ? 'Loss this month so far' : 'Profit this month so far', A.money(r.profit)),
@@ -731,15 +741,15 @@
         A.toast('Order changed');
       }
       return h('div', null,
-        h('p', { class: 'muted', text: 'Where you sell. Direct: the money comes straight to you (counter, Instagram, WhatsApp, phone). Platform / app: an app that pays you later with a statement (Swiggy, Zomato, Amazon…). Up to ' + MAX_CHANNELS + '.' }),
+        h('p', { class: 'muted', text: 'Where you sell. Direct: the money comes straight to you (counter, Instagram, WhatsApp, phone). App: it pays you later (Swiggy, Zomato, Amazon…). Up to ' + MAX_CHANNELS + '.' }),
         list.length < MAX_CHANNELS
           ? A.iconBtn('btn primary block big', 'plus', 'Add a channel', function () { go('channel', {}); })
           : h('p', { class: 'card note', text: 'You have ' + MAX_CHANNELS + ' channels, the most PotLuck can show. Remove one you do not use to add another.' }),
         h('div', { class: 'card mt chan-list' }, list.map(function (c, i) {
           var plat = Calc.isPlatform(c), pct = Number(c.commissionPct) || 0;
-          var bits = [plat ? 'Platform / app' : 'Direct'];
+          var bits = [plat ? 'App' : 'Direct'];
           if (c.isShop) bits.push('receipts are recorded here');
-          if (plat) bits.push(pct + '% commission'); else if (pct) bits.push(pct + '% fee');
+          if (!plat && pct) bits.push(pct + '% fee');
           if (c.active === false) bits.push('switched off');
           return h('div', { class: 'chan-row' + (c.active === false ? ' off' : '') },
             h('button', { type: 'button', class: 'item grow', onclick: function () { go('channel', { id: c.id }); } },
@@ -749,7 +759,7 @@
               h('button', { type: 'button', class: 'x-btn', disabled: i === 0 ? 'disabled' : null, 'aria-label': 'Move ' + c.name + ' up', onclick: function () { move(i, -1); } }, A.icon('up')),
               h('button', { type: 'button', class: 'x-btn', disabled: i === list.length - 1 ? 'disabled' : null, 'aria-label': 'Move ' + c.name + ' down', onclick: function () { move(i, 1); } }, A.icon('down'))));
         })),
-        h('p', { class: 'card-note', text: 'The order here is the order of the columns in Day Sales. Changing a % only affects new sales; old sales keep the % they were saved with.' }));
+        h('p', { class: 'card-note', text: 'The order here is the order of the columns in Day Sales. Changing a fee only affects new sales.' }));
     }
   });
 
@@ -763,26 +773,16 @@
       if (!c && A.channels(true).length >= MAX_CHANNELS) return A.empty('store', 'You have ' + MAX_CHANNELS + ' channels, the most PotLuck can show. Remove one you do not use first.');
       var kind = c ? (Calc.isPlatform(c) ? 'platform' : 'direct') : (p.kind === 'platform' ? 'platform' : 'direct');
       var name = A.textInput(c ? c.name : (p.name || ''), { maxlength: 60, placeholder: 'e.g. Instagram orders' });
-      var pct = A.moneyInput(c ? c.commissionPct : (kind === 'platform' ? 30 : 0));
+      var pct = A.moneyInput(c ? c.commissionPct : 0);
       var shop = h('input', { type: 'checkbox', checked: c ? !!c.isShop : false });
       var active = h('input', { type: 'checkbox', checked: c ? c.active !== false : true });
-      var rt = Calc.channelRates(c || {});
-      var rates = { paymentPct: A.moneyInput(rt.paymentPct), gstOnFeesPct: A.moneyInput(rt.gstOnFeesPct), tdsPct: A.moneyInput(rt.tdsPct), gstDeductPct: A.moneyInput(rt.gstDeductPct) };
-      var ratesBox = h('section', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h2', { text: 'Usual payout rates (for estimates)' })),
-        h('p', { class: 'muted small', text: 'Until a real payout is entered, PotLuck estimates this app\'s money from Day Sales with these rates. Copy them from a recent payout statement. They are only for estimates; PotLuck does not work out tax.' }),
-        h('div', { class: 'rates' },
-          A.field('Payment collection %', rates.paymentPct, 'Of what customers paid.'),
-          A.field('GST on fees %', rates.gstOnFeesPct, 'On commission and payment charges. Usually 18.'),
-          A.field('TDS %', rates.tdsPct, 'Of what customers paid.'),
-          A.field('GST deduction %', rates.gstDeductPct, 'Of what customers paid.')));
       var pctField = h('div');
       var shopRow = h('label', { class: 'check' }, shop, h('span', null, h('b', { text: 'Receipts are recorded here' }), h('br'),
         h('span', { class: 'muted small', text: 'When a receipt is also recorded in sales, it goes to this channel. Only one channel can have this.' })));
       var typeSeg = h('div', { class: 'type-choice', role: 'group', 'aria-label': 'Type of channel' });
       function draw() {
         A.clear(typeSeg);
-        [['direct', 'Direct', 'Money comes straight to you'], ['platform', 'Platform / app', 'An app pays you later, with a statement']].forEach(function (o) {
+        [['direct', 'Direct', 'Money comes straight to you'], ['platform', 'App', 'An app like Swiggy pays you later']].forEach(function (o) {
           typeSeg.appendChild(h('button', { type: 'button', class: 'type-btn' + (kind === o[0] ? ' on' : ''), 'aria-pressed': kind === o[0] ? 'true' : 'false',
             onclick: function () {
               if (kind === o[0]) return;
@@ -793,9 +793,8 @@
         });
         A.clear(pctField);
         pctField.appendChild(kind === 'platform'
-          ? A.field('Commission %', pct, 'The % the app keeps from each sale.')
+          ? h('p', { class: 'muted', text: 'Type only what the app pays you, on the day it comes: Sales › Day Sales, or Sales › App money.' })
           : A.field('Fee % (optional)', pct, 'Leave 0 if you get the full price. For example a card or UPI machine fee.'));
-        ratesBox.classList.toggle('hidden', kind !== 'platform');
         shopRow.classList.toggle('hidden', kind === 'platform');
       }
       draw();
@@ -812,23 +811,16 @@
         A.field('Name', name),
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Type' }), typeSeg),
         pctField,
-        ratesBox,
         shopRow,
         h('label', { class: 'check' }, active, h('span', null, h('b', { text: 'In use' }), h('br'), h('span', { class: 'muted small', text: 'Shows in Day Sales and on Home. Switch it off to hide it; past sales stay in reports.' }))),
         saveBar(function () {
-          var v = A.parseNum(pct.value === '' ? '0' : pct.value);
+          var v = kind === 'platform' ? 0 : A.parseNum(pct.value === '' ? '0' : pct.value);
           if (!name.value.trim()) return fail('Please enter a name.');
           var clash = A.channels(true).filter(function (o) { return (!c || o.id !== c.id) && o.name.trim().toLowerCase() === name.value.trim().toLowerCase(); })[0];
           if (clash) return fail('There is already a channel called ' + clash.name + '.');
-          if (isNaN(v) || v < 0 || v > 100) return fail((kind === 'platform' ? 'Commission' : 'The fee') + ' must be between 0 and 100.');
+          if (isNaN(v) || v < 0 || v > 100) return fail('The fee must be between 0 and 100.');
           var isShop = kind === 'direct' && shop.checked;
           var rec = { id: c ? c.id : null, name: name.value, kind: kind, commissionPct: v, isShop: isShop, active: active.checked };
-          var badRate = Object.keys(rates).some(function (k) {
-            var x = rates[k].value.trim() === '' ? 0 : A.parseNum(rates[k].value);
-            rec[k] = kind === 'platform' ? x : 0;
-            return kind === 'platform' && (isNaN(x) || x < 0 || x > 100);
-          });
-          if (badRate) return fail('Each rate must be between 0 and 100.');
           rec.sortOrder = c ? c.sortOrder : A.channels(true).reduce(function (a, x) { return Math.max(a, x.sortOrder || 0); }, 0) + 1;
           A.saveRecord('Channels', rec);
           if (isShop) A.channels(true).forEach(function (o) { if (o.isShop && (!c || o.id !== c.id)) A.saveRecord('Channels', { id: o.id, isShop: false }, { toast: false }); });

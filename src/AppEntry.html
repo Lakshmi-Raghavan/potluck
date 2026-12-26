@@ -25,10 +25,10 @@
     live: function (p) { return (p.view || 'day') !== 'day'; },
     render: function (p) {
       var view = p.view || 'day';
-      var tabs = A.seg([{ value: 'day', label: 'Day Sales' }, { value: 'table', label: 'Sales table' }, { value: 'payouts', label: 'Payouts' }, { value: 'income', label: 'Other income' }, { value: 'days', label: 'Past days' }],
+      var tabs = A.seg([{ value: 'day', label: 'Day Sales' }, { value: 'table', label: 'Sales table' }, { value: 'payouts', label: 'App money' }, { value: 'income', label: 'Other income' }, { value: 'days', label: 'Past days' }],
         view, function (v) { go('sales', { view: v, date: p.date, month: p.month }); });
       if (view === 'table') return h('div', { class: 'wide mid' }, tabs, salesTable(p));
-      if (view === 'payouts') return h('div', null, tabs, payoutsView());
+      if (view === 'payouts') return h('div', null, tabs, appMoneyView());
       if (view === 'income') return h('div', null, tabs, incomeList(p.month));
       if (view === 'days') return h('div', null, tabs, pastDays());
       return h('div', null, tabs, dayGrid(p.date || A.today()));
@@ -136,8 +136,8 @@
 
     var totals = h('div', { class: 'totals-bar', role: 'status', 'aria-live': 'polite' });
     var breakdown = h('section', { class: 'card breakdown', 'aria-label': 'Sales by channel' });
-    var paidOut = {};
-    A.rows('Payouts').forEach(function (p) { if (date >= p.fromDate && date <= (p.toDate || p.fromDate)) paidOut[p.channelId] = true; });
+    var got = {}; // what each app paid on this day
+    Calc.appMoney(A.calcData(), date, date).forEach(function (x) { got[x.channelId] = (got[x.channelId] || 0) + Calc.toPaise(x.amount); });
 
     /** What a box counts as: nothing when its channel is not chosen. NaN when it is not a number. */
     function amount(cell) { return !cell || !cell.on || cell.q.value.trim() === '' ? 0 : A.parseNum(cell.q.value); }
@@ -160,17 +160,17 @@
         var b = by[c.id];
         lines[c.id].forEach(function (l) {
           var t = Calc.saleLine(l);
-          b.n += Calc.soldQty(l); b.g += Calc.toPaise(t.gross); if (!Calc.isPlatform(c)) b.c += Calc.toPaise(t.commission);
+          b.n += Calc.soldQty(l); if (Calc.isPlatform(c)) return;
+          b.g += Calc.toPaise(t.gross); b.c += Calc.toPaise(t.commission);
         });
-        if (Calc.isPlatform(c) && lines[c.id].length) b.c = b.g - Calc.toPaise(Calc.estimatePayout(lines[c.id], c).net);
+        if (Calc.isPlatform(c)) b.g = got[c.id] || 0;
         all.n += b.n; all.g += b.g; all.c += b.c;
       });
       return { by: by, all: all, now: now };
     }
     function feesText(c) {
-      if (!Calc.isPlatform(c)) return Number(c.commissionPct) ? 'after fees' : '';
-      if (paidOut[c.id]) return 'a payout covers this day, so reports use the payout';
-      return 'after the app\'s fees and taxes, an estimate';
+      if (Calc.isPlatform(c)) return got[c.id] ? 'amount received this day' : 'no amount received this day';
+      return Number(c.commissionPct) ? 'after fees' : '';
     }
     function bdRow(name, sub, s, cls) {
       return h('div', { class: 'bd-row' + (cls ? ' ' + cls : '') },
@@ -184,14 +184,14 @@
     /** One box to type in. inSet: 0 for the normal box, or the pieces in a set for the single pieces box. */
     function makeCell(m, c, inSet, keep) {
       var k = m.id + '|' + c.id + (inSet ? '|p' : ''), was = keep && keep.cells[k];
-      var per = inSet || 1, normal = Calc.priceFor(m, c.id);
-      if (inSet) normal = Calc.piecePrice({ piecesPerSet: per, piecePrice: m.piecePrice }, normal);
+      var app = Calc.isPlatform(c), per = inSet || 1, normal = app ? 0 : Calc.priceFor(m, c.id); // apps: only how many
+      if (inSet && !app) normal = Calc.piecePrice({ piecesPerSet: per, piecePrice: m.piecePrice }, normal);
       var on = ' on ' + c.name;
       var cell = { k: k, loose: !!inSet, per: per, m: m, c: c, on: was ? was.on : false, auto: was ? was.auto : true, normal: normal };
       cell.q = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '0',
         'aria-label': (inSet ? 'Single pieces of ' : '') + m.name + ' sold' + on, value: was ? was.q : inSet ? '0' : '' });
       cell.p = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off',
-        'aria-label': 'Price of ' + (inSet ? 'one piece of ' : '') + m.name + on + ' for this day', value: was ? was.p : String(normal) });
+        'aria-label': 'Price of ' + (inSet ? 'one piece of ' : '') + m.name + on + ' for this day', value: was && !app ? was.p : String(normal) });
       cell.q.addEventListener('input', recompute);
       [cell.q, cell.p].forEach(function (x) { x.addEventListener('focus', function () { x.select(); }); });
       if (inSet) cell.q.addEventListener('blur', function () { if (!cell.q.value.trim()) { cell.q.value = '0'; recompute(); } });
@@ -211,14 +211,14 @@
           recompute();
         });
         if (b) b.p.addEventListener('input', function () { b.auto = false; recompute(); });
-        var row = { c: c, a: a, b: b, amt: h('span', { class: 'num' }), note: h('p', { class: 'muted small' }) };
+        var app = Calc.isPlatform(c), row = { c: c, a: a, b: b, amt: h('span', { class: 'num' }), note: h('p', { class: 'muted small' }) };
         row.pay = Calc.isPlatform(c) || past ? null : payPicker(keep && keep.pay[m.id + '|' + c.id], recompute, m.name + ' (' + c.name + ')');
         row.el = h('div', { class: 'ds-ch' },
           h('div', { class: 'ds-ch-head' }, h('b', { text: c.name }), row.amt),
-          h('div', { class: 'ds-boxes' + (b ? ' four' : '') },
-            box(b ? 'Sets' : 'How many', a.q), box(b ? 'Set ₹' : 'Rate ₹', a.p),
-            b ? [box('Pieces', b.q), box('Piece ₹', b.p)] : null),
-          row.note, row.pay ? row.pay.el : Calc.isPlatform(c) ? h('p', { class: 'muted small', text: c.name + ' pays into the bank, so no cash or GPay here.' }) : null);
+          h('div', { class: 'ds-boxes' + (b && !app ? ' four' : '') },
+            box(b ? 'Sets' : 'How many', a.q), app ? null : box(b ? 'Set ₹' : 'Rate ₹', a.p),
+            b ? [box('Pieces', b.q), app ? null : box('Piece ₹', b.p)] : null),
+          row.note, row.pay ? row.pay.el : Calc.isPlatform(c) ? h('p', { class: 'muted small', text: 'Only how many. Type the money under Received from apps, on the day ' + c.name + ' pays.' }) : null);
         card.rows.push(row);
       });
       function choose(list, on) {
@@ -336,7 +336,7 @@
           return bdRow(c.name, A.sold(s.by[c.id].n) + (ft ? ', ' + ft : ''), s.by[c.id]);
         }),
         bdRow('All channels', A.sold(s.all.n), s.all, 'bd-total'),
-        h('p', { class: 'card-note', text: 'What is saved, with what is typed now. For apps like Swiggy and Zomato this is an estimate from their usual rates. When you enter the real payout (Sales › Payouts), reports use that instead.' })
+        h('p', { class: 'card-note', text: 'What is saved, with what is typed now. For apps like Swiggy and Zomato it is the amount received on this day.' })
       ]);
     }
 
@@ -374,13 +374,14 @@
     recompute(); drawPicker();
 
     // What is saved for this day: only to look at. Tap a line to change it.
+    function isApp(l) { return Calc.isPlatform(A.byId('Channels', l.channelId)); }
     var savedCard = h('section', { class: 'card ds-saved' },
-      h('div', { class: 'card-head' }, h('h2', { text: 'Saved for ' + (date === A.today() ? 'today' : fdate(date)) }), saved.length ? h('span', { class: 'num', text: money(saved.reduce(function (a, l) { return a + Calc.toPaise(Calc.saleLine(l).gross); }, 0) / 100) }) : null),
+      h('div', { class: 'card-head' }, h('h2', { text: 'Saved for ' + (date === A.today() ? 'today' : fdate(date)) }), saved.length ? h('span', { class: 'num', text: money(saved.reduce(function (a, l) { return a + (isApp(l) ? 0 : Calc.toPaise(Calc.saleLine(l).gross)); }, 0) / 100) }) : null),
       saved.length ? [saved.map(function (l) {
         var r = l.receiptId && A.byId('Receipts', l.receiptId), offer = !l.menuItemId && l.price < 0;
-        var n = l.pieces ? A.piecesText(l.pieces) + ' × ' + money(Calc.round2(Calc.saleLine(l).gross / l.pieces)) : qty(l.qty) + ' × ' + money(l.price);
+        var n = isApp(l) ? (l.pieces ? A.piecesText(l.pieces) : A.sold(l.qty)) : l.pieces ? A.piecesText(l.pieces) + ' × ' + money(Calc.round2(Calc.saleLine(l).gross / l.pieces)) : qty(l.qty) + ' × ' + money(l.price);
         var meta = [l.channelName, offer ? '' : n, payText(l), r ? 'receipt ' + r.number : ''].filter(Boolean).join(', ');
-        return A.listItem(l.itemName + (l.pieces ? ' (single pieces)' : ''), meta, money(Calc.saleLine(l).gross),
+        return A.listItem(l.itemName + (l.pieces ? ' (single pieces)' : ''), meta, isApp(l) ? '' : money(Calc.saleLine(l).gross),
           r ? function () { go('receipt.view', { id: r.id }); } : function () { go('sale.edit', { id: l.id, from: A.here() }); });
       }), h('p', { class: 'card-note', text: 'Tap a line to change or delete it. Sales from a receipt are changed on the receipt.' })]
         : h('p', { class: 'muted small', text: 'Nothing saved for this day yet.' }));
@@ -390,7 +391,7 @@
         h('p', { class: 'muted small', text: past ? 'Choose an item, tap where it was sold and type how many, then Save sales. The form empties for the next one. Cash and GPay for the whole day can be split at the end, if you know it.' : 'Choose an item, tap where it was sold and type how many, then Save sales. The form empties for the next one. Cash or GPay is up to you.' })),
       list, picker,
       h('div', { class: 'actions-bar day-actions' }, totals, saveBtn),
-      savedCard,
+      savedCard, appMoneyCard(date),
       past ? daySplit(date) : null,
       A.iconBtn('btn block count-btn', 'sales', (items.some(function (m) { return A.madeOn(m.id, date); }) ? 'Change' : 'Enter') + (date === A.today() ? ' today\'s count' : ' the count for this day'),
         function () { go('count', { date: date, from: A.here() }); }),
@@ -473,8 +474,8 @@
       return h('div', null,
         h('section', { class: 'card' }, kv('Item', name), kv('Date', fdate(l.date)), kv('Sold on', l.channelName)),
         h('div', { class: 'inline-fields' }, A.field(loose ? 'Single pieces' : per > 1 || (A.byId('MenuItems', l.menuItemId) || {}).piecesPerSet > 1 ? 'Sets' : 'How many', q),
-          A.field(loose ? 'Price of one piece (₹)' : 'Rate (₹)', r)),
-        h('div', { class: 'kv total' }, h('span', { text: 'Total' }), amt),
+          pay ? A.field(loose ? 'Price of one piece (₹)' : 'Rate (₹)', r) : null),
+        pay ? h('div', { class: 'kv total' }, h('span', { text: 'Total' }), amt) : null,
         pay ? pay.el : null,
         h('div', { class: 'actions-bar' }, save),
         h('button', { class: 'btn danger block delete-btn', type: 'button', text: 'Delete', onclick: function () {
@@ -638,13 +639,15 @@
     // One line for each item at one price (for each day and channel too, unless added up by item).
     var rows = {}, perSet = {}, order = {};
     A.menuItems(true).forEach(function (m, i) { perSet[m.id] = m.piecesPerSet || 1; order[m.id] = i; });
-    A.rows('Sales').forEach(function (l) {
+    var appIds = {};
+    A.channels(true).forEach(function (c) { if (Calc.isPlatform(c)) appIds[c.id] = true; });
+    Calc.moneyLines(A.calcData()).forEach(function (l) {
       if (l.date < from || l.date > to || (chId && l.channelId !== chId)) return;
       var offer = !l.menuItemId && l.price < 0; // the money taken off on a receipt
       var each = l.pieces ? Calc.round2(Calc.saleLine(l).gross / l.pieces) : l.price; // loose pieces: the price of one piece
       var pt = by === 'day' && !offer ? payText(l) : '';
       var key = JSON.stringify([by === 'day' ? l.date : '', l.menuItemId || l.itemName, each, !!l.pieces, by === 'day' ? l.channelId : '', by === 'day' ? l.receiptId || '' : '', pt]);
-      var r = rows[key] = rows[key] || { date: l.date, id: l.menuItemId, name: l.itemName, price: each, loose: !!l.pieces, offer: offer, qty: 0, total: 0,
+      var r = rows[key] = rows[key] || { date: l.date, id: l.menuItemId, name: l.itemName, price: each, loose: !!l.pieces, offer: offer, app: !!appIds[l.channelId], qty: 0, total: 0,
         where: by === 'day' ? l.channelName + (l.receiptId && !offer ? ', ' + String(l.note || 'receipt').toLowerCase().replace(/\br-/, 'R-') : '') + (pt ? ', ' + pt : '') : '' };
       r.qty += Number(l.pieces || l.qty) || 0;
       r.total += Calc.toPaise(Calc.saleLine(l).gross);
@@ -666,8 +669,8 @@
       body.appendChild(h('tr', null,
         h('th', { scope: 'row' }, r.name, r.where || per > 1 ? h('span', { class: 'sub', text: [r.where, per > 1 ? '1 set = ' + per + ' pieces' : ''].filter(Boolean).join(', ') }) : null),
         h('td', { class: 'num', text: r.offer ? '' : r.loose ? A.piecesText(r.qty) : A.setsText(r.qty, per) }),
-        h('td', { class: 'num', text: r.offer ? '' : money(r.price) }),
-        h('td', { class: 'num', text: (r.total < 0 ? '−' : '') + money(Math.abs(r.total) / 100) })));
+        h('td', { class: 'num', text: r.offer || r.app ? '' : money(r.price) }),
+        h('td', { class: 'num', text: r.app ? '' : (r.total < 0 ? '−' : '') + money(Math.abs(r.total) / 100) })));
       if (many && (!list[i + 1] || list[i + 1].date !== r.date)) body.appendChild(totalRow('Day total', sum(days[r.date]), 'st-sub'));
     });
     return h('div', null,
@@ -684,9 +687,9 @@
         list.length ? [h('div', { class: 'table-wrap' }, h('table', { class: 'sheet' },
           h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Item' }), h('th', { scope: 'col', class: 'num', text: 'Quantity' }), h('th', { scope: 'col', class: 'num', text: 'Price for one' }), h('th', { scope: 'col', class: 'num', text: 'Total price' }))),
           body, h('tfoot', null, totalRow('Total', sum(list), 'st-total')))),
-          h('p', { class: 'card-note', text: 'What customers paid, before any app fees and taxes. If an item is sold as a set, the price is for one set.' })]
+          h('p', { class: 'card-note', text: 'What customers paid you directly. Items sold on apps show only how many; the money from apps is below. If an item is sold as a set, the price is for one set.' })]
           : A.empty('sales', 'No sales for these dates.')),
-      list.length ? paidCard(from, to, chId) : null);
+      list.length || Calc.appMoney(A.calcData(), from, to).length ? paidCard(from, to, chId) : null);
   }
 
   /**
@@ -699,7 +702,9 @@
     if (ps.cash) rows.push(kv('Cash', money(ps.cash)));
     if (ps.upi) rows.push(kv('GPay', money(ps.upi)));
     if (ps.card) rows.push(kv('Card', money(ps.card)));
-    if (ps.apps) rows.push(kv('Through apps (paid into the bank)', money(ps.apps)));
+    var apps = {};
+    Calc.appMoney(A.calcData(), from, to).forEach(function (x) { if (!chId || x.channelId === chId) apps[x.channelId] = Calc.round2((apps[x.channelId] || 0) + x.amount); });
+    Object.keys(apps).forEach(function (id) { rows.push(kv(channelName(id), money(apps[id]))); });
     if (ps.open) rows.push(h('div', { class: 'kv warn-text' }, h('span', { text: 'Not split yet' }), h('span', { class: 'num', text: money(ps.open) })));
     var days = ps.days.filter(function (d) { return d.amount > 0; });
     var boxes = [], form = null;
@@ -708,7 +713,7 @@
         h('p', { class: 'muted small', text: 'Only if you know it. Type the GPay part or the cash part; the other fills itself. You can leave a day empty.' }), splitForm(days)];
     }
     return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How the money came' })), rows,
-      h('p', { class: 'card-note', text: 'What customers paid. Sales say Cash or GPay when someone chose it; receipts use their payment mode.' }), form);
+      h('p', { class: 'card-note', text: 'What customers paid, and what the apps paid in these dates. Sales say Cash or GPay when someone chose it; receipts use their payment mode.' }), form);
   }
 
   /** Paid by for one past day's total, in Day Sales: only if you know it. */
@@ -758,11 +763,9 @@
 
   function pastDays() {
     var by = {};
-    A.rows('Sales').forEach(function (l) {
-      var d = by[l.date] = by[l.date] || { qty: 0, net: 0 };
-      d.qty += Calc.soldQty(l);
-      d.net += Calc.toPaise(Calc.saleLine(l).net);
-    });
+    function day(d) { return by[d] = by[d] || { qty: 0, net: 0 }; }
+    Calc.moneyLines(A.calcData()).forEach(function (l) { var d = day(l.date); d.qty += Calc.soldQty(l); d.net += Calc.toPaise(Calc.saleLine(l).net); });
+    Calc.appMoney(A.calcData(), '0000-01-01', '9999-12-31').forEach(function (x) { day(x.date).net += Calc.toPaise(x.amount); });
     var dates = Object.keys(by).sort().reverse().slice(0, 60);
     if (!dates.length) return A.empty('calendar', 'No sales yet. Tap Day Sales to add today\'s sales.');
     return h('div', { class: 'card' }, dates.map(function (d) {
@@ -915,51 +918,58 @@
       var amt = A.moneyInput(r ? r.amount : '');
       var date = A.dateInput(r ? r.date : A.today());
       var paid = A.payField(r, amt);
-      // 2.8: spread over the financial year (April to March) unless someone chooses the months.
+      // 2.9: PotLuck suggests the months from what was bought; anyone can choose others.
       var bizStart = Calc.businessStart(A.S.settings.business, A.rows('Sales'));
+      function fitNow() { return Calc.fitSpread({ description: desc.value, amount: A.parseNum(amt.value) || 0, date: date.value || A.today() }, bizStart); }
       function yearNow() { return Calc.yearSpread(date.value || A.today(), bizStart); }
-      var months = 'year';
-      if (r) { var y0 = yearNow(); if (r.spreadFrom !== y0.from || r.months !== y0.months) months = r.months; }
-      var oldFrom = r && months !== 'year' ? r.spreadFrom : '';
-      var custom = A.qtyInput(r ? r.months : 1, { inputmode: 'numeric' });
-      var customWrap = h('div', { class: ['year', 1, 3, 6, 12].indexOf(months) >= 0 ? 'hidden' : '' }, A.field('Number of months', custom));
+      var LIST = [12, 24, 36, 1], months = 'fit';
+      if (r) {
+        var f0 = fitNow(), y0 = yearNow(), from0 = r.spreadFrom || '';
+        months = Calc.isDeposit(r) ? 'back' : r.months === f0.months && from0 === f0.from ? 'fit' : r.months === y0.months && from0 === y0.from ? 'year' : r.months;
+      }
+      var oldFrom = r && typeof months === 'number' ? r.spreadFrom : '';
+      var custom = A.qtyInput(r && r.months ? r.months : 1, { inputmode: 'numeric' });
+      var customWrap = h('div', { class: typeof months === 'string' || LIST.indexOf(months) >= 0 ? 'hidden' : '' }, A.field('Number of months', custom));
       var preview = h('div', { class: 'card accent' });
       /** { from, months } as chosen. */
       function current() {
         if (!customWrap.classList.contains('hidden')) return { from: oldFrom, months: Math.floor(A.parseNum(custom.value)) };
+        if (months === 'fit') return fitNow();
+        if (months === 'back') return { from: '', months: 0 };
         return months === 'year' ? yearNow() : { from: oldFrom, months: months };
       }
       function draw() {
         A.clear(preview);
         var a = A.parseNum(amt.value), c = current(), n = c.months;
+        if (n === 0) { A.add(preview, [h('b', { text: 'Not counted as a cost' }), h('div', { class: 'small muted', text: 'A deposit or advance that comes back to you. It stays in your list of investments. If it does not come back, change this.' })]); return; }
         if (!(a > 0) || !(n >= 1 && n <= 120)) { A.add(preview, h('span', { class: 'muted', text: 'Enter the amount to see how it is spread.' })); return; }
         var sched = Calc.spreadMonths(a, n, c.from || Calc.monthOf(date.value || A.today()));
         A.add(preview, [
           h('b', { text: n === 1 ? 'Counts fully in ' + fmonth(sched[0].month) : money(sched[0].amount) + ' a month, ' + fmonth(sched[0].month) + ' to ' + fmonth(sched[sched.length - 1].month) }),
           n > 1 && sched[sched.length - 1].amount !== sched[0].amount ? h('div', { class: 'small muted', text: 'The last month is ' + money(sched[sched.length - 1].amount) + ' so the total is exact.' }) : null,
-          h('div', { class: 'small muted', text: 'Counted in the monthly profit, not in daily earning.' })
+          months === 'fit' && customWrap.classList.contains('hidden') ? h('div', { class: 'small muted', text: A.LIFE_WORDS[c.group] }) : null
         ]);
       }
-      var opts = [{ value: 'year', label: 'Till 31 March' }, { value: 1, label: '1 month' }, { value: 3, label: '3' }, { value: 6, label: '6' }, { value: 12, label: '12' }, { value: 'custom', label: 'Other' }];
-      var ch = A.chips(opts, ['year', 1, 3, 6, 12].indexOf(months) >= 0 ? months : 'custom', function (v) {
+      var opts = [{ value: 'fit', label: 'PotLuck decides' }, { value: 'year', label: 'Till 31 March' }, { value: 12, label: '1 year' }, { value: 24, label: '2 years' }, { value: 36, label: '3 years' }, { value: 1, label: '1 month' }, { value: 'custom', label: 'Other' }, { value: 'back', label: 'It comes back (deposit)' }];
+      var ch = A.chips(opts, typeof months === 'string' || LIST.indexOf(months) >= 0 ? months : 'custom', function (v) {
         oldFrom = '';
         if (v === 'custom') { customWrap.classList.remove('hidden'); custom.focus(); }
         else { months = v; customWrap.classList.add('hidden'); }
         draw();
       });
-      [amt, date, custom].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('change', draw); });
+      [desc, amt, date, custom].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('change', draw); });
       draw();
       return A.split([
         A.field('What did you buy?', desc), A.field('Amount (₹)', amt), paid.el, A.field('Date of purchase', date),
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Spread the cost over' }), ch,
-          h('div', { class: 'hint', text: 'Till 31 March shares it over the financial year, 1 April to 31 March' + (bizStart ? '. In the first year it starts from ' + fmonth(bizStart) + ', when the business started' : '') + '. Or choose how many months, counted from the month you bought it.' })),
+          h('div', { class: 'hint', text: 'PotLuck decides from the name: machines and furniture 3 years, vessels 2 years, licences 1 year, things that are used up till 31 March. Choose another if that does not fit.' })),
         customWrap], [
         preview,
         saveBar(function () {
           var a = A.parseNum(amt.value), c = current(), n = c.months, who = paid.get();
           if (!desc.value.trim()) return fail('Please say what you bought.');
           if (!(a > 0)) return fail('Please enter the amount.');
-          if (!(n >= 1 && n <= 120)) return fail('Spread over 1 to 120 months.');
+          if (!(n >= 0 && n <= 120) || (n === 0 && months !== 'fit' && months !== 'back')) return fail('Spread over 1 to 120 months.');
           if (who.error) return fail(who.error);
           if (!date.value) return fail('Please choose the date.');
           A.saveRecord('Expenses', { id: r ? r.id : null, kind: 'onetime', description: desc.value, amount: a, date: date.value, months: n, spreadFrom: c.from, paidBy: who.paidBy, paidSplit: who.paidSplit });
@@ -1276,230 +1286,67 @@
     }
   });
 
-  // ================================================================== PAYOUTS
-  // Swiggy / Zomato payout statements, typed in line by line exactly as printed.
-
-  /** "−₹2,000.00" for a deduction, "₹590.00" otherwise. */
-  function signed(v) { return v < 0 ? '−' + money(-v) : money(v); }
-  function deliveryChannels(all) { return A.channels(all).filter(Calc.isPlatform); }
+  // ================================================================ APP MONEY
+  // What Swiggy, Zomato and the like paid, on the day it came. One amount for each app and day.
+  function appChannels(date) {
+    var has = {};
+    Calc.appMoney({ payouts: A.rows('Payouts') }, date, date).forEach(function (x) { has[x.channelId] = true; });
+    return A.channels(true).filter(function (c) { return Calc.isPlatform(c) && (c.active !== false || has[c.id]); });
+  }
   function channelName(id) { var c = A.byId('Channels', id); return c ? c.name : 'App'; }
-  function periodText(p) { var t = p.toDate || p.fromDate; return t === p.fromDate ? fdate(p.fromDate) : fdate(p.fromDate) + ' to ' + fdate(t); }
-
-  /** The statement, A to F with their parts and the net, as kv rows. */
-  function statementRows(st, opts) {
-    opts = opts || {};
-    var sub = function (label, v) { return kv(label, signed(v), 'sub'); };
-    return [
-      kv('A. Total customer paid', signed(st.A)),
-      kv('B. Total fees', signed(st.B)), sub('Commission', st.commission), sub('Payment collection charges', st.paymentCharges),
-      kv('C. Complaint and cancellation charges', signed(st.C)),
-      kv('D. Total taxes', signed(st.D)), sub('GST deduction', st.gstDeduct), sub('TDS', st.tds), sub('GST @18% on fees', st.gst18),
-      kv('E. Growth investments (ads)', signed(st.E)),
-      kv('F. Other charges and refunds', signed(st.F)),
-      h('div', { class: 'kv total' }, h('span', { text: opts.netLabel || 'Net payout (A + B + C + D + E + F)' }), h('span', { class: 'num', text: signed(st.net) }))
-    ];
+  /** The boxes to type a day's app money. done: what to do after saving. */
+  function appMoneyCard(date, done) {
+    var chs = appChannels(date);
+    if (!chs.length) return null;
+    var now = {};
+    Calc.appMoney({ payouts: A.rows('Payouts') }, date, date).forEach(function (x) { now[x.channelId] = Calc.round2((now[x.channelId] || 0) + x.amount); });
+    var boxes = chs.map(function (c) { return { c: c, inp: A.moneyInput(now[c.id] || '', { 'aria-label': 'Received from ' + c.name }) }; });
+    var save = h('button', { class: 'btn primary block mt', type: 'button', text: 'Save app money' });
+    save.addEventListener('click', function () {
+      if (boxes.some(function (b) { return b.inp.value.trim() && !(A.parseNum(b.inp.value) >= 0); })) return fail('Please check the amounts.');
+      var send = boxes.filter(function (b) { return (A.parseNum(b.inp.value) || 0) !== (now[b.c.id] || 0); });
+      if (!send.length) { A.toast('Nothing has changed.'); return; }
+      A.busy(save, true, 'Saving…');
+      A.track(A.call('apps.money', { date: date, amounts: send.map(function (b) { return { channelId: b.c.id, amount: A.parseNum(b.inp.value) || '' }; }) })).then(function (d) {
+        A.applyChanges(d.changes); A.toast('App money saved for ' + fdate(date));
+        if (done) done(); else A.render();
+      }).catch(function (e) { A.busy(save, false); A.toastError(e); });
+    });
+    return h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: 'Received from apps' }), h('span', { class: 'muted small', text: fdate(date) })),
+      h('p', { class: 'muted small', text: 'Type the amount that reached you on this day. It is added to the direct sales of this day.' }),
+      h('div', { class: 'inline-fields wrap' }, boxes.map(function (b) { return A.field(b.c.name + ' (₹)', b.inp); })), save);
   }
 
-  function payoutsView() {
-    var month = Calc.monthOf(A.today());
-    var dch = deliveryChannels(true);
-    if (!dch.length) return A.empty('store', 'There are no apps or platforms yet. Payouts are for apps that pay you later with a statement, like Swiggy or Zomato. The Admin adds them under More › Sales channels.');
-    var sm = Calc.salesMoney(A.calcData(), month + '-01', A.today());
-    var list = A.rows('Payouts').slice().sort(function (a, b) { return (b.payoutDate || '') < (a.payoutDate || '') ? -1 : (b.payoutDate || '') > (a.payoutDate || '') ? 1 : (b.createdAt || '') < (a.createdAt || '') ? -1 : 1; });
+  function appMoneyView() {
+    if (!A.channels(true).some(Calc.isPlatform)) return A.empty('store', 'There are no apps yet. The Admin adds Swiggy, Zomato and others under More › Sales channels.');
+    var t = A.today(), first = Calc.monthOf(t) + '-01', total = {};
+    var list = Calc.appMoney(A.calcData(), '0000-01-01', '9999-12-31').sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    list.forEach(function (x) { if (x.date >= first && x.date <= t) total[x.channelId] = Calc.round2((total[x.channelId] || 0) + x.amount); });
+    var ids = Object.keys(total);
     return h('div', null,
-      A.iconBtn('btn primary block big', 'plus', 'Add payout', function () { go('payout.edit', { from: A.here() }); }),
-      h('section', { class: 'card mt' },
-        h('div', { class: 'card-head' }, h('h2', { text: 'This month so far' }), h('span', { class: 'muted small', text: fmonth(month) })),
-        sm.delivery.length ? sm.delivery.map(function (d) {
-          var bits = [];
-          if (d.payouts) bits.push('Confirmed by payouts: ' + money(d.confirmed.net) + '.');
-          if (d.estimatedPlates) bits.push('Estimated for ' + A.sold(d.estimatedPlates) + ' with no payout yet: ' + money(d.estimated.net) + '.');
-          return h('div', { class: 'ch-row' },
-            h('div', { class: 'ch-top' }, h('b', { text: d.name }), statusPill(d.status), h('span', { class: 'num ch-money', text: money(d.net) })),
-            h('div', { class: 'muted small', text: bits.join(' ') || 'Nothing yet.' }));
-        }) : h('p', { class: 'muted', text: 'No app sales or payouts this month yet.' }),
-        h('p', { class: 'card-note', text: 'Until a payout is entered, the money is an estimate from Day Sales and the usual rates. A payout replaces the estimate for the days it covers.' })),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h2', { text: 'Payouts entered, newest first' })),
-        list.length ? list.map(function (p) {
-          var st = Calc.payoutBreakdown(p);
-          var diff = p.bankAmount ? Calc.round2(p.bankAmount - st.net) : 0;
-          return A.listItem(channelName(p.channelId) + ', ' + periodText(p),
-            'Paid on ' + fdate(p.payoutDate) + '. Entered by ' + A.userName(p.createdBy) + '.',
-            h('div', { class: 'item-tags' }, h('span', { class: 'num strong', text: money(st.net) }),
-              diff ? h('span', { class: 'pill bad', text: 'Bank differs' }) : null),
-            function () { go('entry.view', { table: 'Payouts', id: p.id, from: A.here() }); });
-        }) : A.empty('coins', 'No payouts yet. When a Swiggy or Zomato statement arrives, tap Add payout and copy its lines.')));
-  }
-  function statusPill(s) {
-    return s === 'confirmed' ? h('span', { class: 'pill good', text: 'Confirmed' })
-      : s === 'mixed' ? h('span', { class: 'pill warn', text: 'Part estimate' })
-      : s === 'estimated' ? h('span', { class: 'pill warn', text: 'Estimate' }) : null;
+      A.iconBtn('btn primary block big', 'plus', 'Type an amount received', function () { go('payout.edit', { from: A.here() }); }),
+      h('section', { class: 'card mt' }, h('div', { class: 'card-head' }, h('h2', { text: 'This month so far' })),
+        ids.length ? [ids.map(function (id) { return kv(channelName(id), money(total[id])); }), kv('Total', money(sumOf(ids, function (id) { return total[id]; })), 'total')]
+          : h('p', { class: 'muted', text: 'Nothing typed this month yet.' })),
+      h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Every amount, newest first' })),
+        list.length ? list.map(function (x) {
+          return A.listItem(channelName(x.channelId), fdate(x.date) + (x.receipt ? ', receipt ' + x.receipt.number : ''), money(x.amount),
+            function () { if (x.receipt) go('receipt.view', { id: x.receipt.id, from: A.here() }); else go('entry.view', { table: 'Payouts', id: x.entry.id, from: A.here() }); });
+        }) : A.empty('coins', 'No amounts yet. When Swiggy or Zomato pays you, type it here or in Day Sales.')));
   }
 
   A.route('payout.edit', {
-    title: function (p) { return p.id ? 'Change payout' : 'Add payout'; }, tab: 'sales',
+    title: 'Received from apps', tab: 'sales',
     back: function () { return ['sales', { view: 'payouts' }]; },
     render: function (p) {
-      var r = p.id ? A.byId('Payouts', p.id) : null;
-      if (p.id && !r) return A.empty('search', 'This payout was not found. It may have been deleted.');
-      var dch = deliveryChannels(true).filter(function (c) { return c.active !== false || (r && c.id === r.channelId); });
-      if (!dch.length) return A.empty('store', 'There are no apps or platforms yet. The Admin adds them under More › Sales channels.');
-      var ch = A.select(dch.map(function (c) { return { value: c.id, label: c.name }; }), r ? r.channelId : (p.channelId || dch[0].id));
-      var from = A.dateInput(r ? r.fromDate : Calc.addDays(A.today(), -7));
-      var to = A.dateInput(r ? r.toDate : Calc.addDays(A.today(), -1));
-      var day = A.dateInput(r ? r.fromDate : Calc.addDays(A.today(), -1));
-      var paid = A.dateInput(r ? r.payoutDate : A.today());
-      // One day or several days: Swiggy and Zomato send both kinds. The choice is remembered for each app.
-      var MODE_KEY = 'potluck.payoutMode.';
-      function savedMode(id) { return A.load(MODE_KEY + id) === 'day' ? 'day' : 'range'; }
-      var mode = r ? (r.fromDate === (r.toDate || r.fromDate) ? 'day' : 'range') : savedMode(ch.value);
-      function fromV() { return mode === 'day' ? day.value : from.value; }
-      function toV() { return mode === 'day' ? day.value : to.value; }
-      var modeBox = h('div', { class: 'mini-seg period-seg', role: 'group', 'aria-label': 'This payout is for' });
-      var dayWrap = h('div'), rangeWrap = h('div');
-      function drawMode() {
-        A.clear(modeBox);
-        [['day', 'One day'], ['range', 'Several days']].forEach(function (o) {
-          modeBox.appendChild(h('button', { type: 'button', class: mode === o[0] ? 'on' : '', 'aria-pressed': mode === o[0] ? 'true' : 'false', text: o[1],
-            onclick: function () { setMode(o[0]); } }));
-        });
-        dayWrap.classList.toggle('hidden', mode !== 'day');
-        rangeWrap.classList.toggle('hidden', mode !== 'range');
-      }
-      function setMode(m) {
-        if (m === mode) return;
-        // carry the dates over, so switching never loses what was typed
-        if (m === 'day') day.value = to.value || from.value || day.value;
-        else { to.value = day.value || to.value; if (!from.value || from.value > to.value) from.value = to.value; }
-        mode = m; drawMode(); live();
-      }
-      ch.addEventListener('change', function () { if (!r) { setMode(savedMode(ch.value)); } });
-      var note = A.textInput(r ? r.note : '', { maxlength: 300, placeholder: 'Optional, e.g. the statement number' });
-      function amt(v) {
-        var n = Number(v);
-        return A.textInput(v === undefined || v === null || v === '' || !n ? '' : String(Math.abs(n)), { inputmode: 'decimal', placeholder: '0', class: 'amt' });
-      }
-      var inp = {};
-      Calc.PAYOUT_LINES.forEach(function (k) { inp[k] = amt(r ? r[k] : ''); });
-      var fSign = r && r.other < 0 ? -1 : 1;
-      var bank = amt(r ? r.bankAmount : '');
-      var signBox = h('div', { class: 'mini-seg sign-seg', role: 'group', 'aria-label': 'F is' });
-      function drawSign() {
-        A.clear(signBox);
-        [[1, '+ Added'], [-1, '− Taken off']].forEach(function (o) {
-          signBox.appendChild(h('button', { type: 'button', class: fSign === o[0] ? 'on' : '', 'aria-pressed': fSign === o[0] ? 'true' : 'false', text: o[1],
-            onclick: function () { fSign = o[0]; drawSign(); live(); } }));
-        });
-      }
-      inp.other.addEventListener('input', function () {
-        if (/^\s*[-−]/.test(inp.other.value)) { fSign = -1; inp.other.value = inp.other.value.replace(/^\s*[-−]\s*/, ''); drawSign(); }
-      });
-      function values() {
-        var o = {};
-        Calc.PAYOUT_LINES.forEach(function (k) { o[k] = Calc.parseAmount(inp[k].value); });
-        o.other = isNaN(o.other) ? NaN : fSign * Math.abs(o.other);
-        return o;
-      }
-      var echo = {};
-      function line(k, letter, label, hint) {
-        echo[k] = h('span', { class: 'num st-echo' });
-        return h('div', { class: 'st-line' + (letter ? '' : ' st-part') },
-          h('label', { class: 'st-label', for: inp[k].id = 'po-' + k }, letter ? h('b', { text: letter + '. ' }) : null, label,
-            hint ? h('span', { class: 'st-hint', text: hint }) : null),
-          h('div', { class: 'st-input' }, Calc.PAYOUT_DEDUCTIONS[k] ? h('span', { class: 'st-minus', 'aria-hidden': 'true', text: '−' }) : null, inp[k]),
-          echo[k]);
-      }
-      function sumLine(letter, label, key) { echo[key] = h('span', { class: 'num st-echo strong' }); return h('div', { class: 'st-line st-sum' }, h('span', { class: 'st-label' }, h('b', { text: letter + '. ' }), label), h('span'), echo[key]); }
-
-      var preview = h('section', { class: 'card st-preview', 'aria-live': 'polite', 'aria-label': 'The statement as the app reads it' });
-      var bar = h('div', { class: 'totals-bar', role: 'status', 'aria-live': 'polite' });
-      var hint = h('p', { class: 'card-note' });
-      var overlap = h('div', { class: 'error-box hidden' });
-
-      function live() {
-        var v = values(), bad = Calc.PAYOUT_LINES.some(function (k) { return isNaN(v[k]); });
-        var st = Calc.payoutBreakdown(bad ? {} : v);
-        Calc.PAYOUT_LINES.forEach(function (k) { echo[k].textContent = inp[k].value.trim() ? signed(st[k]) : ''; });
-        echo.B.textContent = signed(st.B); echo.D.textContent = signed(st.D);
-        A.clear(preview);
-        A.add(preview, [h('div', { class: 'card-head' }, h('h2', { text: 'Check it against the statement' })), statementRows(st)]);
-        var b = Calc.parseAmount(bank.value), diff = bank.value.trim() && !isNaN(b) ? Calc.round2(Math.abs(b) - st.net) : null;
-        A.clear(bar);
-        A.add(bar, [
-          h('div', { class: 'totals-main' }, h('span', { text: 'Net payout' }), h('span', { class: 'num net', text: bad ? '₹?' : signed(st.net) })),
-          bad ? h('div', { class: 'unsaved' }, A.icon('alert'), 'One amount is not a number. Please check it.')
-            : diff === null ? h('div', { class: 'totals-sub', text: 'Type the bank amount to check it matches.' })
-            : diff === 0 ? h('div', { class: 'totals-sub good', text: 'Matches the money in the bank.' })
-            : h('div', { class: 'unsaved' }, A.icon('alert'), 'The bank got ' + signed(diff).replace('−', '') + (diff > 0 ? ' more' : ' less') + ' than A to F add up to. Check each line.')
-        ]);
-        // what Day Sales says for this period
-        var lines = A.rows('Sales').filter(function (l) { return l.channelId === ch.value && l.date >= fromV() && l.date <= toV(); });
-        var gross = lines.reduce(function (a, l) { return a + Calc.toPaise(Calc.saleLine(l).gross); }, 0) / 100;
-        var pl = lines.reduce(function (a, l) { return a + (Number(l.qty) || 0); }, 0);
-        hint.textContent = fromV() && toV() ? 'Day Sales for ' + (mode === 'day' ? 'this day' : 'these dates') + ': ' + A.sold(pl) + ', customers paid about ' + money(gross) + '. The app\'s A is usually close to this.' : '';
-        var others = A.rows('Payouts').filter(function (x) { return x.channelId === ch.value && (!r || x.id !== r.id) && x.fromDate <= toV() && (x.toDate || x.fromDate) >= fromV(); });
-        overlap.classList.toggle('hidden', !others.length);
-        overlap.textContent = others.length ? 'Another ' + channelName(ch.value) + ' payout already covers ' + (mode === 'day' ? 'this day' : 'some of these dates') + ' (' + periodText(others[0]) + '). Both will be counted. Check the dates.' : '';
-      }
-      Calc.PAYOUT_LINES.concat([]).forEach(function (k) { inp[k].addEventListener('input', live); });
-      [bank, ch, from, to, day].forEach(function (x) { x.addEventListener('input', live); x.addEventListener('change', live); });
-      drawSign();
-      drawMode();
-
-      var form = h('div', null,
-        A.field('App or platform', ch),
-        h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'This payout is for' }), modeBox),
-        (A.add(dayWrap, A.field('Sales date', day, 'The one day of sales this payout is for.')), dayWrap),
-        (A.add(rangeWrap, [h('div', { class: 'inline-fields' }, A.field('Period from', from), A.field('to', to)),
-          h('p', { class: 'muted small', text: 'For a statement that adds up several days, like day 1 to day 3. Type the totals as printed; reports share them out over the days.' })]), rangeWrap),
-        overlap,
-        A.field('Payout date', paid, 'The day the money reached the bank.'),
-        h('section', { class: 'card statement' },
-          h('div', { class: 'card-head' }, h('h2', { text: 'Type each line as on the statement' })),
-          h('p', { class: 'muted small', text: 'Minus signs are optional: commission, charges, taxes and ads are always taken off.' }),
-          line('customerPaid', 'A', 'Total customer paid'),
-          hint,
-          line('commission', '', 'Commission'),
-          line('paymentCharges', '', 'Payment collection charges'),
-          sumLine('B', 'Total fees', 'B'),
-          line('complaints', 'C', 'Complaint and cancellation charges'),
-          line('gstDeduct', '', 'GST deduction'),
-          line('tds', '', 'TDS'),
-          line('gst18', '', 'GST @18%'),
-          sumLine('D', 'Total taxes', 'D'),
-          line('ads', 'E', 'Growth investments (ads)'),
-          h('div', { class: 'st-line' },
-            h('label', { class: 'st-label', for: inp.other.id = 'po-other' }, h('b', { text: 'F. ' }), 'Other charges and refunds'),
-            h('div', { class: 'st-input' }, inp.other), echo.other = h('span', { class: 'num st-echo' })),
-          h('div', { class: 'st-sign' }, signBox)),
-        A.field('Net payout received in the bank (₹)', bank, 'From your bank statement or the payout email.'),
-        A.field('Note', note));
-      live();
-      return h('div', { class: 'wide' },
-        h('div', { class: 'cols' }, form, h('div', null, preview)),
-        h('div', { class: 'actions-bar' }, bar, A.iconBtn('btn primary block big', 'check', r ? 'Save payout' : 'Add payout', save)),
-        r ? h('button', { class: 'btn danger block delete-btn', type: 'button', text: 'Delete', onclick: function () {
-          confirmDelete('this payout').then(function (y) { if (y) { A.removeRecords('Payouts', [r.id]); A.leave('sales', { view: 'payouts' }, { deleted: true }); } });
-        } }) : null);
-
-      function save() {
-        var v = values();
-        if (!ch.value) return fail('Please choose the app.');
-        if (!fromV() || !toV()) return fail(mode === 'day' ? 'Please choose the sales date.' : 'Please choose the payout period.');
-        if (toV() < fromV()) return fail('The period ends before it starts. Please check the dates.');
-        if (!paid.value) return fail('Please choose the payout date.');
-        if (Calc.PAYOUT_LINES.some(function (k) { return isNaN(v[k]); })) return fail('One amount is not a number. Please check it.');
-        if (!(v.customerPaid > 0)) return fail('Please enter A, the total customer paid.');
-        var b = Calc.parseAmount(bank.value);
-        if (isNaN(b)) return fail('Please check the bank amount.');
-        var rec = { id: r ? r.id : null, channelId: ch.value, fromDate: fromV(), toDate: toV(), payoutDate: paid.value, bankAmount: Math.abs(b), note: note.value };
-        var safe = Calc.payoutBreakdown(v);
-        Calc.PAYOUT_LINES.forEach(function (k) { rec[k] = safe[k]; });
-        A.store(MODE_KEY + ch.value, mode);
-        A.saveRecord('Payouts', rec);
-        A.leave('sales', { view: 'payouts' });
-      }
+      var r = p.id ? A.byId('Payouts', p.id) : null, date = p.date || (r ? Calc.appDate(r) : A.today());
+      var dateIn = A.dateInput(date);
+      dateIn.max = A.today();
+      dateIn.addEventListener('change', function () { if (dateIn.value) go('payout.edit', { date: dateIn.value, from: p.from }, { replace: true }); });
+      return h('div', null, A.field('Date it was received', dateIn),
+        appMoneyCard(date, function () { A.leave('sales', { view: 'payouts' }); }) || A.empty('store', 'There are no apps yet. The Admin adds them under More › Sales channels.'),
+        h('p', { class: 'muted small', text: 'To take an amount away, empty its box and save.' }));
     }
   });
 
@@ -1577,6 +1424,7 @@
           list.length ? list.map(function (r) {
             var meta = [];
             if (p.kind !== 'income') meta.push('Paid by ' + A.paidText(r));
+            if (Calc.isDeposit(r)) meta.push('A deposit that comes back');
             if (p.kind === 'onetime' && r.months > 1) meta.push('Spread over ' + r.months + ' months');
             meta.push(enteredBy(r));
             return A.listItem(dateTime(r), meta.join('. ') + '.', money(r.amount), function () { openEntry(K.table, r.id); });
@@ -1594,6 +1442,7 @@
         var out = [kv('Date', fdate(r.date)), kv('Paid by', A.paidText(r))];
         if (r.kind === 'onetime') {
           var s = Calc.spreadOf(r);
+          if (Calc.isDeposit(r)) return out.concat([kv('Counted as a cost', 'No. A deposit that comes back')]);
           out.push(kv('Spread over', s.length === 1 ? '1 month' : s.length + ' months'));
           if (s.length > 1) out.push(kv('Each month', money(s[0].amount) + ', ' + fmonth(s[0].month) + ' to ' + fmonth(s[s.length - 1].month)));
         }
@@ -1621,16 +1470,9 @@
       head: function (r) { var s = A.byId('StockItems', r.stockItemId); return [(s ? s.name : 'Stock'), money(r.totalCost)]; }
     },
     Payouts: {
-      title: function () { return 'App payout'; }, edit: function () { return 'payout.edit'; }, tab: 'sales', backTo: ['sales', { view: 'payouts' }],
-      rows: function (r) {
-        var st = Calc.payoutBreakdown(r);
-        var diff = r.bankAmount ? Calc.round2(r.bankAmount - st.net) : 0;
-        return [kv('Period', periodText(r)), kv('Payout date', fdate(r.payoutDate)), statementRows(st),
-          r.bankAmount ? kv('Received in the bank', money(r.bankAmount)) : null,
-          diff ? h('div', { class: 'error-box mt', text: 'The bank amount is ' + money(Math.abs(diff)) + (diff > 0 ? ' more' : ' less') + ' than A to F add up to. Tap Edit and check each line.' }) : null,
-          r.note ? kv('Note', r.note) : null];
-      },
-      head: function (r) { return [channelName(r.channelId), signed(Calc.payoutBreakdown(r).net)]; }
+      title: function () { return 'Received from an app'; }, edit: function () { return 'payout.edit'; }, tab: 'sales', backTo: ['sales', { view: 'payouts' }],
+      rows: function (r) { return [kv('Date', fdate(Calc.appDate(r))), r.note ? kv('Note', r.note) : null]; },
+      head: function (r) { return [channelName(r.channelId), money(Calc.appAmount(r))]; }
     },
     StockAdjust: {
       title: function (r) { return r.kind === 'packing' ? 'Extra packing used' : 'Stock adjustment'; }, edit: function () { return 'stock.adjust'; }, tab: 'stock',
@@ -1800,6 +1642,6 @@
   }
 
   A.ui = { saveBar: saveBar, fail: fail, confirmDelete: confirmDelete, stockSelect: stockSelect, packingEditor: packingEditor,
-    statementRows: statementRows, signed: signed, statusPill: statusPill };
+    appMoneyCard: appMoneyCard };
 })(App);
 </script>

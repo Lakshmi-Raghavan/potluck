@@ -35,8 +35,7 @@ var SCHEMA = {
 
   // ---- business data ----
   // kind: 'direct' (money comes straight to us; commissionPct is an optional fee) or 'platform'
-  // (an app with payout statements). Platforms also keep default rates, used to ESTIMATE a payout
-  // until the real one is entered. isShop marks the direct channel that receipts are recorded in.
+  // (an app that pays us later; its % columns are no longer used since 2.9). isShop marks the direct channel that receipts are recorded in.
   Channels: { cols: {
     id: 'text', name: 'text', commissionPct: 'num', isShop: 'bool', active: 'bool', sortOrder: 'num',
     paymentPct: 'num', gstOnFeesPct: 'num', tdsPct: 'num', gstDeductPct: 'num', kind: 'text'
@@ -65,7 +64,7 @@ var SCHEMA = {
   Expenses: { cols: {
     id: 'text', date: 'date', kind: 'text', description: 'text', amount: 'num', months: 'num', paidBy: 'text',
     // 2.8: paidBy is a login, a partner (who may have no login), 'cash', or 'split': then paidSplit = [{ id, amount }].
-    // spreadFrom = the first month a one-time purchase is counted in ('' = the month it was bought).
+    // months 0 = a deposit that comes back, never a cost (2.9). spreadFrom = the first month a one-time purchase is counted in ('' = the month it was bought).
     paidSplit: 'json', spreadFrom: 'month'
   } },
   BillTemplates: { cols: {
@@ -79,11 +78,11 @@ var SCHEMA = {
   // kind '' = an adjustment (damaged, wasted, recount); kind 'packing' = extra packing used that day (Day Sales)
   StockAdjust: { cols: { id: 'text', date: 'date', stockItemId: 'text', qty: 'num', reason: 'text', kind: 'text' } },
   UsageRules: { cols: { id: 'text', menuItemId: 'text', stockItemId: 'text', qtyPerUnit: 'num' } },
-  // A Swiggy / Zomato payout statement, typed in line by line. Deductions are stored as negative numbers.
+  // 2.9: what an app (Swiggy, Zomato) paid us: amount, on payoutDate. The other money columns are statements typed before 2.9.
   Payouts: { cols: {
     id: 'text', channelId: 'text', fromDate: 'date', toDate: 'date', payoutDate: 'date',
     customerPaid: 'num', commission: 'num', paymentCharges: 'num', complaints: 'num',
-    gstDeduct: 'num', tds: 'num', gst18: 'num', ads: 'num', other: 'num', bankAmount: 'num', note: 'text'
+    gstDeduct: 'num', tds: 'num', gst18: 'num', ads: 'num', other: 'num', bankAmount: 'num', note: 'text', amount: 'num'
   } },
   Receipts: { cols: {
     id: 'text', number: 'text', seq: 'num', date: 'date', time: 'time', customerName: 'text', customerPhone: 'text',
@@ -108,7 +107,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.8';
+var SCHEMA_VERSION = '2.9';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

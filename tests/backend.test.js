@@ -163,7 +163,7 @@ test('sample data loads and clears only sample rows', () => {
   assert.ok(snap.tables.Sales.length > 20);
   assert.ok(snap.tables.Bills.length >= 9);
   assert.equal(snap.tables.Payouts.length, 4, 'two sample payouts for each delivery app');
-  for (const p of snap.tables.Payouts) assert.equal(p.bankAmount, s.ctx.Calc.payoutBreakdown(p).net);
+  for (const p of snap.tables.Payouts) assert.ok(p.amount > 0 && s.ctx.Calc.isISODate(p.payoutDate));
   const cleared = ok(s.call(token, 'sample.clear', {}));
   assert.equal(cleared.tables.Sales.length, 0);
   assert.equal(cleared.tables.Payouts.length, 0);
@@ -279,60 +279,42 @@ test('partner photos: own or Admin only, checked, never in the log or before log
   assert.ok(admin);
 });
 
-test('payouts: an old Sheet upgrades safely; signs are made safe; logged, soft-deleted, exported (Phase 1.2)', () => {
+test('app money: one amount for each app and day; an old Sheet upgrades safely; logged, soft-deleted, exported', () => {
   const { s, token } = setupServer();
-  // Pretend this Sheet was made by version 1.1: no Payouts tab, no channel rates.
+  // Pretend this Sheet was made by version 1.1: no Payouts tab.
   s.book.sheets = s.book.sheets.filter((sh) => sh.getName() !== 'Payouts');
-  const ch = s.book.getSheetByName('Channels');
-  for (const k of ['paymentPct', 'gstOnFeesPct', 'tdsPct', 'gstDeductPct']) {
-    const col = ch.data[0].indexOf(k);
-    ch.data.forEach((row) => row.splice(col, 1));
-  }
   const set = s.book.getSheetByName('Settings');
   set.data.forEach((row) => { if (row[0] === 'schemaVersion') row[1] = JSON.stringify('1.1'); });
-  set.data = set.data.filter((row) => row[0] !== 'payoutRatesSet');
   s.ctx.Db.clearCache();
-
-  const snap = ok(s.call(token, 'snapshot', {}));
+  const C = s.ctx.Calc, snap = ok(s.call(token, 'snapshot', {}));
   assert.ok(s.book.getSheetByName('Payouts'), 'the Payouts tab is added');
-  const shop = snap.tables.Channels.find((c) => c.isShop);
-  const swiggy = snap.tables.Channels.find((c) => c.name === 'Swiggy');
-  assert.equal(swiggy.gstOnFeesPct, 18, 'delivery channels get the editable 18% default');
-  assert.equal(shop.gstOnFeesPct, 0);
-
-  // A member types the statement; deductions typed without a minus are stored as minus
-  const users = snap.users;
-  const tb = ok(s.call(null, 'login', { userId: users[1].id, pin: '2222' })).token;
-  const rec = { channelId: swiggy.id, fromDate: '2026-11-25', toDate: '2026-12-04', payoutDate: '2026-12-06',
-    customerPaid: '10,000', commission: '2000', paymentCharges: '-200', complaints: 50, gstDeduct: 0, tds: '10', gst18: 396, ads: '300', other: '-45.5', bankAmount: 6998.5, note: '=HYPERLINK("x")' };
-  const p = ok(s.call(tb, 'save', { table: 'Payouts', record: rec })).changes.Payouts[0];
-  assert.equal(p.customerPaid, 10000);
-  assert.equal(p.commission, -2000);
-  assert.equal(p.complaints, -50);
-  assert.equal(p.gst18, -396);
-  assert.equal(p.other, -45.5, 'F keeps its sign');
-  assert.equal(s.ctx.Calc.payoutBreakdown(p).net, 6998.5);
-  // The note goes through the same formula-injection guard as every text cell, and comes back as plain text
-  assert.equal(s.ctx.Db.safeText(rec.note), "'" + rec.note);
-  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Payouts[0].note, rec.note);
+  const shop = snap.tables.Channels.find((c) => c.isShop), swiggy = snap.tables.Channels.find((c) => c.name === 'Swiggy');
+  const tb = ok(s.call(null, 'login', { userId: snap.users[1].id, pin: '2222' })).token;
+  const date = C.addDays(C.todayISO(), -1);
+  const put = (amount, channelId) => s.call(tb, 'apps.money', { date, amounts: [{ channelId: channelId || swiggy.id, amount }] });
+  const list = () => ok(s.call(token, 'snapshot', {})).tables.Payouts;
+  const p = ok(put('1250.50')).changes.Payouts[0];
+  assert.deepEqual([p.amount, p.payoutDate, p.channelId], [1250.5, date, swiggy.id]);
+  ok(put(1300));
+  assert.deepEqual(list().map((x) => [x.id, x.amount]), [[p.id, 1300]], 'typing again corrects it, it is not added twice');
+  assert.equal(ok(put(1300)).changes.Payouts.length, 0, 'nothing changed');
 
   // Mistakes are refused
-  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { channelId: shop.id }) }).ok, false, 'not for the shop');
-  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { toDate: '2026-11-01' }) }).ok, false, 'period backwards');
-  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { customerPaid: '' }) }).ok, false, 'A is needed');
-  assert.equal(s.call(tb, 'save', { table: 'Payouts', record: Object.assign({}, rec, { tds: 'abc' }) }).ok, false, 'not a number');
+  assert.equal(put(100, shop.id).ok, false, 'not for the shop');
+  assert.equal(put('abc').ok, false, 'not a number');
+  assert.equal(put(-5).ok, false, 'never minus');
+  assert.equal(s.call(tb, 'apps.money', { date: C.addDays(C.todayISO(), 1), amounts: [] }).ok, false, 'not in the future');
+  assert.equal(s.call(tb, 'apps.money', { date: 'x', amounts: [] }).ok, false);
 
-  // Logged, and a delete is soft (it can be restored)
+  // Logged; an empty box takes it away softly, and it can be restored
   const audit = JSON.stringify(s.book.getSheetByName('Audit').data);
   assert.ok(audit.includes('Payouts') && audit.includes(p.id));
-  ok(s.call(tb, 'remove', { table: 'Payouts', ids: [p.id] }));
-  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Payouts.length, 0);
+  ok(put(''));
+  assert.equal(list().length, 0);
   assert.ok(s.book.getSheetByName('Payouts').data.some((r) => r.includes(p.id)), 'still in the Sheet, marked deleted');
   ok(s.call(token, 'restore', { table: 'Payouts', id: p.id }));
-  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Payouts.length, 1);
-
-  // The Excel download keeps the Payouts tab (only Users, Sessions and Audit are left out)
-  assert.ok(!s.ctx.PRIVATE_TABS_.includes('Payouts'));
+  assert.equal(list().length, 1);
+  assert.ok(!s.ctx.PRIVATE_TABS_.includes('Payouts'), 'the Excel download keeps the tab');
 });
 
 test('today\'s count: pieces made, sets left, only whole numbers', () => {
@@ -545,7 +527,7 @@ test('Day Sales adds each save; Cash, GPay or both; one sale changed; old days s
   assert.equal(sales().length, 3, 'each save is added, never replaces');
   ok(add([{ channelId: app.id, qty: 4 }]));
   let p = split();
-  assert.deepEqual([p.total, p.cash, p.upi, p.apps, p.open], [590, 350, 120, 120, 0]);
+  assert.deepEqual([p.total, p.cash, p.upi, p.apps, p.open], [470, 350, 120, 0, 0]);
   // what is wrong is refused
   ok(add([{ qty: 1 }], old)); // Cash or GPay is not a must
   ok(s.call(token, 'remove', { table: 'Sales', ids: [sales().find((l) => l.date === old).id] }));
@@ -566,10 +548,10 @@ test('Day Sales adds each save; Cash, GPay or both; one sale changed; old days s
   assert.ok(split(old, old).days[0].changed, 'sales changed after the split: asked to check');
   ok(s.call(token, 'daymoney.save', { days: [{ date: old, upi: null }] }));
   assert.equal(split(old, old).open, 630);
-  assert.equal(split(old, date).total, 630 + 620);
+  assert.equal(split(old, date).total, 630 + 500);
 });
 
-test('online orders on receipts: no money until the app pays; a payout wins', () => {
+test('online orders on receipts: no money until the app pays; an old statement wins', () => {
   const { s, token } = setupServer();
   const C = s.ctx.Calc;
   const t = ok(s.call(token, 'snapshot', {})).tables;
@@ -590,11 +572,12 @@ test('online orders on receipts: no money until the app pays; a payout wins', ()
   assert.ok(!/Amount|Rate|Total/.test(s.ctx.receiptHtml_(r)), 'only items and quantities are printed');
   ok(s.call(token, 'receipt.received', { id: r.id, amount: 105 }));
   m = money();
-  assert.equal(m.money, 105); assert.equal(m.delivery[0].status, 'confirmed');
+  assert.equal(m.money, 105); assert.equal(m.delivery[0].net, 105);
   assert.equal(C.paySplit(s.ctx.calcData_(), date, date).apps, 105);
-  // a payout for those dates already has it: counted once
-  ok(s.call(token, 'save', { table: 'Payouts', record: { channelId: app.id, fromDate: date, toDate: date, payoutDate: date, customerPaid: 500, commission: -100 } }));
-  assert.equal(money().money, 400);
+  // a statement from before 2.9 for those dates already has it: counted once
+  const old = s.ctx.calcData_();
+  old.payouts = [{ id: 'old', channelId: app.id, fromDate: date, toDate: date, payoutDate: date, customerPaid: 500, commission: -100 }];
+  assert.equal(C.salesMoney(old, date, date).money, 400);
   // changing it to a cash receipt moves it to the shop with its prices
   const shop = t.Channels.find((c) => c.isShop);
   const ch = ok(s.call(token, 'receipt.make', { id: r.id, pdf: false, recordSales: true, date, paymentMode: 'Cash', lines: [{ description: 'Idli', menuItemId: item.id, qty: 4, rate: 30 }] }));
@@ -704,10 +687,25 @@ test('one-time purchases over the financial year, from the month the business st
   const biz = { name: 'Example', address: '', extra: '', prefix: 'R-', footer: '' };
   assert.equal(ok(call('settings.save', { business: Object.assign({ start: '2026-12-01' }, biz) })).settings.business.start, '2026-12-01');
   assert.equal(ok(call('settings.save', { business: biz })).settings.business.start, '2026-12-01', 'an older page does not wipe it');
-  const e = ok(call('save', { table: 'Expenses', record: { kind: 'onetime', description: 'Stove', amount: 10000, date: '2026-12-20', months: 1, paidBy: 'cash' } })).changes.Expenses[0];
-  ok(call('onetime.year', { ids: [e.id] }));
-  const got = (m) => C.oneTimeCharges(s.ctx.calcData_().expenses, m).map((c) => c.amount).join();
-  assert.equal(['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'].map(got).join('|'), '|2500|2500|2500|2500|');
+  const buy = (description, amount, months, extra) => ok(call('save', { table: 'Expenses', record: Object.assign({ kind: 'onetime', description, amount, date: '2026-12-20', months, paidBy: 'cash' }, extra) })).changes.Expenses[0];
+  const stove = buy('Gas stove', 36000, 1), bags = buy('Carry bags', 10000, 1), mine = buy('Mixer', 9000, 5);
+  const year = buy('Fridge', 18000, 4, { spreadFrom: '2026-12' }), dep = buy('Shop deposit', 50000, 1);
+  // 2.9: at the first open after the update, purchases are spread by how long they last, once
+  s.book.getSheetByName('Settings').data = s.book.getSheetByName('Settings').data.filter((row) => row[0] !== 'spreadsFitted');
+  s.book.getSheetByName('Settings').data.forEach((row) => { if (row[0] === 'schemaVersion') row[1] = JSON.stringify('2.8'); });
+  s.ctx.Db.clearCache();
+  const spans = () => { const l = ok(call('snapshot', {})).tables.Expenses; return [stove, bags, mine, year, dep].map((e) => { const x = l.find((r) => r.id === e.id); return x.months + ' ' + (x.spreadFrom || ''); }).join('|'); };
+  assert.equal(spans(), '36 2026-12|4 2026-12|5 |36 2026-12|0 ', 'five months was chosen by hand, so it stays');
+  assert.equal(spans(), '36 2026-12|4 2026-12|5 |36 2026-12|0 ');
+  const got = (id, m) => C.oneTimeCharges(s.ctx.calcData_().expenses, m).filter((c) => c.expense.id === id).map((c) => c.amount).join();
+  assert.equal(['2026-11', '2026-12', '2027-04', '2029-11', '2029-12'].map((m) => got(stove.id, m)).join('|'), '|1000|1000|1000|');
+  assert.equal(['2026-12', '2027-03', '2027-04'].map((m) => got(bags.id, m)).join('|'), '2500|2500|');
+  assert.equal(got(dep.id, '2026-12'), '', 'a deposit that comes back is never a cost');
+  // a choice made after that is kept, and the Admin can still take the suggestion
+  ok(call('save', { table: 'Expenses', record: { id: stove.id, months: 1, spreadFrom: '' } }));
+  assert.match(spans(), /^1 \|/);
+  ok(call('onetime.fit', { ids: [stove.id, mine.id] }));
+  assert.equal(spans(), '36 2026-12|4 2026-12|36 2026-12|36 2026-12|0 ');
   const old = { kind: 'onetime', amount: 300, months: 3, date: '2026-12-20' };
   assert.equal(C.spreadOf(old).map((x) => x.month).join(), '2026-12,2027-01,2027-02', 'old entries stay as they were');
 });

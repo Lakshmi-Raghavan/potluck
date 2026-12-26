@@ -31,22 +31,22 @@ What it does:
   - one-time purchases like a stove, which can be spread over several months
 - **Stock**: when you enter sales, packing stock goes down automatically. It is
   costed at the average price you paid (weighted average).
-- **Reports**: a Day view ("today's earning") and a Month view (profit, and each
-  partner's share), each with a plain-words "How was this calculated?".
+- **Reports**: one report for any dates: a day, a few days, a month or the financial
+  year. It starts with the profit or loss and each partner's share, then money received
+  (cash, GPay, each app), what everything cost, what sold, who paid, and day by day.
 - **Receipts**: a neat, till-style PDF receipt (A5, A4 or 80 mm roll) with your
   logo, an optional offer ("Offer at 10% off") and numbers that never repeat. You can also note which boxes and covers you packed it in
   (for stock only; this is never printed). A customer can pay part in cash and part by
   UPI: choose **Cash + UPI**, type one part and the other fills itself. **Remarks** (an advance paid, a balance
   due) are printed below the amount in words. For an online order, choose **Swiggy** or
   **Zomato** as the payment mode: the receipt shows only the items and how many, and
-  the sale has no money until you type what the app paid (on the receipt, or as a
-  payout for many days in Sales › Payouts).
+  the sale has no money. Type what the app pays in Day Sales, on the day it comes.
 - **Items made from another** (Podi Idli and Sambar Idli from Idli): in the menu item,
   set **Count** to "From Idli". Selling them takes from Idli's count, so you type the
   count only once.
 - **Home dashboard** with search, the money at a glance and partner photos.
-- **App payouts** (Swiggy, Zomato or any app that pays you later): type the
-  statement, see it checked, and get confirmed or estimated money in every report.
+- **Money from apps** (Swiggy, Zomato or any app that pays you later): type the one
+  amount that reached you, on the day it came. It is added to that day's direct sales.
 - **History first**: tapping an expense, bill, income or stock item shows its
   log (every entry, newest first, with who entered it). Editing starts from there.
 - **Download everything** as an Excel file, plus an optional weekly backup.
@@ -274,8 +274,7 @@ Good to know:
    hide it. The "Make a receipt" button stays.
 5. **Any sales channels, up to 10.** Each one is **Direct** (the money comes
    straight to you: counter, Instagram, WhatsApp, phone orders, with an optional
-   fee %) or **Platform / app** (an app that pays you later with a statement,
-   with the payout and estimate rates). In More › Sales channels the Admin adds,
+   fee %) or **Platform / app** (an app that pays you later). In More › Sales channels the Admin adds,
    renames, reorders (the arrows), switches off and removes channels. A channel
    that already has sales can only be switched off, so past reports stay right.
    The Admin also gets **+ Add channel** under Day Sales. New businesses start
@@ -305,10 +304,10 @@ offer columns to Receipts. Old receipts still say "Discount".
    - three coloured tiles (Sales, Expenses, Profit) with a **Today / This week /
      This month** switch
    - a sales line chart (7 or 30 days)
-   - sales by channel, marked Confirmed or Estimate for Swiggy and Zomato
+   - sales by channel
    - each partner's share this month
    - the latest entries ("View all" opens **Every entry**)
-   - quick buttons: Add Sales, Add Expense, Add Stock Purchase, Add Payout
+   - quick buttons: Add Sales, Add Expense, Add Stock Purchase, App Money
    - a "Busiest days" grid
    - the low-stock warning
 
@@ -319,28 +318,11 @@ offer columns to Receipts. Old receipts still say "Discount".
    one for anyone (**More › People**). The phone shrinks it to a small 128 × 128
    picture before sending, and it is kept in the private Sheet. See
    "Why not the Gmail photo?" below.
-3. **Swiggy and Zomato payouts** (**Sales › Payouts**, or **Add Payout** on Home).
-   Copy the lines from the payout statement: A (customer paid), commission,
-   payment collection, C, GST deduction, TDS, GST @18%, E (ads) and F (other).
-   PotLuck works out B, D and the net payout as you type and shows them, like
-   the statement. Type the amount that reached the bank, and it tells you if
-   anything doesn't match. You don't need to type minus signs: charges and taxes
-   are always taken off. For F, tap **+ Added** or **− Taken off**.
-4. **Estimates until the payout arrives.** Each delivery app has its usual rates
-   under **More › Sales channels**. Until a payout covering a day is entered,
-   PotLuck estimates that day's delivery money from Day Sales with those rates,
-   and labels it **Estimate**. Once the payout is in, those days show
-   **Confirmed**.
-5. **Month report:** separate **Counter sales** and **Delivery apps** blocks, the
-   A–F totals for the month, and **Taxes held back (may be claimable — ask your
-   accountant)**, which shows TDS, GST deduction and GST @18%. PotLuck only adds
-   up what the statements say; it does not work out tax.
+3. **Money from Swiggy and Zomato.** Version 1.2 had a line-by-line payout statement
+   and estimates. Since 2.9 you only type the amount received; see section 6.
 
-Updating from 1.1 is safe. The first time anyone opens 1.2, PotLuck adds a
-**Payouts** tab, a **photo** column in Users and four rate columns in Channels. It
-sets "GST on fees" to 18% for Swiggy and Zomato; all other rates start at 0.
-**Please copy your real rates from a recent statement** (More › Sales channels ›
-Swiggy) so the estimates are close.
+Updating from 1.1 is safe. The first time anyone opens the new version, PotLuck adds
+what is missing to the Sheet and keeps everything that is there.
 
 #### Why not the Gmail photo?
 
@@ -613,15 +595,21 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
 - **Sales line**: gross = quantity × price; commission = gross × channel %;
   net = gross − commission. Each line keeps the price and commission % it was
   saved with, so changing a price later never changes old sales.
-- **Today's earning** = net sales + other income − everyday expenses − packing
-  used today. *Before rent and other monthly costs.*
-- **Monthly profit** = net sales + other income − everyday expenses − packing used
-  − monthly bills − this month's part of one-time purchases.
-- **One-time purchase spread over N months**: amount ÷ N each month. By default it
-  is spread over the financial year, 1 April to 31 March; in the first year from the
-  month the business started (More › Business details, or the month of the first
-  sale). If you choose the number of months yourself, it starts in the purchase month. The last month takes any paisa left over from rounding
-  (₹10,000 over 3 months = ₹3,333.33 + ₹3,333.33 + ₹3,333.34).
+- **Profit or loss**, for any dates = direct sales + money from apps + other income
+  − everyday expenses − packing used − monthly bills − investments. The Home page and
+  the reports use the same sum.
+- **Bills and investments are shared by days.** They belong to a month, and each day of
+  that month carries an equal part. Days always add up exactly to weeks and months.
+- **Investments (one-time purchases)** count over the months they are useful. PotLuck
+  suggests this from the name, and you can always choose something else:
+  - machines, furniture, fittings: 36 months; vessels and tools: 24 months; licences and
+    insurance: 12 months. These run on into the next financial years.
+  - things that get used up, machines or tools under ₹2,000, and anything it does not
+    know: till 31 March.
+  - deposits and advances that come back: never a cost.
+  - They start in the purchase month, or the month the business started if that is later
+    (More › Business details, or the month of the first sale). The last month takes any
+    paisa left over from rounding.
 - **Packing stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,
   then use from sales, then adjustments. Running balances are never stored, so
@@ -648,28 +636,10 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
 - **Damaged or wasted stock** (a minus adjustment) counts as packing used. A recount
   that finds extra pieces brings that cost back. This way, what you paid for
   packing always equals packing used plus what is still on the shelf.
-- **Swiggy / Zomato payout**: Net payout = A + B + C + D + E + F, where
-  B = commission + payment collection and D = GST deduction + TDS + GST @18%.
-  Commission, payment collection, C, GST deduction, TDS, GST @18% and E are always
-  stored as minus amounts (typing 1,770 or −1,770 gives the same result). F keeps
-  the sign you choose. A is always plus.
-  - Example: A ₹5,900, commission −₹1,770, GST @18% −₹318.60, TDS −₹59, F −₹10.
-    B = −₹1,770; D = −₹377.60; net = ₹3,742.40.
-- **Estimate (no payout yet)**, from that day's delivery sales and the app's rates:
-  commission = each line's own commission %; payment collection = A × payment %;
-  GST @18% = (commission + payment collection) × GST-on-fees %; TDS = A × TDS %;
-  GST deduction = A × GST-deduction %. Estimates have no C, E or F.
-- **Which days a payout covers**: every day from "period from" to "to". Those
-  days use the payout, not the estimate, so nothing is counted twice. Days with
-  no payout use the estimate.
-- **A payout that crosses two months is split by days.** 28 Nov to 4 Dec is 7
-  days: 3/7 goes to November and 4/7 to December. Every line (A to F) is split
-  the same way, and the parts always add up to the exact payout. (A simpler rule
-  would be "the whole payout belongs to the month it was paid in". It is easier
-  to explain, but a month's profit would then jump around. It is a one-line
-  change if you prefer it.)
-- **Money from sales** = counter sales + delivery money (confirmed payouts +
-  estimates). Today's earning and monthly profit both start from this.
+- **Money from apps** (2.9): the one amount you type counts whole, on the day it came.
+  Items sold on an app are counted for quantity and packing, but bring no money by
+  themselves. Nothing is estimated. Statements typed before 2.9 count as the amount that
+  reached the bank, on the payout date.
 - **Partner shares**: equal by default, custom percentages that must add up
   to 100%, or by amount invested (each partner's money put in ÷ all money put
   in). Only partners share; a login is not a partner unless it is on the
@@ -730,14 +700,10 @@ be changed.
 18. **The dashboard reference image was used for style only**: pastel tiles,
     white space, thin borders, slim dark side menu. The Home drawings (shop front,
     crafts, delivery bag, home kitchen) are original, drawn in code.
-19. **Default payout rates**: only "GST on fees" has a default (18%, as on the
-    statements). Payment collection, TDS and GST deduction start at 0, because
-    they differ by app and by restaurant. Copy them from a real statement.
-20. **Anyone can add or change a payout** (like any other entry). Only the Admin
-    changes the rates, like commission.
-21. **A payout must have a period of at most 92 days** and an amount for A. If
-    two payouts for the same app cover the same days, the form warns you; both
-    would be counted.
+19. **Money from apps has no rates or fees** (2.9). The old columns stay in the Sheet,
+    so nothing typed before is lost.
+20. **Anyone can add or change an app amount** (like any other entry).
+21. **One amount for each app and day.** Typing it again corrects it.
 22. **Photos are stored as small JPEG pictures in the Users tab**. They are
     never copied to the activity log (it just says "(photo)"), and Users is never
     included in the Excel download. Login shows initials only, because the login
@@ -899,9 +865,9 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `src/Index.html`, `Styles.html` | The page and its look. |
 | `src/AppCore.html` | App frame: login, setup wizard, navigation, saving with Undo, Home. |
 | `src/AppEntry.html` | Sales, Expenses, Monthly bills, Stock screens. |
-| `src/AppReports.html` | Day and Month reports, receipts. |
+| `src/AppReports.html` | The money report for any dates, receipts. |
 | `src/AppMore.html` | More tab and the Admin settings. |
-| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (app payouts), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change), `brand.test.js` (logo), `release.test.js` (releases and the guide). |
+| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (money from apps, reports, spreads), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change), `brand.test.js` (logo), `release.test.js` (releases and the guide). |
 | `dev/` | Local preview server and Google stand-ins (never deployed). |
 | `docs/TESTING.md` | Manual test checklist for phones and laptops. |
 | `docs/SETUP-GUIDE.md`, `docs/FAMILY-CARD.md`, `docs/guide/` | The step-by-step setup guide, the one-page family card, and their pictures (from the local preview, made-up names). |

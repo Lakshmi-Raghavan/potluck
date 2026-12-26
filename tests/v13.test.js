@@ -255,12 +255,12 @@ test('channels: removing one that has sales is refused (switch it off instead); 
   assert.equal(sales.length, 1);
 });
 
-test('payouts are for platforms only, whatever the channel is called', () => {
+test('app money is for platforms only, whatever the channel is called', () => {
   const { s, token } = setup();
   const ig = ok(s.call(token, 'save', { table: 'Channels', record: { name: 'Instagram', commissionPct: 0 } })).changes.Channels[0];
   const amazon = ok(s.call(token, 'save', { table: 'Channels', record: { name: 'Amazon', kind: 'platform', commissionPct: 15 } })).changes.Channels[0];
-  const base = { fromDate: '2026-12-01', toDate: '2026-12-07', payoutDate: '2026-12-09', customerPaid: 1000, commission: 150, bankAmount: 850 };
-  assert.match(s.call(token, 'save', { table: 'Payouts', record: Object.assign({ channelId: ig.id }, base) }).error, /only for apps and platforms/);
+  const base = { payoutDate: '2026-12-09', amount: 850 };
+  assert.match(s.call(token, 'save', { table: 'Payouts', record: Object.assign({ channelId: ig.id }, base) }).error, /only for apps/);
   ok(s.call(token, 'save', { table: 'Payouts', record: Object.assign({ channelId: amazon.id }, base) }));
 });
 

@@ -13,18 +13,11 @@
       h('div', { class: 'card-head' }, h('h2', { text: title }), aside ? h('span', { class: 'num', text: aside }) : null), children);
   }
   function amountClass(v) { return v < 0 ? 'bad' : 'good'; }
-  function totalRow(label, v) {
-    return h('div', { class: 'kv total big' }, h('span', { text: label }), h('span', { class: 'num ' + amountClass(v), text: money(v) }));
-  }
-  /** The headline of a report: three pastel tiles, as on Home (money from sales, money spent, profit). */
-  function figureTiles(r, spent, spentSub, label, note) {
-    var loss = r.profit !== undefined ? r.profit < 0 : r.earning < 0, v = r.profit !== undefined ? r.profit : r.earning;
-    return h('section', { class: 'report-tiles', 'aria-label': label },
-      h('div', { class: 'tiles' },
-        A.tile('blue', 'sales', 'Sales', money(r.salesMoney), A.sold(r.plates)),
-        A.tile('peach', 'wallet', 'Expenses', money(spent), spentSub),
-        A.tile('yellow', 'chart', (loss ? 'Loss' : label), money(v), note, loss ? 'bad' : '')));
-  }
+  /** An amount without the ₹, so four columns fit on a phone. */
+  function plain(v) { return money(Math.abs(v)).replace('₹', ''); }
+  function signed(v) { return (v < 0 ? '−' : '') + plain(v); }
+  /** "Loss ₹200.00" or "₹200.00". */
+  function result(v) { return (v < 0 ? 'Loss ' : '') + money(Math.abs(v)); }
 
   /** "Parcel box: 40 used with sales, 2 packing used (receipt R-0007), 1 damaged/wasted" */
   function packingRows(packing) {
@@ -42,54 +35,155 @@
   A.route('reports', {
     title: 'Reports', live: true,
     render: function (p) {
-      var view = p.view || 'day';
-      var tabs = A.seg([{ value: 'day', label: 'Day' }, { value: 'month', label: 'Month' }, { value: 'home', label: 'Taken home' }], view, function (v) { go('reports', { view: v, date: p.date, month: p.month }, { replace: true }); });
-      if (view === 'home') return h('div', null, tabs, homeView(p.from || A.today(), p.to || p.from || A.today()));
-      return h('div', null, tabs, view === 'month' ? monthView(p.month || Calc.monthOf(A.today())) : dayView(p.date || A.today()));
+      var home = p.view === 'home', t = A.today(), from = p.from, to = p.to;
+      // links from before 2.9: one day, or one month
+      if (!from && p.view === 'month') { from = (p.month || Calc.monthOf(t)) + '-01'; to = monthEnd(from); }
+      if (!from) from = to = p.date || t;
+      to = to || from;
+      if (to > t && from <= t) to = t;
+      var tabs = A.seg([{ value: 'all', label: 'Money report' }, { value: 'home', label: 'Taken home' }], home ? 'home' : 'all', function (v) { go('reports', { view: v, from: from, to: to }, { replace: true }); });
+      return h('div', { class: 'wide' }, tabs, home ? homeView(from, to) : rangeView(from, to));
     }
   });
+  function monthEnd(d) { return Calc.monthOf(d) + '-' + ('0' + Calc.daysInMonth(Calc.monthOf(d))).slice(-2); }
 
-  /** Direct sales, then each app or platform (confirmed by a payout, or estimated), as report sections. */
-  function salesBlocks(m, opts) {
-    opts = opts || {};
-    var out = [];
-    var counter = m.counter;
-    out.push(section('Direct sales', counter.channels.length ? [
-      counter.channels.map(function (c) { return A.listItem(c.name, A.sold(c.qty) + (c.commission ? ', less ' + money(c.commission) + ' fees' : ''), money(c.net)); }),
-      kv('Direct sales', money(counter.net), 'total')
-    ] : h('p', { class: 'muted', text: 'No counter sales.' })));
-    if (m.delivery.length) {
-      out.push(section('Apps and platforms', [
-        m.delivery.map(function (d) {
-          var bits = [A.sold(d.plates) + '.'];
-          if (d.payouts) bits.push('Confirmed by payouts: ' + money(d.confirmed.net) + '.');
-          if (d.estimatedPlates) bits.push('Estimate for ' + A.sold(d.estimatedPlates) + ' with no payout yet: ' + money(d.estimated.net) + '.');
-          return h('div', { class: 'item static' },
-            h('div', { class: 'grow' }, h('div', { class: 'title block-head' }, h('span', { text: d.name }), A.ui.statusPill(d.status)), h('div', { class: 'meta', text: bits.join(' ') })),
-            h('div', { class: 'num right', text: money(d.net) }));
-        }),
-        kv('Apps and platforms, after fees and taxes', money(m.deliveryTotal.net), 'total'),
-        h('p', { class: 'card-note', text: 'Confirmed means a payout statement was entered for those days. Estimate means PotLuck worked it out from Day Sales and the usual rates (More › Sales channels). Enter payouts under Sales › Payouts.' })
-      ]));
-      if (opts.full) {
-        out.push(section('App statements, A to F', [
-          A.ui.statementRows(m.deliveryTotal, { netLabel: 'Net from apps and platforms' }),
-          h('p', { class: 'card-note', text: 'All apps and platforms together, confirmed and estimated. Estimates have no C, E or F; those come only from real statements.' })
-        ]));
-        var t = m.deliveryTotal;
-        out.push(section('Taxes held back (may be claimable — ask your accountant)', [
-          kv('TDS', money(Math.abs(t.tds))),
-          kv('GST deduction', money(Math.abs(t.gstDeduct))),
-          kv('GST @18% on fees', money(Math.abs(t.gst18))),
-          h('p', { class: 'card-note', text: 'These are what the apps held back, as typed from the statements (estimated where no payout is entered yet). PotLuck does not work out tax.' })
-        ]));
-      }
+  /** Any dates: tap a period, choose a month, type two dates, or step back and forward. */
+  function periodPicker(view, from, to) {
+    var t = A.today(), first = t.slice(0, 8) + '01', prev = Calc.addMonths(Calc.monthOf(t), -1) + '-01', yest = Calc.addDays(t, -1);
+    var fy = (Number(t.slice(0, 4)) - (Number(t.slice(5, 7)) < 4 ? 1 : 0)) + '-04-01';
+    function open(a, b) { go('reports', { view: view, from: a, to: b }, { replace: true }); }
+    var f = A.dateInput(from), e = A.dateInput(to);
+    f.addEventListener('change', function () { if (f.value) open(f.value, to < f.value ? f.value : to); });
+    e.addEventListener('change', function () { if (e.value) open(from > e.value ? e.value : from, e.value); });
+    var wholeMonth = from.slice(8) === '01' && Calc.monthOf(from) === Calc.monthOf(to) && (to === monthEnd(from) || (to === t && from !== to));
+    var ms = A.monthSelect(wholeMonth ? Calc.monthOf(from) : '', { back: 36, empty: 'Choose a month' });
+    ms.addEventListener('change', function () { if (ms.value) open(ms.value + '-01', monthEnd(ms.value + '-01')); });
+    function step(dir) {
+      if (wholeMonth) { var m = Calc.addMonths(Calc.monthOf(from), dir) + '-01'; return open(m, monthEnd(m)); }
+      var n = Calc.daysBetween(from, to) * dir;
+      open(Calc.addDays(from, n), Calc.addDays(to, n));
     }
-    return out;
+    var word = wholeMonth ? 'month' : from === to ? 'day' : 'dates';
+    var quick = [['Today', t, t], ['Yesterday', yest, yest], ['Last 7 days', Calc.addDays(t, -6), t], ['This month', first, t], ['Last month', prev, monthEnd(prev)], ['Financial year', fy, t]];
+    var isQuick = quick.some(function (q) { return from === q[1] && to === q[2]; });
+    function arrow(dir) {
+      var off = dir > 0 && to >= t;
+      return h('button', { type: 'button', class: 'x-btn', disabled: off ? 'disabled' : null, 'aria-label': (dir > 0 ? 'Next ' : 'Previous ') + word, onclick: function () { step(dir); } }, A.icon(dir > 0 ? 'right' : 'left'));
+    }
+    return h('section', { class: 'card report-pick' },
+      h('div', { class: 'pick-now' }, arrow(-1), h('b', { text: wholeMonth ? fmonth(Calc.monthOf(from)) : periodName(from, to) }), arrow(1)),
+      h('div', { class: 'chips' }, quick.map(function (q) {
+        var on = from === q[1] && to === q[2];
+        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: q[0], onclick: function () { open(q[1], q[2]); } });
+      })),
+      h('details', { class: 'cost-group', open: isQuick ? null : 'open' }, h('summary', null, h('span', { text: 'Other dates, or a whole month' })),
+        h('div', { class: 'pick-dates' }, A.field('From', f), A.field('To', e), A.field('A whole month', ms))));
   }
-  function salesMoneyLines(m) {
-    return [kv('Direct sales', money(m.counter.net)),
-      m.delivery.length ? kv('+ Apps and platforms, after fees and taxes', money(m.deliveryTotal.net)) : null];
+  function periodName(from, to) { return from === to ? fdate(from) : fdate(from) + ' to ' + fdate(to); }
+
+  /** The money report for any dates: the result and each partner's share first, then where every rupee came from and went. */
+  function rangeView(from, to) {
+    var r = Calc.rangeReport(A.calcData(), from, to, A.partners(), A.S.settings.shareMode, A.ledger());
+    var t = r.totals, loss = t.profit < 0, pay = r.pay, direct = r.money.counter, one = from === to;
+    var people = whoPaid(from, to), inv = r.invested;
+    var quiet = r.money.delivery.filter(function (d) { return d.plates && !d.net; });
+    function rows(list, none) { return list.length ? list : h('p', { class: 'muted', text: none }); }
+
+    var answer = h('section', { class: 'card report-answer' + (loss ? ' is-loss' : '') },
+      h('div', { class: 'muted small', text: periodName(from, to) }),
+      h('h2', { text: loss ? 'Loss' : t.profit > 0 ? 'Profit' : 'No profit, no loss' }),
+      h('div', { class: 'report-big num ' + amountClass(t.profit), text: money(Math.abs(t.profit)) }),
+      kv('Money received', money(t.income)), kv('All costs', '−' + money(t.spent)));
+
+    var shares = section(loss ? 'How the loss is shared' : 'How the profit is shared', r.shares.length ? [
+      r.shares.map(function (s) {
+        return h('div', { class: 'kv share-row' }, h('span', { text: s.name + ' (' + s.pct + '%)' }), h('span', { class: 'num strong ' + amountClass(s.amount), text: money(Math.abs(s.amount)) }));
+      }),
+      kv(loss ? 'Total loss' : 'Total profit', money(Math.abs(t.profit)), 'total'),
+      h('p', { class: 'card-note', text: 'Shared ' + A.shareModeText(A.S.settings.shareMode) + '. A few paise left over from rounding go to the last partner.' })
+    ] : h('p', { class: 'muted', text: 'No partners are set. The Admin adds them in More › Partners & profit share.' }));
+
+    var received = section('Money received', [
+      rows([
+        pay.cash ? kv('Cash', money(pay.cash)) : null,
+        pay.upi ? kv('GPay / UPI', money(pay.upi)) : null,
+        pay.card ? kv('Card', money(pay.card)) : null,
+        pay.open ? h('div', { class: 'kv warn-text' }, h('span', { text: 'Cash or GPay not said' }), h('span', { class: 'num', text: money(pay.open) })) : null,
+        direct.commission ? kv('Less fees', '−' + money(direct.commission)) : null,
+        direct.net ? kv('Direct sales', money(direct.net), 'total') : null,
+        r.money.delivery.filter(function (d) { return d.net; }).map(function (d) { return kv(d.name, money(d.net)); }),
+        r.otherIncome.map(function (o) { return kv(o.description, money(o.amount)); })
+      ].filter(function (x) { return x && (!Array.isArray(x) || x.length); }), 'No money received.'),
+      t.income ? kv('Total received', money(t.income), 'total big') : null,
+      quiet.length ? h('p', { class: 'card-note', text: quiet.map(function (d) { return d.name + ': ' + A.sold(d.plates); }).join(', ') + '. No amount received from them in these dates yet.' }) : null,
+      pay.open ? h('button', { class: 'btn block mt', type: 'button', text: 'Split into cash and GPay', onclick: function () { go('sales', { view: 'table', from: from, to: to }); } }) : null
+    ], money(t.income));
+
+    function group(label, total, list) {
+      if (!total && !list.length) return null;
+      return h('details', { class: 'cost-group' }, h('summary', null, h('span', { text: label }), h('span', { class: 'num strong', text: money(total) })), list);
+    }
+    var costs = section('What everything cost', [
+      t.spent ? [
+        group('Everyday expenses', t.everyday, r.everydayGroups.map(function (g) {
+          return A.listItem(g.name, g.count > 1 ? g.count + ' times' : '', money(g.amount), function () { go('log.group', { kind: 'everyday', what: g.name, from: A.here() }); });
+        })),
+        group('Packing used', t.packing, packingRows(r.packing)),
+        group('Monthly bills', t.bills, r.bills.map(function (b) { return kv(b.name, money(b.amount), 'sub'); })),
+        group('Investments, this period\'s part', t.oneTime, r.oneTime.filter(function (c) { return c.amount; }).map(function (c) {
+          return A.listItem(c.expense.description, money(c.expense.amount) + ', ' + (c.from === c.to ? fmonth(c.from) : fmonth(c.from) + ' to ' + fmonth(c.to)), money(c.amount),
+            function () { go('entry.view', { table: 'Expenses', id: c.expense.id, from: A.here() }); });
+        })),
+        kv('Total costs', money(t.spent), 'total big'),
+        h('p', { class: 'card-note', text: 'Tap a line to see what is in it. Bills and investments are shared by days, so one day carries only its own part of the rent.' })
+      ] : h('p', { class: 'muted', text: 'No costs.' })
+    ], money(t.spent));
+
+    var sold = section('What sold', r.items.length ? [
+      r.items.map(function (i) { return kv(i.name + (i.sets || i.pieces ? ' × ' : '') + [i.sets ? qty(i.sets) : '', i.pieces ? A.piecesText(i.pieces) : ''].filter(Boolean).join(' + '), money(i.net)); }),
+      r.money.delivery.length ? h('p', { class: 'card-note', text: 'Items sold on apps are in the number, but not in the money. What the apps paid is under Money received.' }) : null
+    ] : h('p', { class: 'muted', text: 'No sales.' }), A.sold(r.money.plates));
+
+    var paid = section('Who paid', people.length ? [
+      people.map(function (x) { return kv(A.payerName(x.id), money(x.amount)); }),
+      kv('Total paid out', money(people.reduce(function (a, x) { return a + Calc.toPaise(x.amount); }, 0) / 100), 'total'),
+      h('p', { class: 'card-note', text: 'The full amounts paid in these dates: expenses, bills (on the 1st of the month), investments and packing bought. This is not the same as costs, where an investment counts a little each month.' })
+    ] : h('p', { class: 'muted', text: 'Nothing was paid in these dates.' }));
+
+    var invest = inv.put || inv.deposits ? section('Investments so far', [
+      kv('Put in, up to ' + fdate(to), money(inv.put)), kv('Counted as cost so far', money(inv.used)), kv('Still to be counted', money(inv.left), 'total'),
+      inv.deposits ? kv('Deposits that come back', money(inv.deposits)) : null,
+      A.isAdmin() ? h('button', { class: 'btn block mt', type: 'button', text: 'See how each one is spread', onclick: function () { go('fix.payer', { from: A.here() }); } }) : null
+    ]) : null;
+
+    var parts = r.parts.filter(function (x) { return x.income || x.spent; }).reverse();
+    var each = parts.length ? section(r.byMonth ? 'Month by month' : 'Day by day', [
+      h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
+        h('thead', null, h('tr', null, h('th', { scope: 'col', text: r.byMonth ? 'Month' : 'Date' }), h('th', { scope: 'col', class: 'num', text: 'Received' }), h('th', { scope: 'col', class: 'num', text: 'Costs' }), h('th', { scope: 'col', class: 'num', text: 'Profit' }))),
+        h('tbody', null, parts.map(function (x) {
+          return h('tr', null,
+            h('th', { scope: 'row' }, h('button', { type: 'button', class: 'row-link', text: r.byMonth ? fmonth(Calc.monthOf(x.from)) : fdate(x.from), onclick: function () { go('reports', { from: x.from, to: x.to }); } })),
+            h('td', { class: 'num', text: plain(x.income) }), h('td', { class: 'num', text: plain(x.spent) }), h('td', { class: 'num strong ' + amountClass(x.profit), text: signed(x.profit) }));
+        })),
+        h('tfoot', null, h('tr', { class: 'st-total' }, h('th', { scope: 'row', text: 'Total' }), h('td', { class: 'num', text: plain(t.income) }), h('td', { class: 'num', text: plain(t.spent) }), h('td', { class: 'num', text: signed(t.profit) }))))),
+      h('p', { class: 'card-note', text: 'In rupees. A minus is a loss. Tap a ' + (r.byMonth ? 'month' : 'date') + ' to see its own report.' })
+    ]) : null;
+
+    var stock = r.closingStock.filter(function (s) { return s.onHand || s.value; });
+    var more = h('details', { class: 'card how' }, h('summary', { text: 'How this is worked out, and stock left' }),
+      h('ol', null,
+        h('li', { text: 'Money received: direct sales, what the apps paid on these dates, and other income: ' + money(t.income) + '.' }),
+        h('li', { text: 'Take away everyday expenses ' + money(t.everyday) + ' and packing used ' + money(t.packing) + '. That leaves ' + result(r.beforeMonthly) + '.' }),
+        h('li', { text: 'Take away these days\' part of the monthly bills ' + money(t.bills) + ' and of the investments ' + money(t.oneTime) + '.' }),
+        h('li', { text: 'What is left is the ' + (loss ? 'loss' : 'profit') + ': ' + money(Math.abs(t.profit)) + '.' })),
+      h('p', { text: 'Packing on the shelf on ' + fdate(to) + ' is worth ' + money(r.closingValue) + '. It is not a cost until it is used.' }),
+      stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub'); }));
+
+    return h('div', null, periodPicker('all', from, to),
+      h('div', { class: 'cols' },
+        h('div', null, answer, shares, received, one ? sold : null),
+        h('div', null, costs, one ? null : sold, paid, invest)),
+      each, more, pdfButton({ view: 'range', from: from, to: to }));
   }
 
   /**
@@ -107,19 +201,11 @@
   }
   function homeView(from, to) {
     var t = A.today();
-    if (from > to) to = from;
     function open(a, b) { go('reports', { view: 'home', from: a, to: b }, { replace: true }); }
-    var f = A.dateInput(from), e = A.dateInput(to), yest = Calc.addDays(t, -1);
-    f.addEventListener('change', function () { if (f.value) open(f.value, to < f.value ? f.value : to); });
-    e.addEventListener('change', function () { if (e.value) open(from > e.value ? e.value : from, e.value); });
     var hm = Calc.homeFood(A.calcData(), from, to), dates = Object.keys(hm.days).sort().reverse();
     return h('div', null,
       h('p', { class: 'muted', text: 'Food you made, did not sell, and took home to eat. It is not a sale, and it does not change your profit or loss.' }),
-      h('div', { class: 'chips' }, [['Today', t, t], ['Yesterday', yest, yest], ['Last 7 days', Calc.addDays(t, -6), t], ['This month', t.slice(0, 8) + '01', t]].map(function (q) {
-        var on = from === q[1] && to === q[2];
-        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: q[0], onclick: function () { open(q[1], q[2]); } });
-      })),
-      h('div', { class: 'inline-fields mt' }, A.field('From', f), A.field('To', e)),
+      periodPicker('home', from, to),
       section('Taken home', hm.total ? [
         hm.days[t] ? h('p', { class: 'muted', text: 'Today is not over. Today\'s part is what is left right now, and it goes down as you enter sales.' }) : null,
         hm.items.map(function (x) { return kv(x.name + ': ' + Calc.setsAndPieces(x.sets, x.loose, x.per), money(x.value)); }),
@@ -130,107 +216,15 @@
       hm.total ? pdfButton({ view: 'home', from: from, to: to }) : null);
   }
 
-  function dayView(date) {
-    var dateIn = A.dateInput(date);
-    dateIn.addEventListener('change', function () { if (dateIn.value) go('reports', { view: 'day', date: dateIn.value }, { replace: true }); });
-    var r = Calc.dayReport(A.calcData(), date, A.ledger());
-    var nav = h('div', { class: 'grid2' },
-      A.iconBtn('btn', 'left', 'Previous day', function () { go('reports', { view: 'day', date: Calc.addDays(date, -1) }, { replace: true }); }),
-      h('button', { class: 'btn', type: 'button', onclick: function () { go('reports', { view: 'day', date: Calc.addDays(date, 1) }, { replace: true }); } }, h('span', { text: 'Next day' }), A.icon('right')));
-    return h('div', { class: 'wide' }, h('div', { class: 'cols' },
-      h('div', null,
-      A.field('Date', dateIn), nav,
-      h('div', { class: 'mt' }, figureTiles(r, Calc.round2(r.everydayTotal + r.packing.total), 'Everyday costs and packing', 'Earning', 'Before rent and other monthly costs.')),
-      section('Summary', [
-        salesMoneyLines(r.money),
-        r.otherTotal ? kv('+ Other income', money(r.otherTotal)) : null,
-        kv('− Everyday expenses', money(r.everydayTotal)),
-        kv('− Packing used', money(r.packing.total)),
-        totalRow("Today's earning", r.earning),
-        h('details', { class: 'how' }, h('summary', { text: 'How was this calculated?' }),
-          h('ol', null,
-            h('li', { text: 'Direct sales: number sold × price, less any fee (' + money(r.money.counter.net) + ').' }),
-            r.money.delivery.length ? h('li', { text: 'Apps and platforms: if a payout covers today, its share for one day; if not, an estimate from today\'s sales less commission, fees and taxes at the usual rates (' + money(r.money.deliveryTotal.net) + ').' }) : null,
-            r.otherTotal ? h('li', { text: 'Add other income: ' + money(r.otherTotal) + '.' }) : null,
-            h('li', { text: 'Take away everyday expenses entered for this date: ' + money(r.everydayTotal) + '.' }),
-            h('li', { text: 'Take away the cost of packing used today. Each piece is costed at the average price you paid for it: ' + money(r.packing.total) + '.' }),
-            h('li', { text: 'Rent, electricity and other monthly bills, and one-time purchases, are NOT taken away here. They are in the Month report.' })))
-      ]), pdfButton({ view: 'day', date: date })),
-      h('div', null,
-      salesBlocks(r.money),
-      r.items.length ? section('What sold', r.items.map(function (i) { return kv(i.name + (i.sets || i.pieces ? ' × ' : '') + [i.sets ? qty(i.sets) : '', i.pieces ? A.piecesText(i.pieces) : ''].filter(Boolean).join(' + '), money(i.net), 'sub'); })) : null,
-      r.otherIncome.length ? section('Other income', [r.otherIncome.map(function (o) { return kv(o.description, money(o.amount), 'sub'); }), kv('Total', money(r.otherTotal))]) : null,
-      section('Everyday expenses', r.everyday.length ? [r.everyday.map(function (e) { return kv(e.description + ' (' + A.paidText(e) + ')', money(e.amount), 'sub'); }), kv('Total', money(r.everydayTotal))] : h('p', { class: 'muted small', text: 'None.' })),
-      section('Packing used', [packingRows(r.packing), r.packing.items.length ? kv('Total', money(r.packing.total)) : null]))));
-  }
-
-  function whoPaid(month) {
+  /** Everything paid out between two dates, by who paid. */
+  function whoPaid(from, to) {
     var by = {};
-    function addp(id, amt) { by[id || 'cash'] = (by[id || 'cash'] || 0) + Calc.toPaise(amt); }
     A.paidEntries().forEach(function (x) {
-      if (Calc.monthOf(x.date) === month) Calc.paidParts(x.r, x.total).forEach(function (p) { addp(A.payerKey(p.id), p.amount); });
+      if (x.date >= from && x.date <= to) Calc.paidParts(x.r, x.total).forEach(function (p) { var k = A.payerKey(p.id) || 'cash'; by[k] = (by[k] || 0) + Calc.toPaise(p.amount); });
     });
     return Object.keys(by).map(function (k) { return { id: k, amount: by[k] / 100 }; }).sort(function (a, b) { return b.amount - a.amount; });
   }
 
-  function monthView(month) {
-    var ms = A.monthSelect(month, { back: 36 });
-    ms.addEventListener('change', function () { go('reports', { view: 'month', month: ms.value }, { replace: true }); });
-    var r = Calc.monthReport(A.calcData(), month, A.partners(), A.S.settings.shareMode, A.ledger());
-    var paid = whoPaid(month);
-    return h('div', { class: 'wide' },
-      h('div', { class: 'cols' },
-      h('div', null,
-      A.field('Month', ms),
-      figureTiles(r, Calc.round2(r.everydayTotal + r.packing.total + r.billsTotal + r.oneTimeTotal), 'With bills and one-time costs', 'Profit', 'After all costs, including monthly bills.'),
-      section('Money in and out', [
-        salesMoneyLines(r.money),
-        r.otherTotal ? kv('+ Other income', money(r.otherTotal)) : null,
-        kv('− Everyday expenses (' + r.everyday.length + ')', money(r.everydayTotal)),
-        kv('− Packing used', money(r.packing.total)),
-        packingRows(r.packing),
-        kv('− Monthly bills', money(r.billsTotal)),
-        r.bills.map(function (b) { return kv(b.name, money(b.amount), 'sub'); }),
-        kv('− One-time purchases (this month\'s part)', money(r.oneTimeTotal)),
-        r.oneTime.map(function (c) { return kv(c.expense.description + ' (part ' + c.part + ' of ' + c.of + ')', money(c.amount), 'sub'); }),
-        totalRow(r.profit < 0 ? 'Loss' : 'Profit', r.profit),
-        h('details', { class: 'how' }, h('summary', { text: 'How was this calculated?' }),
-          h('ol', null,
-            h('li', { text: 'Start with money from sales: direct sales (' + money(r.money.counter.net) + ')' + (r.money.delivery.length ? ' plus the apps and platforms after their fees and taxes (' + money(r.money.deliveryTotal.net) + '). For each app, days covered by an entered payout use the payout (shared out by days when it crosses two months); other days are estimated from Day Sales.' : '.') + (r.otherTotal ? ' Add other income (' + money(r.otherTotal) + ').' : '') }),
-            h('li', { text: 'Take away everyday expenses for the month (' + money(r.everydayTotal) + ').' }),
-            h('li', { text: 'Take away packing used (' + money(r.packing.total) + '). Packing bought but not yet used is not an expense; it is stock still on the shelf.' }),
-            h('li', { text: 'Take away this month\'s bills (' + money(r.billsTotal) + ').' }),
-            h('li', { text: 'Take away this month\'s part of one-time purchases (' + money(r.oneTimeTotal) + '). A big purchase spread over several months is counted a little each month.' }),
-            h('li', { text: 'What is left is the ' + (r.profit < 0 ? 'loss' : 'profit') + ': ' + money(r.profit) + '. It is shared between the partners ' + A.shareModeText(A.S.settings.shareMode) + '. Any paisa left over from rounding goes to the last partner, so the shares add up exactly.' })))
-      ]),
-      section('Partner shares', r.shares.length ? [
-        r.shares.map(function (s) { return h('div', { class: 'kv' }, h('span', { text: s.name + ' (' + s.pct + '%)' }), h('span', { class: 'num ' + amountClass(s.amount), text: money(s.amount) })); }),
-        h('p', { class: 'card-note', text: r.profit < 0 ? 'This month is a loss, so each share is a loss too.' : 'Each partner\'s share of this month\'s profit.' })
-      ] : h('p', { class: 'muted', text: 'No partners are set. The Admin adds them in More › Partners & profit share.' })), pdfButton({ view: 'month', month: month })),
-      h('div', null,
-      salesBlocks(r.money, { full: true }),
-      section('Who paid for things this month', paid.length ? [
-        paid.map(function (x) { return kv(A.payerName(x.id), money(x.amount)); }),
-        h('p', { class: 'card-note', text: 'Everyday expenses, bills, one-time purchases (full amount) and stock bought, by who paid. Kept for a future "return money first" rule; it does not change the shares.' })
-      ] : h('p', { class: 'muted small', text: 'Nothing paid this month.' })),
-      section('Closing stock (information only)', [
-        r.closingStock.filter(function (s) { return s.onHand || s.value; }).map(function (s) {
-          return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub');
-        }),
-        kv('Value on ' + fdate(r.to), money(r.closingValue)),
-        h('p', { class: 'card-note', text: 'Stock on the shelf is not an expense until it is used.' })
-      ]),
-      r.days.length ? section('Day by day (before monthly costs)', [
-        r.days.map(function (d) {
-          return A.listItem(fdate(d.date), 'In ' + money(d.net) + ', spent ' + money(d.spent),
-            h('span', { class: 'num ' + amountClass(d.earning), text: money(d.earning) }),
-            function () { go('reports', { view: 'day', date: d.date }); });
-        }),
-        h('p', { class: 'card-note', text: 'Tap a day to see its full report.' })
-      ]) : null)));
-  }
-
-  // ================================================================== RECEIPTS
   /** The channel receipts are recorded in (the one marked in Sales channels). */
   function receiptChannelName() {
     var c = A.channels(true).filter(function (x) { return x.isShop; })[0] || A.channels()[0];
@@ -417,8 +411,8 @@
         linesBox.classList.toggle('app-mode', !!a);
         offerCard.classList.toggle('hidden', !!a);
         appNote.classList.toggle('hidden', !a);
-        appNote.textContent = a ? 'An online order on ' + a.name + ': the receipt shows only the items and how many. No amounts. When ' + a.name + ' pays, open this receipt and type what you got, or type a payout for those dates in Sales › Payouts.' : '';
-        recordNote.textContent = a ? 'Adds them as ' + a.name + ' sales on the receipt date, with no amount until you type what ' + a.name + ' paid. Reduces stock and today\'s count. So do not type them in Day Sales too.'
+        appNote.textContent = a ? 'An online order on ' + a.name + ': the receipt shows only the items and how many. No amounts. When ' + a.name + ' pays, type the amount in Day Sales, under Received from apps.' : '';
+        recordNote.textContent = a ? 'Adds them as ' + a.name + ' sales on the receipt date, with no amount. Reduces stock and today\'s count. So do not type them in Day Sales too.'
           : 'Adds them as ' + receiptChannelName() + ' sales on the receipt date, reduces stock and takes them off today\'s count. So do not type them in Day Sales too, or they are counted twice. Untick this if you already did.';
       }
       // 2.0: cash change. What the customer handed over, and the change to give back, worked out as you type.
@@ -568,7 +562,7 @@
             var q = l.qty, r = l.rate;
             return h('div', { class: 'rp-line' }, h('span', { text: (String(l.description).trim() || 'Item') + ' × ' + qty(q) }), app ? null : h('span', { class: 'num', text: money(Calc.round2(q * r)) }));
           }) : h('span', { class: 'muted small', text: 'Your lines show here as you type.' })),
-          app ? [kv('Order on', app.name), h('p', { class: 'card-note', text: 'No amounts on this receipt. Type what ' + app.name + ' paid later, on the receipt.' })] : [
+          app ? [kv('Order on', app.name), h('p', { class: 'card-note', text: 'No amounts on this receipt. Type what ' + app.name + ' pays in Day Sales, on the day it comes.' })] : [
           kv('Subtotal', money(t.subtotal)),
           t.discount ? kv(Calc.offerText(o.label, o.type, t.offerValue), '−' + money(t.discount), 'offer-line') : null,
           h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
@@ -735,7 +729,7 @@
           var isVoid = r.status === 'void';
           var app = r.paymentMode === 'App', got = app && r.received !== '' && r.received != null;
           return A.listItem(r.number + (r.customerName ? ' for ' + r.customerName : ''), fdate(r.date) + (app ? ', ' + r.appName : '') + ', made by ' + A.userName(r.createdBy),
-            h('div', { class: 'item-tags' }, app && !got ? h('span', { class: 'pill' + (isVoid ? '' : ' warn'), text: 'Amount not typed' })
+            h('div', { class: 'item-tags' }, app && !got ? h('span', { class: 'pill', text: 'App order' })
               : h('span', { class: 'num' + (isVoid ? ' muted' : ''), style: isVoid ? 'text-decoration:line-through' : null, text: money(app ? r.received : r.total) }), isVoid ? h('span', { class: 'pill bad', text: 'Void' }) : null),
             function () { go('receipt.view', { id: r.id }); });
         })) : A.empty('receipt', 'No receipts yet.')));
@@ -751,8 +745,9 @@
       var offerWords = r.offerType ? Calc.offerText(r.offerLabel, r.offerType, r.offerValue) : 'Discount';
       var app = r.paymentMode === 'App', appCard = null;
       if (app && r.status !== 'void') {
-        // 2.5: what the app paid for this order, typed when it comes. Empty until then.
-        var got = A.moneyInput(r.received !== '' && r.received != null ? r.received : '', { 'aria-label': 'Amount received from ' + r.appName, placeholder: 'Not known yet' });
+        // 2.9: app money is typed once for a day (Received from apps). An amount typed on this receipt before that still counts, and can be changed.
+        var had = Number(r.received) > 0;
+        var got = A.moneyInput(had ? r.received : '', { 'aria-label': 'Amount received from ' + r.appName });
         var keep = h('button', { class: 'btn primary block mt', type: 'button', text: 'Save amount' });
         keep.addEventListener('click', function () {
           var v = got.value.trim(), n = A.parseNum(v);
@@ -761,11 +756,11 @@
           A.track(A.call('receipt.received', { id: r.id, amount: v ? n : '' })).then(function (d) { A.applyChanges(d.changes); A.toast(v ? 'Amount saved' : 'Amount cleared'); A.render(); })
             .catch(function (e) { A.busy(keep, false); A.toastError(e); });
         });
-        var covered = A.rows('Payouts').some(function (p) { return p.channelId === r.appChannelId && r.date >= p.fromDate && r.date <= (p.toDate || p.fromDate); });
-        appCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Amount received from ' + r.appName })),
-          A.field('What ' + r.appName + ' paid for this order (₹)', got), keep,
-          h('p', { class: 'card-note', text: covered ? 'A payout in Sales › Payouts covers this date, so reports use the payout and not this amount.'
-            : 'Leave it empty until you know. You can also type one payout for many days in Sales › Payouts; then reports use that instead.' }));
+        appCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Money from ' + r.appName })),
+          had ? [A.field('What ' + r.appName + ' paid for this order (₹)', got), keep,
+            h('p', { class: 'card-note', text: 'This counts on the receipt date. If you also typed it under Received from apps, empty this box, or it counts twice.' })]
+            : [h('p', { class: 'muted', text: 'When ' + r.appName + ' pays, type the amount on the day it comes.' }),
+              h('button', { class: 'btn block', type: 'button', text: 'Type the amount received', onclick: function () { go('payout.edit', { from: A.here() }); } })]);
       }
       var dl = pdfBtn(r);
       return h('div', { class: r.status === 'void' ? 'is-void' : null },

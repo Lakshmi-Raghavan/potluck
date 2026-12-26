@@ -61,6 +61,20 @@ function checkPaid_(r, total) {
   if (sum !== Calc.toPaise(total)) throw userError_('The parts paid add up to ' + Calc.formatINR(sum / 100) + ', but the total is ' + Calc.formatINR(total) + '.');
   r.paidSplit = parts;
 }
+/** 2.9: give the chosen one-time purchases the spread that fits them. Returns the changed ones. Call inside the lock. */
+function fitSpreads_(user, pick) {
+  var start = Calc.businessStart(getSetting_('business', {}), Db.rows('Sales')), now = Auth.stamp(), upd = [];
+  liveRows_('Expenses').forEach(function (r) {
+    if (r.kind !== 'onetime' || !Calc.isISODate(r.date) || !pick(r, start)) return;
+    var f = Calc.fitSpread(r, start), old = clean_(r);
+    if (r.months === f.months && (r.spreadFrom || '') === f.from) return;
+    r.months = f.months; r.spreadFrom = f.from; r.updatedAt = now; if (user) r.updatedBy = user.id;
+    upd.push(r); auditLater_(user, 'edit', 'Expenses', r.id, old, clean_(r));
+  });
+  Db.update('Expenses', upd);
+  flushAudit_();
+  return upd;
+}
 function payerKey_(id) { return Calc.payerKey(id, Db.rows('Partners'), Db.rows('Users')); }
 
 /** Audit lines are collected and written in one go when the lock is released. */
@@ -116,7 +130,7 @@ var EDIT_RULES_ = {
       if (!existing && liveRows_('Channels').length >= MAX_CHANNELS_) {
         throw userError_('You can have up to ' + MAX_CHANNELS_ + ' sales channels. Remove one you do not use first.');
       }
-      // Direct: the money comes straight to us. Platform: an app that pays out with a statement.
+      // Direct: the money comes straight to us. Platform: an app that pays us later.
       if (r.kind !== 'platform' && r.kind !== 'direct') r.kind = existing ? (Calc.isPlatform(existing) ? 'platform' : 'direct') : 'direct';
       if (r.isShop && r.kind === 'platform') throw userError_('Receipts are recorded in a direct channel (like your counter), not an app.');
       var dupe = liveRows_('Channels').filter(function (c) { return (!existing || c.id !== existing.id) && c.name.trim().toLowerCase() === String(r.name).trim().toLowerCase(); });
@@ -190,11 +204,12 @@ var EDIT_RULES_ = {
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
       need_(r.description, 'what it was for');
       r.amount = money_(r.amount, 'the amount');
-      var m = Math.floor(num_(r.months) || 1);
+      // 0 months: a deposit that comes back (2.9)
+      var m = r.kind === 'onetime' && (r.months === 0 || r.months === '0') ? 0 : Math.floor(num_(r.months) || 1);
       if (r.kind === 'everyday') m = 1;
-      if (m < 1 || m > 120) throw userError_('Spread over 1 to 120 months.');
+      if (m < 0 || m > 120) throw userError_('Spread over 1 to 120 months.');
       r.months = m;
-      if (r.kind === 'everyday' || !r.spreadFrom) r.spreadFrom = '';
+      if (r.kind === 'everyday' || !m || !r.spreadFrom) r.spreadFrom = '';
       else if (!Calc.isMonth(r.spreadFrom)) throw userError_('Please choose the first month again.');
       checkPaid_(r, r.amount);
     }
@@ -254,25 +269,13 @@ var EDIT_RULES_ = {
     }
   },
   Payouts: {
-    fields: ['channelId', 'fromDate', 'toDate', 'payoutDate', 'customerPaid', 'commission', 'paymentCharges', 'complaints',
-      'gstDeduct', 'tds', 'gst18', 'ads', 'other', 'bankAmount', 'note'],
+    fields: ['channelId', 'payoutDate', 'amount', 'note'],
     check: function (r) {
       var ch = byId_('Channels', r.channelId);
-      if (!ch || ch.deleted) throw userError_('Please choose the delivery app.');
-      if (!Calc.isPlatform(ch)) throw userError_('Payouts are only for apps and platforms, not direct sales like ' + ch.name + '.');
-      if (!Calc.isISODate(r.fromDate) || !Calc.isISODate(r.toDate)) throw userError_('Please choose the payout period (from and to).');
-      if (r.toDate < r.fromDate) throw userError_('The period ends before it starts. Please check the dates.');
-      if (Calc.daysBetween(r.fromDate, r.toDate) > 92) throw userError_('A payout period can be at most 92 days.');
-      if (!Calc.isISODate(r.payoutDate)) throw userError_('Please choose the payout date.');
-      // Signs are made safe here too: deductions are always minus, A is plus, F keeps its sign.
-      Calc.PAYOUT_LINES.concat(['bankAmount']).forEach(function (k) {
-        var v = Calc.parseAmount(r[k]);
-        if (isNaN(v) || Math.abs(v) > 1e9) throw userError_('Please check the amounts.');
-        if (Calc.PAYOUT_DEDUCTIONS[k]) v = -Math.abs(v);
-        if (k === 'customerPaid' || k === 'bankAmount') v = Math.abs(v);
-        r[k] = Math.round(v * 100) / 100;
-      });
-      if (!(r.customerPaid > 0)) throw userError_('Please enter A, the total customer paid.');
+      if (!ch || ch.deleted) throw userError_('Please choose the app.');
+      if (!Calc.isPlatform(ch)) throw userError_('This is only for apps, not direct sales like ' + ch.name + '.');
+      if (!Calc.isISODate(r.payoutDate)) throw userError_('Please choose the date.');
+      r.amount = money_(r.amount, 'the amount received');
     }
   },
   UsageRules: {
@@ -983,20 +986,44 @@ function defineCoreHandlers_() {
     });
   });
 
-  /** 2.8: count one-time purchases over their financial year (see Calc.yearSpread): { ids }. */
-  handler_('onetime.year', { admin: true }, function (p, ctx) {
+  /** 2.9: spread one-time purchases by how long they last (see Calc.fitSpread): { ids }. */
+  handler_('onetime.fit', { admin: true }, function (p, ctx) {
     return withLock_(function () {
-      var start = Calc.businessStart(getSetting_('business', {}), Db.rows('Sales')), now = Auth.stamp(), want = {}, upd = [];
+      var want = {};
       (p.ids || []).forEach(function (id) { want[id] = true; });
-      liveRows_('Expenses').forEach(function (r) {
-        if (!want[r.id] || r.kind !== 'onetime') return;
-        var y = Calc.yearSpread(r.date, start), old = clean_(r);
-        r.spreadFrom = y.from; r.months = y.months; r.updatedBy = ctx.user.id; r.updatedAt = now;
-        upd.push(r); auditLater_(ctx.user, 'edit', 'Expenses', r.id, old, clean_(r));
-      });
-      Db.update('Expenses', upd);
-      flushAudit_();
+      var upd = fitSpreads_(ctx.user, function (r) { return want[r.id]; });
       return { changes: { Expenses: upd.map(clean_) } };
+    });
+  });
+
+  /**
+   * 2.9: what the apps paid on one day: { date, amounts: [{ channelId, amount }] }. One amount for each app and
+   * day; a blank one takes it away.
+   */
+  handler_('apps.money', {}, function (p, ctx) {
+    return withLock_(function () {
+      if (!Calc.isISODate(p.date)) throw userError_('Please choose a date.');
+      if (p.date > Calc.todayISO()) throw userError_('The date cannot be in the future.');
+      var user = ctx.user, now = Auth.stamp(), ins = [], upd = [];
+      (p.amounts || []).slice(0, MAX_CHANNELS_).forEach(function (x) {
+        var ch = byId_('Channels', x.channelId);
+        if (!ch || ch.deleted || !Calc.isPlatform(ch)) throw userError_('Please choose the app again.');
+        var amount = x.amount === '' || x.amount === null || x.amount === undefined ? 0 : money_(x.amount, ch.name, true);
+        var mine = liveRows_('Payouts').filter(function (r) { return r.channelId === ch.id && Calc.appDate(r) === p.date; });
+        mine.forEach(function (r, i) {
+          var old = clean_(r);
+          if (amount && !i) { if (Calc.appAmount(r) === amount && mine.length === 1) return; r.amount = amount; r.payoutDate = p.date; } else r.deleted = true;
+          r.updatedBy = user.id; r.updatedAt = now; upd.push(r);
+          auditLater_(user, r.deleted ? 'delete' : 'edit', 'Payouts', r.id, old, r.deleted ? null : clean_(r));
+        });
+        if (amount && !mine.length) {
+          var n = { id: Auth.randomId(), channelId: ch.id, payoutDate: p.date, amount: amount, note: '', createdBy: user.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false };
+          ins.push(n); auditLater_(user, 'create', 'Payouts', n.id, null, clean_(n));
+        }
+      });
+      Db.update('Payouts', upd); Db.insert('Payouts', ins);
+      flushAudit_();
+      return { changes: { Payouts: upd.concat(ins).map(clean_) } };
     });
   });
 

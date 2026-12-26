@@ -50,13 +50,13 @@ clear it at the end.
 - [ ] **Paid by** lists every partner, also one without a login, and Business cash. **Split the
       amount**: ₹10,000, one paid 6000, tap **The rest** for the other. Parts that do not add up
       are refused. The entry and the month report show how much each one paid.
-- [ ] **More › Correct old entries**: move the ticked entries from one person to another; spread
-      old one-time purchases over the financial year.
+- [ ] **More › Correct old entries**: move the ticked entries from one person to another; see how
+      each investment is spread, and tap one to change it.
 - [ ] **Make receipt › Add customer**: three customers side by side, each with their own items and
       payment. Save one: the others stay, also after visiting another screen.
-- [ ] **Expenses › One-time purchase**: **Till 31 March** is chosen; in the first year it starts in
-      the month the business started. ₹10,000 stove over **3** months. The preview
-      says ₹3,333.33 a month and the last month ₹3,333.34.
+- [ ] **Expenses › One-time purchase**: **PotLuck decides** is chosen. Type "Gas stove": 36 months.
+      "Carry bags": till March. "Rent advance": not counted as a cost. ₹10,000 over **Other**,
+      3 months: ₹3,333.33 a month and the last month ₹3,333.34.
 - [ ] **Sales › Other income**: add a catering advance.
 - [ ] **Stock › Usage rules**: set Idli plate → 1 Parcel box. Enter 10 Idli plates in
       Day Sales. On the Stock screen, Parcel box goes down by 10.
@@ -109,9 +109,8 @@ clear it at the end.
 - [ ] Payment mode **Cash + UPI**: type the cash part and the UPI part fills itself (and the
       other way round). The PDF prints both. Sales table adds each to Cash and GPay.
 - [ ] Make a receipt with payment mode **Swiggy**: no rate, offer or total boxes. The PDF
-      shows only items and Qty, and "Order on Swiggy". Receipts says *Amount not typed*.
-      Open it, type what Swiggy paid, Save amount: Reports count it once (a payout for
-      that date wins).
+      shows only items and Qty, and "Order on Swiggy". Its money is typed
+      under **Received from apps**.
 - [ ] More › Menu items › add Podi Idli with **Count: From Idli**. Today's count lists
       only Idli. Selling Podi Idli takes from Idli's count.
 - [ ] Tap **Make receipt (PDF)**. The PDF downloads. Open it:
@@ -189,25 +188,18 @@ clear it at the end.
 - [ ] The Admin can add or remove a photo for someone else (More › People › person).
 - [ ] In the Sheet, the **Audit** tab says "(photo)", not the picture, and has no PIN hashes.
 
-## K. New in 1.2: Swiggy and Zomato payouts
+## K. Money from Swiggy and Zomato, and reports (2.9)
 
-- [ ] As Admin: More › Sales channels › Swiggy. Copy the rates from a real statement
-      (payment collection %, GST on fees %, TDS %, GST deduction %). Save.
-- [ ] Day Sales: type some Swiggy plates. "By channel" shows Swiggy's *customers paid*,
-      *taken off* (an estimate) and *we get*.
-- [ ] Sales › Payouts › **Add payout**. Choose Swiggy and the period. Type each line
-      exactly as on the statement, with or without minus signs. B, D and the net
-      update as you type and match the statement.
-- [ ] Type the bank amount. If it is different, a warning says by how much.
-- [ ] For F, test both **+ Added** and **− Taken off**. On the phone keypad, a typed
-      minus in F also switches to "Taken off".
-- [ ] Save. Sales › Payouts › This month so far now says **Confirmed** (or **Part estimate**).
-- [ ] Reports › Month: **Counter sales** and **Delivery apps** are separate; the A–F
-      totals and **Taxes held back** are shown. Open "How was this calculated?".
-- [ ] Add a payout from 28-Nov to 04-Dec: November and December each get their share
-      (3 days and 4 days). Check both months.
-- [ ] Add a second payout for the same days: the form warns about the overlap.
-- [ ] Tap a payout › **Edit** › change a line › Save. Then delete it and tap **Undo**.
+- [ ] Day Sales: a Swiggy box asks only how many, never a price.
+- [ ] Day Sales › **Received from apps**: type an amount for Swiggy, Save app money. The day's
+      total and Reports go up by exactly that amount. Type it again: it is corrected, not added.
+      Empty the box and save: it is gone.
+- [ ] Sales › **App money** lists every amount. Tap one › Edit, and Delete with **Undo**.
+- [ ] Reports: **Today**, **Last 7 days**, **This month**, **Last month**, the arrows, and
+      **Other dates**. The result, the partner shares, cash, GPay and app money, and each cost
+      add up. In "Day by day" the last line equals the result at the top. Tap a date.
+- [ ] A day without sales shows a **loss**, and how it is shared.
+- [ ] Download the PDF: the same numbers.
 - [ ] Download the Excel file: it has a **Payouts** tab.
 
 ## L. Updating an existing Sheet to 1.2
@@ -215,7 +207,7 @@ clear it at the end.
 - [ ] Back up first (More › Backup › Back up now).
 - [ ] Paste in the new files and deploy a new version. Open the app: everything from
       before is still there. The Sheet has a new **Payouts** tab, Users has a **photo**
-      column and Channels has four rate columns. Swiggy and Zomato show GST on fees 18%.
+      column.
 
 ## M. New in 1.3: logo, offers, channels, wider screens
 
@@ -249,8 +241,7 @@ Home picture:
 Sales channels (as Admin):
 - [ ] **More › Sales channels › Add a channel**: "Instagram", **Direct**. It appears as
       a new column in Day Sales and in "Sales by channel" and "Busiest days" on Home.
-- [ ] Add "Amazon" as **Platform / app**: it shows the payout rates. In **Sales ›
-      Payouts** you can add a payout for Amazon but not for Instagram.
+- [ ] Add "Amazon" as **App**. **Received from apps** has a box for Amazon but not for Instagram.
 - [ ] Use the up/down arrows: the Day Sales columns change order.
 - [ ] Untick **In use** on a channel: it leaves Day Sales and Home, but its old
       sales still count in Reports.

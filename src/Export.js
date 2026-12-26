@@ -100,52 +100,67 @@ function calcData_() {
 }
 
 /**
- * What a Day or Month report prints: { title, sub, sections: [{ title, rows: [[label, amount, 'total' or '']], note }] }.
- * p.view 'home' is the separate report of food taken home (from, to).
+ * What a report prints: { title, sections: [{ title, rows: [[label, amount, 'total' or '']], note }] }.
+ * p: { view: 'range', from, to }, { view: 'day', date } or { view: 'month', month }. 'home' is the separate report of food taken home.
  */
 function reportLayout_(p) {
   if (p.view === 'home') return homeLayout_(p);
-  var month = p.view === 'month', rs = function (n) { return Calc.formatINR(n); }, r;
-  if (month ? !Calc.isMonth(p.month) : !Calc.isISODate(p.date)) throw userError_('Please choose a ' + (month ? 'month.' : 'date.'));
-  var data = calcData_();
-  if (month) {
-    var partners = data.partners.filter(function (x) { return x.active; }).sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
-    r = Calc.monthReport(data, p.month, partners, getSetting_('shareMode', 'equal'));
-  } else r = Calc.dayReport(data, p.date);
-  var when = month ? Calc.formatMonth(p.month) : Calc.formatDate(p.date), out = [];
+  var from = p.from, to = p.to, rs = function (n) { return Calc.formatINR(n); };
+  if (p.view === 'day') from = to = p.date;
+  if (p.view === 'month' && Calc.isMonth(p.month)) { from = p.month + '-01'; to = p.month + '-' + ('0' + Calc.daysInMonth(p.month)).slice(-2); }
+  if (!Calc.isISODate(from) || !Calc.isISODate(to) || from > to) throw userError_('Please choose the dates.');
+  if (Calc.daysBetween(from, to) > 3700) throw userError_('Please choose at most 10 years.');
+  var data = calcData_(), users = Db.rows('Users'), t;
+  var partners = data.partners.filter(function (x) { return x.active; }).sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
+  var r = Calc.rangeReport(data, from, to, partners, getSetting_('shareMode', 'equal'));
+  t = r.totals;
+  var whole = Calc.monthOf(from) === Calc.monthOf(to) && from.slice(8) === '01' && Number(to.slice(8)) === Calc.daysInMonth(Calc.monthOf(to));
+  var kind = from === to ? 'Day report' : whole ? 'Month report' : 'Report';
+  var when = from === to ? Calc.formatDate(from) : whole ? Calc.formatMonth(Calc.monthOf(from)) : Calc.formatDate(from) + ' to ' + Calc.formatDate(to);
+  var loss = t.profit < 0, word = loss ? 'Loss' : 'Profit', out = [];
+  var add = function (title, rows, note) { if (rows.length) out.push({ title: title, rows: rows, note: note || '' }); };
 
-  out.push({ title: 'Sales', rows: r.money.counter.channels.map(function (c) { return [c.name, rs(c.net), '']; })
-    .concat(r.money.delivery.map(function (d) {
-      return [d.name + ', after fees and taxes' + (d.status === 'estimated' ? ' (estimate)' : d.status === 'mixed' ? ' (part estimate)' : ''), rs(d.net), ''];
-    })).concat([['Money from sales', rs(r.salesMoney), 'total']]) });
-  if (r.items.length) {
-    out.push({ title: 'What sold', rows: r.items.map(function (i) {
-      var n = [i.sets ? Calc.formatQty(i.sets) : '', i.pieces ? Calc.formatQty(i.pieces) + (i.pieces === 1 ? ' piece' : ' pieces') : ''].filter(String).join(' + ');
-      return [i.name + (n ? ' x ' + n : ''), rs(i.net), ''];
-    }), note: r.money.delivery.length ? 'For apps, after their commission but before their other charges and taxes. Those are taken off under Sales.' : '' });
-  }
-  if (r.otherTotal) out.push({ title: 'Other income', rows: r.otherIncome.map(function (o) { return [o.description, rs(o.amount), '']; }).concat([['Total', rs(r.otherTotal), 'total']]) });
-  var spent = month ? [['Everyday expenses', rs(r.everydayTotal), '']] : r.everyday.map(function (e) { return [e.description, rs(e.amount), '']; });
-  spent.push(['Packing used', rs(r.packing.total), '']);
-  if (month) {
-    r.bills.forEach(function (b) { spent.push([b.name, rs(b.amount), '']); });
-    r.oneTime.forEach(function (c) { spent.push([c.expense.description + ' (part ' + c.part + ' of ' + c.of + ')', rs(c.amount), '']); });
-  }
-  var spentTotal = Calc.round2(r.everydayTotal + r.packing.total + (month ? r.billsTotal + r.oneTimeTotal : 0));
-  out.push({ title: 'Expenses', rows: spent.concat([['Total', rs(spentTotal), 'total']]) });
+  add('Result', [['Money received', rs(t.income), ''], ['Less all costs', (t.spent ? '-' : '') + rs(t.spent), ''], [word, rs(Math.abs(t.profit)), 'total']]);
+  if (r.shares.length) add(loss ? 'Partner shares of the loss' : 'Partner shares', r.shares.map(function (s) { return [s.name + ' (' + s.pct + '%)', rs(Math.abs(s.amount)), '']; }));
 
-  var word = month ? 'Profit' : 'Earning', base = month ? r.profit : r.earning;
-  var name = function (v) { return v < 0 ? 'Loss' : word; };
-  var sum = [['Money from sales', rs(r.salesMoney), '']];
-  if (r.otherTotal) sum.push(['Add other income', rs(r.otherTotal), '']);
-  sum.push(['Less expenses', (spentTotal ? '-' : '') + rs(spentTotal), '']);
-  sum.push([name(base), rs(base), 'total']);
-  out.push({ title: word, rows: sum, note: month ? '' : 'Before rent and other monthly costs.' });
-  if (month && r.shares.length) {
-    out.push({ title: 'Partner shares', rows: r.shares.map(function (s) { return [s.name + ' (' + s.pct + '%)', rs(s.amount), '']; }) });
+  var got = [], pay = r.pay;
+  if (pay.cash) got.push(['Cash', rs(pay.cash), '']);
+  if (pay.upi) got.push(['GPay / UPI', rs(pay.upi), '']);
+  if (pay.card) got.push(['Card', rs(pay.card), '']);
+  if (pay.open) got.push(['Direct sales, cash or GPay not said', rs(pay.open), '']);
+  if (r.money.counter.commission) got.push(['Less fees on direct sales', '-' + rs(r.money.counter.commission), '']);
+  r.money.delivery.forEach(function (d) { if (d.net) got.push([d.name, rs(d.net), '']); });
+  r.otherIncome.forEach(function (o) { got.push([o.description, rs(o.amount), '']); });
+  add('Money received', got.concat([['Total', rs(t.income), 'total']]));
+
+  add('Costs', r.everydayGroups.map(function (g) { return [g.name + (g.count > 1 ? ' (' + g.count + ' times)' : ''), rs(g.amount), '']; })
+    .concat(t.packing ? [['Packing used', rs(t.packing), '']] : [], r.bills.map(function (b) { return [b.name + ' (monthly bill)', rs(b.amount), '']; }),
+      r.oneTime.map(function (c) { return [c.expense.description + ' (investment)', rs(c.amount), '']; }), [['Total', rs(t.spent), 'total']]),
+    whole ? '' : 'Monthly bills and investments are shared by days.');
+
+  add('What sold', r.items.map(function (i) {
+    var n = [i.sets ? Calc.formatQty(i.sets) : '', i.pieces ? Calc.formatQty(i.pieces) + (i.pieces === 1 ? ' piece' : ' pieces') : ''].filter(String).join(' + ');
+    return [i.name + (n ? ' x ' + n : ''), rs(i.net), ''];
+  }), r.money.delivery.length ? 'Items sold on apps are counted in the number, not in the money. What the apps paid is above.' : '');
+
+  var by = {}, pt = function (e, total) { Calc.paidParts(e, total).forEach(function (x) { var k = Calc.payerKey(x.id, data.partners, users) || 'cash'; by[k] = (by[k] || 0) + Calc.toPaise(x.amount); }); };
+  data.expenses.forEach(function (e) { if (e.date >= from && e.date <= to) pt(e, e.amount); });
+  data.bills.forEach(function (b) { if (b.month + '-01' >= from && b.month + '-01' <= to) pt(b, b.amount); });
+  data.stockPurchases.forEach(function (x) { if (x.date >= from && x.date <= to) pt(x, x.totalCost); });
+  add('Who paid', Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) {
+    var who = data.partners.concat(users).filter(function (x) { return x.id === k || x.userId === k; })[0];
+    return [k === 'cash' ? 'Business cash' : who ? who.name : 'Someone', rs(by[k] / 100), ''];
+  }), 'Full amounts paid out in these dates: expenses, bills (on the 1st), investments and packing bought.');
+
+  var inv = r.invested;
+  if (inv.put || inv.deposits) {
+    add('Investments up to ' + Calc.formatDate(to), [['Put in so far', rs(inv.put), ''], ['Counted as cost so far', rs(inv.used), ''], ['Still to be counted', rs(inv.left), 'total']]
+      .concat(inv.deposits ? [['Deposits that come back', rs(inv.deposits), '']] : []));
   }
-  return { business: getSetting_('business', {}).name || '', title: (month ? 'Month report, ' : 'Day report, ') + when, sub: '', sections: out,
-    file: safeFileName_((month ? 'Month report ' : 'Day report ') + when) + '.pdf' };
+  add(r.byMonth ? 'Month by month' : 'Day by day', r.parts.filter(function (x) { return x.income || x.spent; }).map(function (x) {
+    return [(r.byMonth ? Calc.formatMonth(Calc.monthOf(x.from)) : Calc.formatDate(x.from)) + ': received ' + rs(x.income) + ', costs ' + rs(x.spent), (x.profit < 0 ? 'Loss ' : '') + rs(Math.abs(x.profit)), ''];
+  }));
+  return { business: getSetting_('business', {}).name || '', title: kind + ', ' + when, sub: '', sections: out, file: safeFileName_(kind + ' ' + when) + '.pdf' };
 }
 
 /** Food taken home, on its own: not a sale, and never part of profit or loss. */
@@ -227,7 +242,7 @@ function reportPdfDoc_(L) {
 }
 
 function defineExportHandlers_() {
-  /** A report as a PDF: { view: 'day', date }, { view: 'month', month } or { view: 'home', from, to }. */
+  /** A report as a PDF: see reportLayout_. */
   handler_('report.pdf', {}, function (p) {
     var L = reportLayout_(p);
     var blob = getSetting_('pdfEngine', 'doc') === 'html' ? reportPdfHtml_(L) : reportPdfDoc_(L);

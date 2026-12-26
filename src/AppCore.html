@@ -238,6 +238,13 @@ var App = (function () {
     var u = S.users.filter(function (x) { return x.id === id; })[0];
     return u ? u.name : '—';
   }
+  /** Why a one-time purchase is spread as it is (see Calc.fitSpread). */
+  var LIFE_WORDS = {
+    deposit: 'A deposit or advance: it comes back, so it is not a cost.', used: 'It gets used up, so it counts in this financial year.',
+    yearly: 'It is good for a year, so it counts over 12 months.', tools: 'Vessels and tools last about 2 years, so it runs into the next financial years.',
+    machine: 'Machines and furniture last about 3 years, so it runs into the next financial years.', small: 'A small amount, so it counts in this financial year.',
+    other: 'It counts in this financial year. If it lasts longer, choose 1, 2 or 3 years.'
+  };
   // ---- 2.8: who paid. The partners (with or without a login) and the business cash; before any partner is set, everyone with a login.
   function payerKey(id) { return Calc.payerKey(id, S.tables.Partners, S.users); }
   function payerName(id) {
@@ -1113,8 +1120,8 @@ var App = (function () {
     });
     rows('Payouts').forEach(function (p) {
       var c = byId('Channels', p.channelId);
-      out.push({ kind: 'payout', tone: 'lilac', ico: 'coins', at: p.createdAt, by: p.createdBy, title: (c ? c.name : 'App') + ' payout, ' + (!p.toDate || p.toDate === p.fromDate ? fdate(p.fromDate) : fdate(p.fromDate) + ' to ' + fdate(p.toDate)),
-        right: money(Calc.payoutBreakdown(p).net), go: ['entry.view', { table: 'Payouts', id: p.id }] });
+      out.push({ kind: 'payout', tone: 'lilac', ico: 'coins', at: p.createdAt, by: p.createdBy, title: (c ? c.name : 'App') + ' paid, ' + fdate(Calc.appDate(p)),
+        right: money(Calc.appAmount(p)), go: ['entry.view', { table: 'Payouts', id: p.id }] });
     });
     rows('Receipts').forEach(function (r) { out.push({ kind: 'receipt', tone: 'yellow', ico: 'receipt', at: r.createdAt, by: r.createdBy, title: 'Receipt ' + r.number + (r.status === 'void' ? ' (void)' : ''), right: money(r.total), go: ['receipt.view', { id: r.id }] }); });
     out.sort(function (a, b) { return (b.at || '') < (a.at || '') ? -1 : (b.at || '') > (a.at || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.date || '') > (a.date || '') ? 1 : 0; });
@@ -1347,33 +1354,11 @@ var App = (function () {
     if (kind === 'month') return { from: Calc.monthOf(d) + '-01', to: d };
     return { from: d, to: d };
   }
-  /** Sales money, expenses and profit for a period. A month includes its bills and one-time costs. */
+  /** Money, costs and profit for a period, the same numbers as Reports. */
   function overview(kind) {
-    var d = today(), r = periodRange(kind, d), data = calcData(), led = ledger();
-    var o = { kind: kind, from: r.from, to: r.to, plates: 0, sales: 0, other: 0, spent: 0, profit: 0, monthly: kind === 'month', channels: [] };
-    var chans = {};
-    function addCh(list) {
-      list.forEach(function (c) {
-        var x = chans[c.channelId] = chans[c.channelId] || { channelId: c.channelId, name: c.name, order: c.order, qty: 0, money: 0, status: c.status || '' };
-        x.qty += c.qty; x.money = Calc.round2(x.money + c.money);
-        if (c.status && x.status && c.status !== x.status) x.status = 'mixed'; else if (c.status) x.status = c.status;
-      });
-    }
-    if (kind === 'month') {
-      var m = Calc.monthReport(data, Calc.monthOf(d), partners(), S.settings.shareMode, led);
-      o.plates = m.plates; o.sales = m.salesMoney; o.other = m.otherTotal;
-      o.spent = Calc.round2(m.everydayTotal + m.packing.total + m.billsTotal + m.oneTimeTotal);
-      o.profit = m.profit; o.shares = m.shares; addCh(m.channelMoney);
-    } else {
-      for (var x = r.from; x <= r.to; x = Calc.addDays(x, 1)) {
-        var dr = Calc.dayReport(data, x, led);
-        o.plates += dr.plates; o.sales = Calc.round2(o.sales + dr.salesMoney); o.other = Calc.round2(o.other + dr.otherTotal);
-        o.spent = Calc.round2(o.spent + dr.everydayTotal + dr.packing.total); o.profit = Calc.round2(o.profit + dr.earning);
-        addCh(dr.channelMoney);
-      }
-    }
-    o.channels = Object.keys(chans).map(function (k) { return chans[k]; }).sort(function (a, b) { return a.order - b.order; });
-    return o;
+    var r = periodRange(kind, today()), m = Calc.rangeReport(calcData(), r.from, r.to, partners(), S.settings.shareMode, ledger());
+    return { kind: kind, from: r.from, to: r.to, plates: m.money.plates, sales: m.money.money, other: m.totals.other, spent: m.totals.spent,
+      profit: m.profit, shares: m.shares, channels: m.money.channels };
   }
   /** Money from sales on each day, for the trend line. */
   function dailySales(days) {
@@ -1403,8 +1388,8 @@ var App = (function () {
     ['Today\'s count', 'count made pieces sets left today idli chapati how many', 'count', {}],
     ['Other income', 'income catering advance', 'sales', { view: 'income' }],
     ['Past days', 'sales history days', 'sales', { view: 'days' }],
-    ['App payouts', 'payout payouts swiggy zomato amazon app platform statement bank settlement', 'sales', { view: 'payouts' }],
-    ['Add a payout', 'payout add statement swiggy zomato', 'payout.edit', {}],
+    ['Money from apps', 'payout payouts swiggy zomato amazon app platform bank settlement received', 'sales', { view: 'payouts' }],
+    ['Type what an app paid', 'payout add swiggy zomato received amount', 'payout.edit', {}],
     ['Add an expense', 'expense expenses spend spent bill add', 'expenses', {}],
     ['Everyday expense', 'expense vegetables gas milk groceries', 'expense.everyday', {}],
     ['Monthly bills', 'bill bills rent electricity salary', 'bills', {}],
@@ -1415,9 +1400,8 @@ var App = (function () {
     ['Usage rules', 'usage rules packing per item stock', 'stock.rules', {}],
     ['Make a receipt', 'receipt bill invoice pdf customer', 'receipt.new', {}],
     ['Receipts', 'receipts history pdf void', 'receipts', {}],
-    ['Day report', 'report today earning day', 'reports', { view: 'day' }],
+    ['Report', 'report reports today earning day month profit loss shares cash gpay', 'reports', {}],
     ['Taken home', 'home leftover leftovers left over consumed food cost', 'reports', { view: 'home' }],
-    ['Month report', 'report profit month partners shares', 'reports', { view: 'month' }],
     ['Every entry', 'latest recent entries log all', 'entries', {}],
     [words().items, 'menu items products courses prices swiggy zomato', 'menu', {}],
     ['My photo', 'photo picture avatar profile', 'me', {}],
@@ -1518,8 +1502,8 @@ var App = (function () {
           function (v) { HOME.period = v; render(); }, 'Show the overview for')),
       h('div', { class: 'tiles' },
         tile('blue', 'sales', 'Sales', money(o.sales), sold(o.plates)),
-        tile('peach', 'wallet', 'Expenses', money(o.spent), o.monthly ? 'With bills and one-time costs' : 'Everyday costs and packing'),
-        tile('yellow', 'chart', loss ? 'Loss' : 'Profit', money(o.profit), (o.other ? 'With ' + money(o.other) + ' other income. ' : '') + (o.monthly ? 'So far this month' : 'Before monthly bills'), loss ? 'bad' : '')),
+        tile('peach', 'wallet', 'Expenses', money(o.spent), 'With bills and investments, shared by days'),
+        tile('yellow', 'chart', loss ? 'Loss' : 'Profit', money(Math.abs(o.profit)), (o.other ? 'With ' + money(o.other) + ' other income. ' : '') + 'After all costs', loss ? 'bad' : '')),
       h('p', { class: 'card-note', text: o.kind === 'today' ? 'Today, ' + fdate(o.from) + '.' : fdate(o.from) + ' to ' + fdate(o.to) + '.' }));
   }
   function trendCard() {
@@ -1538,25 +1522,22 @@ var App = (function () {
   function channelsCard(o) {
     var max = Math.max.apply(null, o.channels.map(function (c) { return c.money; }).concat([1]));
     return h('section', { class: 'card dash-card' },
-      cardHead('Sales by channel', viewAll('Report', function () { go('reports', { view: o.kind === 'month' ? 'month' : 'day' }); })),
+      cardHead('Sales by channel', viewAll('Report', function () { go('reports', { from: o.from, to: o.to }); })),
       o.channels.length ? o.channels.map(function (c, i) {
-        var tag = c.status === 'confirmed' ? h('span', { class: 'pill good', text: 'Confirmed' })
-          : c.status === 'estimated' ? h('span', { class: 'pill warn', text: 'Estimate' })
-          : c.status === 'mixed' ? h('span', { class: 'pill warn', text: 'Part estimate' }) : null;
         return h('div', { class: 'ch-row' },
-          h('div', { class: 'ch-top' }, h('b', { text: c.name }), tag, h('span', { class: 'num ch-money', text: money(c.money) })),
+          h('div', { class: 'ch-top' }, h('b', { text: c.name }), h('span', { class: 'num ch-money', text: money(c.money) })),
           h('div', { class: 'ch-bar tone-' + ['blue', 'peach', 'yellow', 'green', 'lilac'][i % 5] }, h('span', { style: 'width:' + Math.max(2, Math.round(c.money / max * 100)) + '%' })),
           h('div', { class: 'muted small', text: sold(c.qty) + ', money we get ' + PERIOD_WORDS[o.kind] }));
       }) : empty('sales', 'No sales ' + PERIOD_WORDS[o.kind] + ' yet.'));
   }
   function partnersCard() {
-    var m = Calc.monthReport(calcData(), Calc.monthOf(today()), partners(), S.settings.shareMode, ledger());
+    var m = overview('month');
     return h('section', { class: 'card dash-card' },
-      cardHead('Partners', viewAll('Shares', function () { go('reports', { view: 'month' }); })),
+      cardHead('Partners', viewAll('Shares', function () { go('reports', { from: Calc.monthOf(today()) + '-01', to: today() }); })),
       m.shares.length ? m.shares.map(function (s) {
         return h('div', { class: 'person-row' }, avatar(userById(s.userId) || { id: s.partnerId, name: s.name }),
           h('div', { class: 'grow' }, h('div', { class: 'title', text: s.name }), h('div', { class: 'muted small', text: qty(s.pct) + '% share' })),
-          h('div', { class: 'right' }, h('div', { class: 'num strong ' + (s.amount < 0 ? 'bad' : ''), text: money(s.amount) }), h('div', { class: 'muted small', text: 'this month' })));
+          h('div', { class: 'right' }, h('div', { class: 'num strong ' + (s.amount < 0 ? 'bad' : ''), text: money(Math.abs(s.amount)) }), h('div', { class: 'muted small', text: (s.amount < 0 ? 'loss' : 'profit') + ' this month' })));
       }) : empty('people', 'No partners yet. The Admin adds them under More › Partners & profit share.'));
   }
   function recentCard() {
@@ -1594,7 +1575,7 @@ var App = (function () {
         return h('button', { type: 'button', class: 'quick tone-' + a[0], onclick: a[3] }, h('span', { class: 'tile-ico' }, icon(a[1])), h('span', { text: a[2] }));
       })));
   }
-  var QUICK_EXTRA = [['lilac', 'coins', 'Add Payout', function () { go('payout.edit', { from: here() }); }]];
+  var QUICK_EXTRA = [['lilac', 'coins', 'App Money', function () { go('payout.edit', { from: here() }); }]];
   function heatCard() {
     var b = busiest(HOME.heat), max = 0;
     Object.keys(b.grid).forEach(function (k) { if (b.grid[k] > max) max = b.grid[k]; });
@@ -1647,7 +1628,7 @@ var App = (function () {
   function dayName(iso) { return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekdayIdx(iso)]; }
 
   // ------------------------------------------------------------- every entry
-  var KIND_LABELS = { sales: 'Sales', payout: 'Payouts', expense: 'Expenses', stock: 'Stock', receipt: 'Receipts', income: 'Income' };
+  var KIND_LABELS = { sales: 'Sales', payout: 'App money', expense: 'Expenses', stock: 'Stock', receipt: 'Receipts', income: 'Income' };
   route('entries', {
     title: 'Every entry', back: 'home', live: true,
     render: function (p) {
@@ -1679,7 +1660,7 @@ var App = (function () {
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
     split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
-    monthSelect: monthSelect, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
+    monthSelect: monthSelect, LIFE_WORDS: LIFE_WORDS, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
     applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, load: load, TOKEN_KEY: TOKEN_KEY,

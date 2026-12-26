@@ -174,26 +174,23 @@ test('monthly profit with all four kinds of expense', () => {
 
   const partners = [{ id: 'u1', name: 'A' }, { id: 'u2', name: 'B' }, { id: 'u3', name: 'C' }, { id: 'u4', name: 'D' }];
   const r = Calc.monthReport(d, '2026-11', partners, 'equal');
-  assert.equal(r.sales.gross, 2450);
-  assert.equal(r.sales.commission, 147);
-  assert.equal(r.sales.net, 2303);
-  assert.equal(r.otherTotal, 100);
-  assert.equal(r.everydayTotal, 300);
+  assert.equal(r.money.counter.net, 1960);
+  assert.equal(r.totals.other, 100);
+  assert.equal(r.totals.everyday, 300);
   assert.equal(r.packing.total, 250); // 50 plates x ₹5
-  assert.equal(r.billsTotal, 1000);
-  assert.equal(r.oneTimeTotal, 3333.33);
-  // Since 1.2, Swiggy money is an ESTIMATED payout: 490 - 147 commission - 26.46 GST @18% on that fee = 316.54.
-  // Counter 1960 + 316.54 + 100 - 300 - 250 - 1000 - 3333.33 = -2506.79 (a loss)
-  assert.equal(r.money.deliveryTotal.net, 316.54);
-  assert.equal(r.profit, -2506.79);
+  assert.equal(r.totals.bills, 1000);
+  assert.equal(r.totals.oneTime, 3333.33);
+  // Since 2.9 plates sold on Swiggy bring no money by themselves: 1960 + 100 - 300 - 250 - 1000 - 3333.33
+  assert.equal(r.money.appsTotal, 0);
+  assert.equal(r.profit, -2823.33);
   const sum = r.shares.reduce((a, s) => a + Calc.toPaise(s.amount), 0);
   assert.equal(sum, Calc.toPaise(r.profit), 'shares add up to the profit exactly');
   assert.equal(r.closingValue, 250);
 
   // December gets the second instalment only
   const dec = Calc.monthReport(d, '2026-12', partners, 'equal');
-  assert.equal(dec.oneTimeTotal, 3333.33);
-  assert.equal(Calc.monthReport(d, '2027-01', partners, 'equal').oneTimeTotal, 3333.34);
+  assert.equal(dec.totals.oneTime, 3333.33);
+  assert.equal(Calc.monthReport(d, '2027-01', partners, 'equal').totals.oneTime, 3333.34);
 });
 
 test("today's earning leaves out monthly bills and one-time purchases", () => {
