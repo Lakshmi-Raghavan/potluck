@@ -63,15 +63,18 @@ var SCHEMA = {
   DayMoney: { cols: { id: 'text', date: 'date', total: 'num', upi: 'num' } },
   OtherIncome: { cols: { id: 'text', date: 'date', description: 'text', amount: 'num' } },
   Expenses: { cols: {
-    id: 'text', date: 'date', kind: 'text', description: 'text', amount: 'num', months: 'num', paidBy: 'text'
+    id: 'text', date: 'date', kind: 'text', description: 'text', amount: 'num', months: 'num', paidBy: 'text',
+    // 2.8: paidBy is a login, a partner (who may have no login), 'cash', or 'split': then paidSplit = [{ id, amount }].
+    // spreadFrom = the first month a one-time purchase is counted in ('' = the month it was bought).
+    paidSplit: 'json', spreadFrom: 'month'
   } },
   BillTemplates: { cols: {
     id: 'text', name: 'text', usualAmount: 'num', startMonth: 'month', endMonth: 'month', paidBy: 'text', active: 'bool'
   } },
-  Bills: { cols: { id: 'text', templateId: 'text', name: 'text', month: 'month', amount: 'num', paidBy: 'text', note: 'text' } },
+  Bills: { cols: { id: 'text', templateId: 'text', name: 'text', month: 'month', amount: 'num', paidBy: 'text', note: 'text', paidSplit: 'json' } },
   StockItems: { cols: { id: 'text', name: 'text', unit: 'text', alertLevel: 'num', active: 'bool' } },
   StockPurchases: { cols: {
-    id: 'text', date: 'date', stockItemId: 'text', qty: 'num', totalCost: 'num', paidBy: 'text', note: 'text'
+    id: 'text', date: 'date', stockItemId: 'text', qty: 'num', totalCost: 'num', paidBy: 'text', note: 'text', paidSplit: 'json'
   } },
   // kind '' = an adjustment (damaged, wasted, recount); kind 'packing' = extra packing used that day (Day Sales)
   StockAdjust: { cols: { id: 'text', date: 'date', stockItemId: 'text', qty: 'num', reason: 'text', kind: 'text' } },
@@ -105,7 +108,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.7';
+var SCHEMA_VERSION = '2.8';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

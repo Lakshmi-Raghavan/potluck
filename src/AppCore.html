@@ -238,6 +238,52 @@ var App = (function () {
     var u = S.users.filter(function (x) { return x.id === id; })[0];
     return u ? u.name : '—';
   }
+  // ---- 2.8: who paid. The partners (with or without a login) and the business cash; before any partner is set, everyone with a login.
+  function payerKey(id) { return Calc.payerKey(id, S.tables.Partners, S.users); }
+  function payerName(id) {
+    var k = payerKey(id);
+    var p = (S.tables.Partners || []).filter(function (x) { return !x.deleted && (x.id === k || (x.userId && x.userId === k)); })[0];
+    return p ? p.name : userName(id);
+  }
+  /** The choices for "Paid by". ids: people already on the entry, kept as choices even if they are not partners. */
+  function payers(ids) {
+    var list = partners().map(function (p) { return { value: p.userId || p.id, label: p.name }; });
+    if (!list.length) list = activeUsers().map(function (u) { return { value: u.id, label: u.name }; });
+    list.push({ value: 'cash', label: 'Business cash (from the takings)' });
+    (ids || []).forEach(function (id) {
+      var k = payerKey(id);
+      if (id && !list.some(function (o) { return payerKey(o.value) === k; })) list.push({ value: id, label: payerName(id) });
+    });
+    return list;
+  }
+  /** "Asha", or for a split "Asha ₹6,000.00, Ravi ₹4,000.00". */
+  function paidText(r) {
+    if (r.paidBy !== 'split') return payerName(r.paidBy);
+    return Calc.paidParts(r).map(function (x) { return payerName(x.id) + ' ' + money(x.amount); }).join(', ');
+  }
+  /** Every entry someone paid for: { table, r, total, date, title }. */
+  function paidEntries() {
+    var out = [];
+    rows('Expenses').forEach(function (r) { out.push({ table: 'Expenses', r: r, total: r.amount, date: r.date, title: r.description }); });
+    rows('Bills').forEach(function (r) { out.push({ table: 'Bills', r: r, total: r.amount, date: r.month + '-01', title: r.name + ', ' + fmonth(r.month) }); });
+    rows('StockPurchases').forEach(function (r) { var s = byId('StockItems', r.stockItemId); out.push({ table: 'StockPurchases', r: r, total: r.totalCost, date: r.date, title: (s ? s.name : 'Stock') + ' × ' + r.qty }); });
+    return out;
+  }
+  /** What one person paid of an entry. */
+  function paidPart(x, id) {
+    var k = payerKey(id);
+    return Calc.paidParts(x.r, x.total).reduce(function (a, p) { return a + (payerKey(p.id) === k ? p.amount : 0); }, 0);
+  }
+  /** People who paid for something but are not partners. Usually a login that was picked by mistake. */
+  function strayPayers() {
+    if (!partners().length) return [];
+    var ok = {}, n = {};
+    payers().forEach(function (o) { ok[payerKey(o.value)] = true; });
+    paidEntries().forEach(function (x) {
+      Calc.paidParts(x.r, x.total).forEach(function (p) { var k = payerKey(p.id); if (k && !ok[k]) n[k] = (n[k] || 0) + 1; });
+    });
+    return Object.keys(n).map(function (k) { return { id: k, count: n[k] }; });
+  }
   function channels(all) {
     return rows('Channels').filter(function (c) { return all || c.active !== false; })
       .sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
@@ -558,9 +604,55 @@ var App = (function () {
     return select(list, value === undefined ? Calc.monthOf(today()) : value, opts.props);
   }
   function paidBySelect(value) {
-    var opts = activeUsers().map(function (u) { return { value: u.id, label: u.name }; });
-    opts.push({ value: 'cash', label: 'Business cash (from the takings)' });
-    return select(opts, value === undefined ? S.me.id : value);
+    var opts = payers(value ? [value] : []);
+    var k = payerKey(value === undefined ? S.me.id : value);
+    var on = opts.filter(function (o) { return payerKey(o.value) === k; })[0];
+    // Nobody is picked for you unless you are one of them, so a payment never goes under the wrong name.
+    if (!on) opts.unshift({ value: '', label: 'Choose who paid' });
+    return select(opts, on ? on.value : '');
+  }
+  /**
+   * 2.8: "Paid by", with a split between several people. amt: the amount box of the form.
+   * get() gives { paidBy, paidSplit }, or { error } in plain words.
+   */
+  function payField(r, amt) {
+    var wasSplit = !!r && r.paidBy === 'split', on = wasSplit;
+    var sel = paidBySelect(!r || wasSplit ? undefined : r.paidBy);
+    var parts = wasSplit ? Calc.paidParts(r) : [];
+    sel.setAttribute('aria-label', 'Paid by');
+    var one = h('div', { class: 'mt' }, sel), many = h('div', { class: 'card pay-split' }), sum = h('p', { class: 'pay-left', 'aria-live': 'polite' });
+    var boxes = payers(parts.map(function (x) { return x.id; })).map(function (o) {
+      var mine = parts.filter(function (x) { return payerKey(x.id) === payerKey(o.value); })[0];
+      var name = o.value === 'cash' ? 'Business cash' : o.label;
+      var inp = moneyInput(mine ? mine.amount : '', { 'aria-label': name + ' paid' });
+      var rest = h('button', { type: 'button', class: 'chip', text: 'The rest', 'aria-label': name + ' paid the rest', onclick: function () { inp.value = String(left()); draw(); } });
+      inp.addEventListener('input', draw);
+      return { id: o.value, inp: inp, rest: rest, row: h('div', { class: 'pay-row' }, h('span', { class: 'pay-name', text: name }), inp, rest) };
+    });
+    function total() { var v = parseNum(amt.value); return v > 0 ? v : 0; }
+    function left() { return (Calc.toPaise(total()) - boxes.reduce(function (a, b) { return a + (Calc.toPaise(parseNum(b.inp.value)) || 0); }, 0)) / 100; }
+    function draw() {
+      var l = left(), t = total(), typed = boxes.some(function (b) { return b.inp.value.trim(); });
+      sum.textContent = !t ? 'Type the amount first.' : l === 0 ? 'That adds up to ' + money(t) + '.' : l > 0 ? (typed ? 'Still to share: ' : 'To share: ') + money(l) : 'Too much by ' + money(-l) + '. The total is ' + money(t) + '.';
+      sum.className = 'pay-left' + (t && l === 0 ? ' good' : l < 0 ? ' bad' : '');
+      boxes.forEach(function (b) { b.rest.classList.toggle('off', !(typed && l > 0 && !b.inp.value.trim())); });
+    }
+    add(many, [h('p', { class: 'muted small', text: 'Type how much each one paid. Leave the others empty.' }), boxes.map(function (b) { return b.row; }), sum]);
+    var pick = chips([{ value: false, label: 'One person' }, { value: true, label: 'Split the amount' }], on, function (v) { on = v; show(); if (v) boxes[0].inp.focus(); });
+    function show() { one.classList.toggle('hidden', on); many.classList.toggle('hidden', !on); draw(); }
+    amt.addEventListener('input', draw);
+    show();
+    return {
+      el: h('div', { class: 'field' }, h('div', { class: 'label', text: 'Who paid?' }), pick, one, many),
+      get: function () {
+        if (!on) return sel.value ? { paidBy: sel.value, paidSplit: null } : { error: 'Please choose who paid.' };
+        if (boxes.some(function (b) { return b.inp.value.trim() && !(parseNum(b.inp.value) >= 0); })) return { error: 'Please check the amounts paid.' };
+        var list = boxes.filter(function (b) { return parseNum(b.inp.value) > 0; }).map(function (b) { return { id: b.id, amount: Calc.round2(parseNum(b.inp.value)) }; });
+        if (!list.length) return { error: 'Please type how much each person paid.' };
+        if (left() !== 0) return { error: 'The parts must add up to ' + money(total()) + '. ' + sum.textContent };
+        return list.length === 1 ? { paidBy: list[0].id, paidSplit: null } : { paidBy: 'split', paidSplit: list };
+      }
+    };
   }
   function chips(options, value, onChange) {
     var wrap = h('div', { class: 'chips' });
@@ -1587,7 +1679,7 @@ var App = (function () {
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
     split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
-    monthSelect: monthSelect, paidBySelect: paidBySelect, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
+    monthSelect: monthSelect, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
     applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, load: load, TOKEN_KEY: TOKEN_KEY,

@@ -274,12 +274,51 @@ function CalcFactory() {
     var parts = splitEven(toPaise(amount), Math.max(1, Math.floor(num(months) || 1)));
     return parts.map(function (p, i) { return { month: addMonths(startMonth, i), amount: fromPaise(p) }; });
   }
+  /** 2.8: the months a one-time purchase is counted in: from spreadFrom, or from the month it was bought. */
+  function spreadOf(e) { return spreadMonths(e.amount, e.months, isMonth(e.spreadFrom) ? e.spreadFrom : monthOf(e.date)); }
+  /** 2.8: the month the business started: as typed in Business details, or else the month of the first sale. '' = not known. */
+  function businessStart(business, sales) {
+    var s = business && business.start;
+    if (isISODate(s)) return monthOf(s);
+    return live(sales).reduce(function (a, l) { return isISODate(l.date) && (!a || monthOf(l.date) < a) ? monthOf(l.date) : a; }, '');
+  }
+  /**
+   * 2.8: the financial year (April to March) a purchase is spread over: { from, months }. In the year the
+   * business started it begins in that month: started 1 December = December to March. When the start is not
+   * known, it begins in the month of the purchase.
+   */
+  function yearSpread(date, start) {
+    var ref = monthOf(date);
+    if (!isMonth(start)) start = ref;
+    if (start > ref) ref = start; // bought before the business opened
+    var y = Number(ref.slice(0, 4)) - (Number(ref.slice(5)) < 4 ? 1 : 0), from = y + '-04';
+    if (start > from) from = start;
+    return { from: from, months: monthsRange(from, (y + 1) + '-03').length };
+  }
+  /** 2.8: who paid an entry, and how much each: [{ id, amount }]. */
+  function paidParts(r, total) {
+    if (r.paidBy === 'split' && Array.isArray(r.paidSplit)) return r.paidSplit.map(function (x) { return { id: x.id, amount: num(x.amount) }; });
+    return [{ id: r.paidBy || '', amount: num(total) }];
+  }
+  /**
+   * 2.8: one id for each person who pays. A partner can pay without a login; when a login is linked later
+   * (or a partner without one has the same name as a login), old and new entries count as the same person.
+   */
+  function payerKey(id, partners, users) {
+    if (!id || id === 'cash' || id === 'split') return id || '';
+    var list = live(partners), p = list.filter(function (x) { return x.id === id; })[0];
+    if (p) return p.userId || p.id;
+    if (list.some(function (x) { return x.userId === id; })) return id;
+    var u = (users || []).filter(function (x) { return x.id === id; })[0];
+    var same = u && list.filter(function (x) { return x.active !== false && !x.userId && String(x.name).trim().toLowerCase() === String(u.name).trim().toLowerCase(); })[0];
+    return same ? same.id : id;
+  }
   /** One-time purchase charges that fall in a month. */
   function oneTimeCharges(expenses, month) {
     var out = [];
     live(expenses).forEach(function (e) {
       if (e.kind !== 'onetime' || !isISODate(e.date)) return;
-      var sched = spreadMonths(e.amount, e.months, monthOf(e.date));
+      var sched = spreadOf(e);
       sched.forEach(function (s, i) {
         if (s.month === month) out.push({ expense: e, amount: s.amount, part: i + 1, of: sched.length });
       });
@@ -871,7 +910,7 @@ function CalcFactory() {
     formatINR: formatINR, formatQty: formatQty, formatDate: formatDate, formatMonth: formatMonth, MONTHS: MONTHS,
     todayISO: todayISO, monthOf: monthOf, addMonths: addMonths, compareMonths: compareMonths, monthsRange: monthsRange,
     daysInMonth: daysInMonth, addDays: addDays, isISODate: isISODate, isMonth: isMonth,
-    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, homeFood: homeFood, payOf: payOf, paySplit: paySplit, setsAndPieces: setsAndPieces, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
+    saleLine: saleLine, priceFor: priceFor, setsLeft: setsLeft, piecePrice: piecePrice, homeFood: homeFood, spreadOf: spreadOf, businessStart: businessStart, yearSpread: yearSpread, paidParts: paidParts, payerKey: payerKey, payOf: payOf, paySplit: paySplit, setsAndPieces: setsAndPieces, soldQty: soldQty, DEFAULT_LOW_SETS: DEFAULT_LOW_SETS, packingFromRules: packingFromRules, spreadMonths: spreadMonths, oneTimeCharges: oneTimeCharges,
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,

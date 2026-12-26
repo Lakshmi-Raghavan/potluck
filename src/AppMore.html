@@ -41,6 +41,7 @@
             return n ? n + ' waiting for approval' : 'Names, roles, PIN resets';
           })()),
           link('pie', 'Partners & profit share', 'partners'),
+          link('edit', 'Correct old entries', 'fix.payer', 'Change who paid, or spread old purchases over the year'),
           link('store', 'Sales channels and commission', 'channels'),
           link('page', 'Receipt settings', 'settings.receipt'),
           link('cloud', 'Backup', 'backup'),
@@ -205,6 +206,7 @@
       var extra = h('textarea', { rows: 4, maxlength: 600, value: b.extra || '', placeholder: 'FSSAI No., GST No., phone…' });
       var prefix = A.textInput(b.prefix, { maxlength: 10 });
       var footer = A.textInput(b.footer, { maxlength: 200 });
+      var start = A.dateInput(b.start || '');
       var W = A.words();
       var wItems = A.textInput(W.items, { maxlength: 30 }), wItem = A.textInput(W.item, { maxlength: 30 }), wUnit = A.textInput(W.unit, { maxlength: 20 });
       var wExp = A.textInput(W.expenses.join(', '), { maxlength: 300 });
@@ -212,6 +214,7 @@
         logoCard(),
         homePictureCard(),
         A.field('Business name', name), A.field('Address', addr),
+        A.field('Business started on', start, 'One-time purchases in the first financial year are spread from this month to March. Empty: PotLuck uses the month of your first sale.'),
         A.field('Extra details (printed on every receipt)', extra, 'Anything you like: FSSAI number, GST number, phone. One per line. This is printed text only; PotLuck does not work out tax.'),
         A.field('Receipt number starts with', prefix, 'Only new receipts use a changed prefix. Numbers keep counting up.'),
         A.field('Receipt footer message', footer),
@@ -223,7 +226,7 @@
         saveBar(function () {
           if (!name.value.trim()) return fail('The business name is needed.');
           if (!wItems.value.trim() || !wItem.value.trim() || !wUnit.value.trim()) return fail('Please fill in the three words.');
-          A.track(A.call('settings.save', { business: { name: name.value, address: addr.value, extra: extra.value, prefix: prefix.value, footer: footer.value },
+          A.track(A.call('settings.save', { business: { name: name.value, address: addr.value, extra: extra.value, prefix: prefix.value, footer: footer.value, start: start.value },
             words: { items: wItems.value, item: wItem.value, unit: wUnit.value, expenses: wExp.value.split(','), bills: W.bills } }))
             .then(function (d) { A.S.settings = d.settings; A.toast('Business details saved'); go('more'); })
             .catch(A.toastError);
@@ -519,6 +522,88 @@
 
   // ---- partners and profit share (2.0)
   A.route('shares', { title: 'Partners & profit share', tab: 'more', back: 'more', render: function () { setTimeout(function () { go('partners', {}, { replace: true }); }, 0); return h('div'); } });
+
+  // 2.8: correct many old entries at once (Admin): who paid, and one-time purchases over the financial year.
+  A.route('fix.payer', {
+    title: 'Correct old entries', tab: 'more', back: 'more',
+    render: function (p) {
+      if (!A.isAdmin()) return adminOnly();
+      function pickList(list, sub) {
+        var all = list.map(function (x) {
+          var box = h('input', { type: 'checkbox', checked: true });
+          return { x: x, box: box, row: h('label', { class: 'pick-row' }, box, h('span', { class: 'grow' }, h('b', { text: x.title }), h('br'), h('span', { class: 'muted small', text: sub(x) })), h('span', { class: 'num', text: money(x.total) })) };
+        });
+        return { rows: all.map(function (a) { return a.row; }), chosen: function () { return all.filter(function (a) { return a.box.checked; }).map(function (a) { return a.x; }); } };
+      }
+      function many(n) { return n + (n === 1 ? ' entry' : ' entries'); }
+
+      // ---- who paid
+      var entries = A.paidEntries().concat(A.rows('BillTemplates').map(function (t) {
+        return { table: 'BillTemplates', r: t, total: t.usualAmount, date: t.startMonth + '-01', title: t.name + ' (the bill for coming months)' };
+      }));
+      function has(x, k) { return Calc.paidParts(x.r, x.total).some(function (q) { return A.payerKey(q.id) === k; }); }
+      var seen = {}, fromOpts = [];
+      entries.forEach(function (x) { Calc.paidParts(x.r, x.total).forEach(function (q) { var k = A.payerKey(q.id); if (k && !seen[k]) { seen[k] = true; fromOpts.push({ value: k, label: A.payerName(k) }); } }); });
+      var stray = A.strayPayers();
+      var from = p.who && seen[A.payerKey(p.who)] ? A.payerKey(p.who) : stray.length ? stray[0].id : (fromOpts[0] || {}).value;
+      var whoCard = h('section', { class: 'card' });
+      function drawWho() {
+        A.clear(whoCard);
+        A.add(whoCard, h('div', { class: 'card-head' }, h('h2', { text: 'Change who paid' })));
+        if (!fromOpts.length) { A.add(whoCard, h('p', { class: 'muted', text: 'Nothing has been paid for yet.' })); return; }
+        var f = A.select(fromOpts, from);
+        f.addEventListener('change', function () { from = f.value; drawWho(); });
+        var to = A.select([{ value: '', label: 'Choose' }].concat(A.payers().filter(function (o) { return A.payerKey(o.value) !== from; })), '');
+        var list = entries.filter(function (x) { return has(x, from); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+        var pick = pickList(list, function (x) { return (x.table === 'BillTemplates' ? 'Monthly bill' : A.fdate(x.date)) + '. Paid by ' + A.paidText(x.r); });
+        var btn = h('button', { class: 'btn primary block big mt', type: 'button', text: 'Change the ticked entries' });
+        btn.addEventListener('click', function () {
+          var sel = pick.chosen();
+          if (!to.value) return fail('Please choose who really paid.');
+          if (!sel.length) return fail('Please tick at least one entry.');
+          var a = A.payerName(from), b = A.payerName(to.value);
+          A.confirmBox('Change ' + many(sel.length) + ' from "paid by ' + a + '" to "paid by ' + b + '"? Amounts and dates stay the same.', 'Change to ' + b).then(function (y) {
+            if (!y) return;
+            A.busy(btn, true, 'Changing…');
+            A.track(A.call('payer.move', { from: from, to: to.value, entries: sel.map(function (x) { return { table: x.table, id: x.r.id }; }) })).then(function (d) {
+              A.applyChanges(d.changes); A.toast(many(d.count) + ' now paid by ' + b); go('fix.payer', { from: p.from }, { replace: true });
+            }).catch(function (e) { A.busy(btn, false); A.toastError(e); });
+          });
+        });
+        A.add(whoCard, [
+          h('p', { class: 'muted', text: 'If payments were saved under the wrong name, move them here all at once. Untick any that are right as they are.' }),
+          h('div', { class: 'inline-fields wrap' }, A.field('Now shown as paid by', f), A.field('Really paid by', to)),
+          btn, h('div', { class: 'mt' }, pick.rows)]);
+      }
+      drawWho();
+
+      // ---- one-time purchases over the financial year
+      var start = Calc.businessStart(A.S.settings.business, A.rows('Sales'));
+      function year(r) { return Calc.yearSpread(r.date, start); }
+      function span(s) { return A.fmonth(s[0].month) + (s.length > 1 ? ' to ' + A.fmonth(s[s.length - 1].month) : ' only'); }
+      var ones = A.rows('Expenses').filter(function (r) {
+        var y = year(r);
+        return r.kind === 'onetime' && ((r.spreadFrom || Calc.monthOf(r.date)) !== y.from || r.months !== y.months);
+      }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }).map(function (r) { return { r: r, total: r.amount, title: r.description }; });
+      var picks = pickList(ones, function (x) { var y = year(x.r); return 'Now ' + span(Calc.spreadOf(x.r)) + '. Will be ' + span(Calc.spreadMonths(x.total, y.months, y.from)) + '.'; });
+      var go2 = h('button', { class: 'btn primary block big mt', type: 'button', text: 'Spread the ticked purchases' });
+      go2.addEventListener('click', function () {
+        var sel = picks.chosen();
+        if (!sel.length) return fail('Please tick at least one purchase.');
+        A.confirmBox('Spread ' + many(sel.length) + ' over the financial year? The profit of those months will change.', 'Spread them').then(function (y) {
+          if (!y) return;
+          A.busy(go2, true, 'Changing…');
+          A.track(A.call('onetime.year', { ids: sel.map(function (x) { return x.r.id; }) })).then(function (d) {
+            A.applyChanges(d.changes); A.toast('Spread over the financial year'); go('fix.payer', { from: p.from }, { replace: true });
+          }).catch(function (e) { A.busy(go2, false); A.toastError(e); });
+        });
+      });
+      var yearCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Spread purchases over the year' })),
+        h('p', { class: 'muted', text: (start ? 'The business started in ' + A.fmonth(start) + ', so the first year runs from there to March. ' : '') + 'If the start is wrong, change it in More › Business details.' }),
+        ones.length ? [go2, h('div', { class: 'mt' }, picks.rows)] : h('p', { class: 'muted', text: 'Every one-time purchase is already spread over its financial year.' }));
+      return h('div', null, whoCard, yearCard, h('p', { class: 'muted small', text: 'Every change is written in the Activity log.' }));
+    }
+  });
 
   A.route('partners', {
     title: 'Partners & profit share', tab: 'more', back: 'more',

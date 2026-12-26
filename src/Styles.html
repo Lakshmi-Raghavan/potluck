@@ -461,6 +461,18 @@ textarea { min-height: 96px; resize: vertical; }
 .ds-ch-head { display: flex; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-md); }
 .ds-ch-head .num { font-weight: 750; }
 .ds-boxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); margin-top: var(--space-2xs); max-width: 30rem; }
+.pay-split { margin-top: var(--space-xs); }
+.pay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3xs) var(--space-xs); align-items: center; margin-top: var(--space-sm); }
+.pay-name { grid-column: 1 / -1; font-weight: 600; overflow-wrap: anywhere; }
+.pay-row input { width: 100%; }
+.pay-row .chip.off { visibility: hidden; }
+.pay-left { margin: var(--space-sm) 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pay-left.good { color: var(--color-good); } .pay-left.bad { color: var(--color-bad); }
+.cust-bar { margin-bottom: var(--space-md); }
+.cust-bar .chip svg { width: 18px; height: 18px; margin-right: var(--space-3xs); vertical-align: -3px; }
+.pick-row { display: flex; gap: var(--space-sm); align-items: center; min-height: var(--tap); padding: var(--space-xs) 0; border-bottom: 1px solid var(--color-rule); cursor: pointer; }
+.pick-row input { width: 26px; height: 26px; flex: 0 0 auto; accent-color: var(--color-accent); }
+.pick-row .grow { flex: 1; min-width: 0; }
 .ds-boxes.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ds-boxes label > span { display: block; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); white-space: nowrap; }
 .ds-boxes input { width: 100%; min-height: 54px; text-align: center; font-size: var(--text-lg); font-weight: 750; padding: var(--space-2xs); font-variant-numeric: tabular-nums; }

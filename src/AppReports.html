@@ -160,16 +160,16 @@
       salesBlocks(r.money),
       r.items.length ? section('What sold', r.items.map(function (i) { return kv(i.name + (i.sets || i.pieces ? ' × ' : '') + [i.sets ? qty(i.sets) : '', i.pieces ? A.piecesText(i.pieces) : ''].filter(Boolean).join(' + '), money(i.net), 'sub'); })) : null,
       r.otherIncome.length ? section('Other income', [r.otherIncome.map(function (o) { return kv(o.description, money(o.amount), 'sub'); }), kv('Total', money(r.otherTotal))]) : null,
-      section('Everyday expenses', r.everyday.length ? [r.everyday.map(function (e) { return kv(e.description + ' (' + A.userName(e.paidBy) + ')', money(e.amount), 'sub'); }), kv('Total', money(r.everydayTotal))] : h('p', { class: 'muted small', text: 'None.' })),
+      section('Everyday expenses', r.everyday.length ? [r.everyday.map(function (e) { return kv(e.description + ' (' + A.paidText(e) + ')', money(e.amount), 'sub'); }), kv('Total', money(r.everydayTotal))] : h('p', { class: 'muted small', text: 'None.' })),
       section('Packing used', [packingRows(r.packing), r.packing.items.length ? kv('Total', money(r.packing.total)) : null]))));
   }
 
   function whoPaid(month) {
     var by = {};
     function addp(id, amt) { by[id || 'cash'] = (by[id || 'cash'] || 0) + Calc.toPaise(amt); }
-    A.rows('Expenses').forEach(function (e) { if (Calc.monthOf(e.date) === month) addp(e.paidBy, e.amount); });
-    A.rows('Bills').forEach(function (b) { if (b.month === month) addp(b.paidBy, b.amount); });
-    A.rows('StockPurchases').forEach(function (s) { if (Calc.monthOf(s.date) === month) addp(s.paidBy, s.totalCost); });
+    A.paidEntries().forEach(function (x) {
+      if (Calc.monthOf(x.date) === month) Calc.paidParts(x.r, x.total).forEach(function (p) { addp(A.payerKey(p.id), p.amount); });
+    });
     return Object.keys(by).map(function (k) { return { id: k, amount: by[k] / 100 }; }).sort(function (a, b) { return b.amount - a.amount; });
   }
 
@@ -210,7 +210,7 @@
       h('div', null,
       salesBlocks(r.money, { full: true }),
       section('Who paid for things this month', paid.length ? [
-        paid.map(function (x) { return kv(A.userName(x.id), money(x.amount)); }),
+        paid.map(function (x) { return kv(A.payerName(x.id), money(x.amount)); }),
         h('p', { class: 'card-note', text: 'Everyday expenses, bills, one-time purchases (full amount) and stock bought, by who paid. Kept for a future "return money first" rule; it does not change the shares.' })
       ] : h('p', { class: 'muted small', text: 'Nothing paid this month.' })),
       section('Closing stock (information only)', [
@@ -240,12 +240,107 @@
   A.route('receipt.new', {
     title: function (p) { var r = p.id && A.byId('Receipts', p.id); return r ? 'Change receipt ' + r.number : 'Make receipt'; }, tab: 'more', back: 'receipts',
     render: function (p) {
-      var r = p.id ? A.byId('Receipts', p.id) : null; // changing a receipt already made
-      if (p.id && !r) return A.empty('search', 'This receipt was not found.');
-      if (r && r.status === 'void') return A.empty('receipt', 'This receipt is void, so it cannot be changed.');
+      if (!p.id) return renderDesk();
+      var r = A.byId('Receipts', p.id); // changing a receipt already made
+      if (!r) return A.empty('search', 'This receipt was not found.');
+      if (r.status === 'void') return A.empty('receipt', 'This receipt is void, so it cannot be changed.');
+      return receiptForm(r, null).el;
+    }
+  });
+
+  function pdfBtn(r) {
+    var dl = A.iconBtn('btn primary block big', 'download', 'Download PDF');
+    dl.addEventListener('click', function () {
+      A.busy(dl, true, 'Making the PDF…');
+      A.call('receipt.pdf', { id: r.id }).then(function (d) { A.busy(dl, false); A.downloadFile(d.file); })
+        .catch(function (e) { A.busy(dl, false); A.toastError(e); });
+    });
+    return dl;
+  }
+
+  // ---- 2.8: several customers at once. Each one is a receipt form of its own, with its own number, items and
+  // payment. They stay here (on this device) until they are saved or removed, also when you look at another screen.
+  var desk = null, DESK_MAX = 10;
+  function deskAdd() {
+    var D = desk, c = { n: ++D.last, saved: null };
+    c.form = receiptForm(null, {
+      changed: function () { if (D.draw) D.draw(); },
+      others: function (date) {
+        return D.list.reduce(function (a, x) { return x !== c && !x.saved && x.form && x.form.date() === date ? a.concat(x.form.flat()) : a; }, []);
+      },
+      saved: function (receipt) {
+        c.saved = receipt.id;
+        var here = A.S.route.name === 'receipt.new' && !(A.S.route.params || {}).id;
+        if (desk !== D || D.list.indexOf(c) < 0) return; // logged out, or removed while it was being saved
+        if (D.list.length === 1) { desk = null; if (here) go('receipt.view', { id: receipt.id }, { replace: true }); }
+        // someone may already be typing for the next customer: then only the bar changes
+        else if (here && D.on === c) { D.show(); window.scrollTo(0, 0); }
+        else if (here) D.draw();
+      }
+    });
+    desk.list.push(c); desk.on = c;
+    return c;
+  }
+  function renderDesk() {
+    var waiting = desk && desk.list.some(function (c) { return !c.saved; });
+    if (!desk || desk.user !== A.S.me.id || (!waiting && !desk.keep) || (desk.list.length === 1 && desk.list[0].form.isEmpty())) {
+      desk = { user: A.S.me.id, last: 0, list: [], on: null };
+      deskAdd();
+    }
+    desk.keep = false;
+    var D = desk;
+    var bar = h('div', { class: 'cust-bar' }), body = h('div');
+    function label(c) { return (c.saved ? A.byId('Receipts', c.saved).customerName : c.form.name()) || 'Customer ' + c.n; }
+    function drop(c) {
+      D.list = D.list.filter(function (x) { return x !== c; });
+      if (!D.list.length) { D.last = 0; deskAdd(); }
+      if (D.on === c) D.on = D.list[D.list.length - 1];
+      show();
+    }
+    function draw() {
+      A.clear(bar);
+      A.add(bar, h('div', { class: 'chips', role: 'group', 'aria-label': 'Customers' }, D.list.map(function (c) {
+        var on = c === D.on, t = c.saved ? A.byId('Receipts', c.saved).number : c.form.amount();
+        return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', onclick: function () { D.on = c; show(); window.scrollTo(0, 0); } },
+          c.saved ? A.icon('check') : null, h('span', { text: label(c) + (t ? ' (' + t + ')' : '') }));
+      }), D.list.length < DESK_MAX ? h('button', { type: 'button', class: 'chip', onclick: function () {
+        if (D.list.every(function (c) { return c.saved; })) D.list = []; // everyone is done: start again with this one
+        deskAdd(); show(); window.scrollTo(0, 0);
+      } }, A.icon('plus'), h('span', { text: 'Add customer' })) : null));
+    }
+    function savedCard(c) {
+      var r = A.byId('Receipts', c.saved), next = D.list.filter(function (x) { return !x.saved; })[0], app = r.paymentMode === 'App';
+      return h('div', null,
+        h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Receipt ' + r.number + ' is saved' })),
+          kv('Customer', label(c)),
+          r.lines.map(function (l) { return kv(l.description + ' × ' + qty(l.qty), app ? '' : money(Calc.round2(l.qty * l.rate)), 'sub'); }),
+          app ? kv('Order on', r.appName) : [kv('Total', money(r.total), 'total'),
+            r.paymentMode === 'Both' ? [kv('Cash', money(Calc.round2(r.total - r.upiPart))), kv('UPI', money(r.upiPart))] : r.paymentMode ? kv('Paid by', r.paymentMode) : null]),
+        pdfBtn(r),
+        h('button', { class: 'btn block mt', type: 'button', text: 'Open this receipt', onclick: function () { D.keep = true; go('receipt.view', { id: r.id, from: A.here() }); } }),
+        next ? h('button', { class: 'btn block mt', type: 'button', text: 'Go to ' + label(next), onclick: function () { D.on = next; show(); window.scrollTo(0, 0); } }) : null);
+    }
+    function show() {
+      A.clear(body); draw();
+      var c = D.on;
+      if (c.saved) { body.appendChild(savedCard(c)); return; }
+      body.appendChild(c.form.el); c.form.refresh();
+      body.appendChild(h('button', { class: 'btn ghost mt', type: 'button', text: D.list.length > 1 ? 'Remove this customer' : 'Clear this form', onclick: function () {
+        if (c.form.isEmpty()) return drop(c);
+        A.confirmBox('Remove what you typed for ' + label(c) + '? Nothing has been saved for them.', 'Remove', true).then(function (y) { if (y) drop(c); });
+      } }));
+    }
+    D.draw = draw; D.show = show;
+    show();
+    return h('div', { class: 'wide' }, bar, body);
+  }
+
+  /** One receipt form. r: the receipt being changed, or null. host: the customers bar it belongs to, or null. */
+  var formSeq = 0;
+  function receiptForm(r, host) {
       var B = A.S.settings.business || {};
       var menu = A.menuItems();
-      var listId = 'menu-names';
+      var listId = 'menu-names-' + (++formSeq), sending = false;
       var datalist = h('datalist', { id: listId }, menu.map(function (m) { return h('option', { value: m.name }); }));
       // One line on the screen: sets (qty, rate), and for an item sold in sets also loose pieces (pieces, pieceRate).
       // autoRate / autoPiece: the price was filled in by PotLuck, so it may be filled in again.
@@ -285,6 +380,8 @@
       }
       var dateIn = A.dateInput(r ? r.date : A.today());
       dateIn.max = A.today();
+      var dateTyped = false;
+      dateIn.addEventListener('change', function () { dateTyped = true; });
       var linesBox = h('div');
       var totalBox = h('div', { class: 'card receipt-preview' });
       // The offer: a label (editable), Flat ₹ or Percent %, and the number.
@@ -430,6 +527,8 @@
           // changing a receipt: what it already took off today's count is its own
           if (r) A.rows('Sales').forEach(function (l) { if (l.receiptId === r.id && l.date === A.today()) put(mine, l.menuItemId, l.qty); });
         }
+        // what the other customers waiting on this page want is not free either
+        if (host && dateIn.value === A.today()) host.others(dateIn.value).forEach(function (l) { if (l.menuItemId) put(mine, l.menuItemId, -(l.unit === 'piece' ? l.qty / l.per : l.qty)); });
         if (dateIn.value === A.today()) flat().forEach(function (l) { if (l.menuItemId) put(want, l.menuItemId, l.unit === 'piece' ? l.qty / l.per : l.qty); });
         A.menuItems(true).forEach(function (m) {
           var st = want[m.id] ? A.leftFor(m, A.today(), -(mine[m.id] || 0)) : null;
@@ -475,6 +574,7 @@
           h('div', { class: 'kv total' }, h('span', { text: 'Total' }), h('span', { class: 'num', text: money(t.total) })),
           h('p', { class: 'card-note', text: Calc.amountInWords(t.total) })]
         ]);
+        if (host && ready) host.changed();
       }
       function drawLines() {
         A.clear(linesBox);
@@ -539,7 +639,7 @@
       offerLabel.addEventListener('input', drawTotal);
       cname.addEventListener('input', drawTotal);
       dateIn.addEventListener('change', drawTotal);
-      var offerCard = null, recordNote = h('span', { class: 'muted small' });
+      var ready = false, offerCard = null, recordNote = h('span', { class: 'muted small' });
       drawOfferSeg(); drawLines(); drawTotal();
 
       setTimeout(function () { if (offerCard) drawApp(); }, 0);
@@ -571,6 +671,8 @@
       });
       function send(clean) {
         var c = cashNow(), app = appNow();
+        if (sending) return;
+        sending = true;
         A.busy(makeBtn, true, 'Saving…');
         A.track(A.call('receipt.make', {
           id: r ? r.id : null, date: dateIn.value, pdf: false, lines: flat(clean),
@@ -580,12 +682,12 @@
         })).then(function (d) {
           A.applyChanges(d.changes);
           // No PDF here: it is made only when someone taps Download PDF.
-          go('receipt.view', { id: d.receipt.id }, { replace: true });
+          if (host) host.saved(d.receipt); else go('receipt.view', { id: d.receipt.id }, { replace: true });
           A.toast('Receipt ' + d.receipt.number + ' saved' + (d.receipt.recordSales ? ' and recorded in sales.' : '. Not recorded in sales.'));
-        }).catch(function (e) { A.busy(makeBtn, false); A.toastError(e); });
+        }).catch(function (e) { sending = false; A.busy(makeBtn, false); A.toastError(e); });
       }
 
-      return A.split([datalist,
+      var el = A.split([datalist,
         h('p', { class: 'muted', text: r ? 'The receipt keeps its number, ' + r.number + '. If you already gave the old one to the customer, download the new PDF and send it to them.' : 'This is a simple receipt, not a GST tax invoice.' }),
         A.field('Receipt date', dateIn),
         linesBox, leftBox,
@@ -608,8 +710,20 @@
         h('label', { class: 'check' }, record, h('span', null, h('b', { text: 'Also record these items in sales' }), h('br'),
           recordNote))],
         [totalBox, h('div', { class: 'actions-bar' }, makeBtn)], { label: 'Receipt preview' });
-    }
-  });
+      ready = true;
+      return {
+        el: el,
+        flat: function () { return flat(); },
+        date: function () { return dateIn.value; },
+        name: function () { return cname.value.trim(); },
+        amount: function () { var t = appNow() ? 0 : totalNow(); return t ? money(t) : ''; },
+        isEmpty: function () {
+          return !lines.some(function (l) { return String(l.description).trim(); }) && ![cname, cphone, remarks, offerValue].some(function (x) { return x.value.trim(); });
+        },
+        // shown again: a form left overnight moves to today, unless someone chose its date
+        refresh: function () { dateIn.max = A.today(); if (!r && !dateTyped) dateIn.value = A.today(); drawTotal(); }
+      };
+  }
 
   A.route('receipts', {
     title: 'Receipts', tab: 'more', back: 'more', live: true,
@@ -653,12 +767,7 @@
           h('p', { class: 'card-note', text: covered ? 'A payout in Sales › Payouts covers this date, so reports use the payout and not this amount.'
             : 'Leave it empty until you know. You can also type one payout for many days in Sales › Payouts; then reports use that instead.' }));
       }
-      var dl = A.iconBtn('btn primary block big', 'download', 'Download PDF');
-      dl.addEventListener('click', function () {
-        A.busy(dl, true, 'Making the PDF…');
-        A.call('receipt.pdf', { id: r.id }).then(function (d) { A.busy(dl, false); A.downloadFile(d.file); })
-          .catch(function (e) { A.busy(dl, false); A.toastError(e); });
-      });
+      var dl = pdfBtn(r);
       return h('div', { class: r.status === 'void' ? 'is-void' : null },
         r.status === 'void' ? h('div', { class: 'card bad void-stamp', role: 'note' }, A.icon('x'), h('div', null, h('b', { text: 'This receipt is void.' }), h('div', { text: 'Reason: ' + r.voidReason }))) : null,
         h('div', { class: 'card' },

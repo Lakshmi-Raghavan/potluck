@@ -47,7 +47,15 @@ clear it at the end.
       months appear. Change one month's amount (electricity varies).
 - [ ] **Expenses › Packing & stock**: buy 100 Parcel boxes for ₹500. "Cost per piece:
       ₹5.00" shows while you type.
-- [ ] **Expenses › One-time purchase**: ₹10,000 stove over **3** months. The preview
+- [ ] **Paid by** lists every partner, also one without a login, and Business cash. **Split the
+      amount**: ₹10,000, one paid 6000, tap **The rest** for the other. Parts that do not add up
+      are refused. The entry and the month report show how much each one paid.
+- [ ] **More › Correct old entries**: move the ticked entries from one person to another; spread
+      old one-time purchases over the financial year.
+- [ ] **Make receipt › Add customer**: three customers side by side, each with their own items and
+      payment. Save one: the others stay, also after visiting another screen.
+- [ ] **Expenses › One-time purchase**: **Till 31 March** is chosen; in the first year it starts in
+      the month the business started. ₹10,000 stove over **3** months. The preview
       says ₹3,333.33 a month and the last month ₹3,333.34.
 - [ ] **Sales › Other income**: add a catering advance.
 - [ ] **Stock › Usage rules**: set Idli plate → 1 Parcel box. Enter 10 Idli plates in

@@ -617,8 +617,10 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   used today. *Before rent and other monthly costs.*
 - **Monthly profit** = net sales + other income − everyday expenses − packing used
   − monthly bills − this month's part of one-time purchases.
-- **One-time purchase spread over N months**: amount ÷ N each month, starting in
-  the purchase month. The last month takes any paisa left over from rounding
+- **One-time purchase spread over N months**: amount ÷ N each month. By default it
+  is spread over the financial year, 1 April to 31 March; in the first year from the
+  month the business started (More › Business details, or the month of the first
+  sale). If you choose the number of months yourself, it starts in the purchase month. The last month takes any paisa left over from rounding
   (₹10,000 over 3 months = ₹3,333.33 + ₹3,333.33 + ₹3,333.34).
 - **Packing stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,
@@ -686,7 +688,9 @@ be changed.
 1. **Login screen shows names to tap** (then a PIN). This is easier than typing a
    name. The catch: anyone with the link can see the first names. The PIN still
    protects all the data.
-2. **"Paid by" includes "Business cash (from the takings)"** as well as each
+2. **"Paid by" lists the partners**, also those without a login. One amount can be
+   **split** between several people. More › **Correct old entries** (Admin) changes who
+   paid on many entries at once. It also includes "Business cash (from the takings)"** as well as each
    person, because many expenses are paid from the day's cash.
 3. **Other income** (catering advances, for example) counts in today's earning
    and monthly profit, shown as its own line.

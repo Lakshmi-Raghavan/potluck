@@ -659,3 +659,55 @@ test('receipts: remarks are printed below the amount in words, escaped, and kept
   assert.equal(make({ id: r.id }).remarks, r.remarks, 'an older page does not wipe it');
   assert.equal(make({ id: r.id, remarks: '' }).remarks, '');
 });
+
+test('who paid: partners without a login, one amount split between people, and changing who paid', () => {
+  const { s, token } = setupServer();
+  const call = (a, p) => s.call(token, a, p), C = s.ctx.Calc;
+  const snap = () => ok(call('snapshot', {}));
+  const me = snap().me.id;
+  const people = ok(call('partners.save', { mode: 'equal', partners: [{ name: 'Example One' }, { name: 'Example Two' }] })).partners;
+  const [a, b] = people.map((p) => p.id);
+  const date = C.todayISO();
+  const spend = (x) => call('save', { table: 'Expenses', record: Object.assign({ kind: 'onetime', description: 'Bags', amount: 10000, date, months: 1 }, x) });
+  assert.equal(ok(spend({ paidBy: a })).changes.Expenses[0].paidBy, a);
+  const split = ok(spend({ paidBy: 'split', paidSplit: [{ id: a, amount: 6000 }, { id: me, amount: 4000 }] })).changes.Expenses[0];
+  assert.equal(JSON.stringify(split.paidSplit), JSON.stringify([{ id: a, amount: 6000 }, { id: me, amount: 4000 }]));
+  for (const bad of [[{ id: a, amount: 6000 }], [{ id: a, amount: 6000 }, { id: b, amount: 3000 }], [{ id: a, amount: 5000 }, { id: a, amount: 5000 }],
+    [{ id: 'nobody-here-1', amount: 5000 }, { id: b, amount: 5000 }], [{ id: a, amount: 10000 }, { id: b, amount: 0 }]]) assert.equal(spend({ paidBy: 'split', paidSplit: bad }).ok, false);
+  const mine = ok(spend({ paidBy: me })).changes.Expenses[0], other = ok(spend({ paidBy: me })).changes.Expenses[0];
+  const item = snap().tables.StockItems[0] || ok(call('save', { table: 'StockItems', record: { name: 'Bag', unit: 'pcs' } })).changes.StockItems[0];
+  const buy = ok(call('save', { table: 'StockPurchases', record: { date, stockItemId: item.id, qty: 1000, totalCost: 100, paidBy: 'split', paidSplit: [{ id: me, amount: 40 }, { id: b, amount: 60 }] } })).changes.StockPurchases[0];
+  const moved = ok(call('payer.move', { from: me, to: b, entries: [{ table: 'Expenses', id: mine.id }, { table: 'Expenses', id: split.id }, { table: 'StockPurchases', id: buy.id }] }));
+  assert.equal(moved.count, 3);
+  const row = (id, tb) => snap().tables[tb || 'Expenses'].find((r) => r.id === id);
+  assert.equal(row(mine.id).paidBy, b); assert.equal(row(other.id).paidBy, me, 'only what was chosen');
+  assert.equal(JSON.stringify(row(split.id).paidSplit.map((x) => [x.id, x.amount])), JSON.stringify([[a, 6000], [b, 4000]]));
+  assert.equal(row(buy.id, 'StockPurchases').paidBy, b, 'both parts are one person now');
+  assert.equal(call('payer.move', { from: me, to: me, entries: [] }).ok, false);
+  // an older page that changes who paid ends the split
+  assert.equal(ok(call('save', { table: 'Expenses', record: { id: split.id, paidBy: a } })).changes.Expenses[0].paidSplit, null);
+  // a login linked later is the same person
+  assert.equal(C.payerKey(a, [{ id: a, userId: 'u1', name: 'X' }], []), 'u1');
+  assert.equal(C.payerKey('u2', [{ id: 'p2', userId: '', name: 'Asha' }], [{ id: 'u2', name: 'asha' }]), 'p2');
+});
+
+test('one-time purchases over the financial year, from the month the business started', () => {
+  const { s, token } = setupServer();
+  const call = (a, p) => s.call(token, a, p), C = s.ctx.Calc;
+  const y = (d, st) => { const r = C.yearSpread(d, st); return r.from + ' ' + r.months; };
+  assert.equal(y('2026-12-10', '2026-12'), '2026-12 4');
+  assert.equal(y('2027-02-10', '2026-12'), '2026-12 4');
+  assert.equal(y('2026-11-20', '2026-12'), '2026-12 4', 'bought before opening');
+  assert.equal(y('2027-04-01', '2026-12'), '2027-04 12');
+  assert.equal(y('2028-03-31', '2026-12'), '2027-04 12');
+  assert.equal(y('2026-08-10', ''), '2026-08 8');
+  const biz = { name: 'Example', address: '', extra: '', prefix: 'R-', footer: '' };
+  assert.equal(ok(call('settings.save', { business: Object.assign({ start: '2026-12-01' }, biz) })).settings.business.start, '2026-12-01');
+  assert.equal(ok(call('settings.save', { business: biz })).settings.business.start, '2026-12-01', 'an older page does not wipe it');
+  const e = ok(call('save', { table: 'Expenses', record: { kind: 'onetime', description: 'Stove', amount: 10000, date: '2026-12-20', months: 1, paidBy: 'cash' } })).changes.Expenses[0];
+  ok(call('onetime.year', { ids: [e.id] }));
+  const got = (m) => C.oneTimeCharges(s.ctx.calcData_().expenses, m).map((c) => c.amount).join();
+  assert.equal(['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'].map(got).join('|'), '|2500|2500|2500|2500|');
+  const old = { kind: 'onetime', amount: 300, months: 3, date: '2026-12-20' };
+  assert.equal(C.spreadOf(old).map((x) => x.month).join(), '2026-12,2027-01,2027-02', 'old entries stay as they were');
+});

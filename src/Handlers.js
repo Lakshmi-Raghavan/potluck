@@ -43,9 +43,25 @@ function userForAudit_(u) {
 }
 function validPaidBy_(v) {
   if (!v || v === 'cash') return v || '';
-  if (!byId_('Users', v)) throw userError_('Please choose who paid.');
+  var partner = byId_('Partners', v); // 2.8: a partner can pay without having a login
+  if (!byId_('Users', v) && !(partner && !partner.deleted)) throw userError_('Please choose who paid.');
   return v;
 }
+/** 2.8: who paid `total`: one person, or (paidBy 'split') several, whose parts must add up to it. */
+function checkPaid_(r, total) {
+  if (r.paidBy !== 'split') { r.paidBy = validPaidBy_(r.paidBy); r.paidSplit = null; return; }
+  var seen = {}, sum = 0;
+  var parts = (Array.isArray(r.paidSplit) ? r.paidSplit : []).map(function (x) {
+    var id = validPaidBy_(x && x.id), amount = money_(x && x.amount, 'each person who paid');
+    if (!id || id === 'split' || seen[id]) throw userError_('Please choose each person who paid once.');
+    seen[id] = true; sum += Calc.toPaise(amount);
+    return { id: id, amount: amount };
+  });
+  if (parts.length < 2 || parts.length > 20) throw userError_('Please type how much each person paid.');
+  if (sum !== Calc.toPaise(total)) throw userError_('The parts paid add up to ' + Calc.formatINR(sum / 100) + ', but the total is ' + Calc.formatINR(total) + '.');
+  r.paidSplit = parts;
+}
+function payerKey_(id) { return Calc.payerKey(id, Db.rows('Partners'), Db.rows('Users')); }
 
 /** Audit lines are collected and written in one go when the lock is released. */
 var AUDIT_BUFFER_ = [];
@@ -168,7 +184,7 @@ var EDIT_RULES_ = {
     }
   },
   Expenses: {
-    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy'],
+    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy', 'paidSplit', 'spreadFrom'],
     check: function (r) {
       if (r.kind !== 'everyday' && r.kind !== 'onetime') throw userError_('Unknown expense type.');
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
@@ -178,7 +194,9 @@ var EDIT_RULES_ = {
       if (r.kind === 'everyday') m = 1;
       if (m < 1 || m > 120) throw userError_('Spread over 1 to 120 months.');
       r.months = m;
-      r.paidBy = validPaidBy_(r.paidBy);
+      if (r.kind === 'everyday' || !r.spreadFrom) r.spreadFrom = '';
+      else if (!Calc.isMonth(r.spreadFrom)) throw userError_('Please choose the first month again.');
+      checkPaid_(r, r.amount);
     }
   },
   BillTemplates: {
@@ -194,8 +212,8 @@ var EDIT_RULES_ = {
     after: function (rec, changes) { ensureBills_(changes); }
   },
   Bills: {
-    fields: ['amount', 'paidBy', 'note'], noCreate: true,
-    check: function (r) { r.amount = money_(r.amount, 'the amount', true); r.paidBy = validPaidBy_(r.paidBy); }
+    fields: ['amount', 'paidBy', 'note', 'paidSplit'], noCreate: true,
+    check: function (r) { r.amount = money_(r.amount, 'the amount', true); checkPaid_(r, r.amount); }
   },
   StockItems: {
     fields: ['name', 'unit', 'alertLevel', 'active'],
@@ -207,14 +225,14 @@ var EDIT_RULES_ = {
     }
   },
   StockPurchases: {
-    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note'],
+    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note', 'paidSplit'],
     check: function (r) {
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
       if (!byId_('StockItems', r.stockItemId)) throw userError_('Please choose a stock item.');
       var q = num_(r.qty);
       if (isNaN(q) || q <= 0) throw userError_('Please enter how many you bought.');
       r.totalCost = money_(r.totalCost, 'the total price', true);
-      r.paidBy = validPaidBy_(r.paidBy);
+      checkPaid_(r, r.totalCost);
     }
   },
   StockAdjust: {
@@ -801,7 +819,8 @@ function defineCoreHandlers_() {
         var old = getSetting_('business', {});
         var nb = {
           name: cleanText_(b.name, 120), address: cleanText_(b.address, 400), extra: cleanText_(b.extra, 600),
-          prefix: cleanText_(b.prefix, 10), footer: cleanText_(b.footer, 200)
+          prefix: cleanText_(b.prefix, 10), footer: cleanText_(b.footer, 200),
+          start: b.start === undefined ? old.start || '' : Calc.isISODate(b.start) ? b.start : '' // 2.8: the day the business started
         };
         setSetting_('business', nb);
         auditLater_(ctx.user, 'edit', 'Settings', 'business', old, nb);
@@ -929,6 +948,55 @@ function defineCoreHandlers_() {
       auditLater_(ctx.user, 'edit', 'Partners', 'shares', { mode: oldMode, partners: old }, { mode: mode, partners: clean });
       flushAudit_();
       return { partners: liveRows_('Partners').map(clean_), settings: appSettings_() };
+    });
+  });
+
+  /** 2.8: change who paid, on many entries at once: { from, to, entries: [{ table, id }] }. A split keeps its other parts. */
+  handler_('payer.move', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var from = payerKey_(p.from), to = validPaidBy_(p.to), now = Auth.stamp(), changes = {}, n = 0;
+      if (!from || !to || to === 'split' || from === payerKey_(to)) throw userError_('Please choose two different people.');
+      ['Expenses', 'Bills', 'StockPurchases', 'BillTemplates'].forEach(function (t) {
+        var want = {}, upd = [];
+        (p.entries || []).forEach(function (e) { if (e && e.table === t) want[e.id] = true; });
+        liveRows_(t).forEach(function (r) {
+          if (!want[r.id]) return;
+          var old = clean_(r);
+          if (r.paidBy === 'split') {
+            var by = {}, order = [];
+            Calc.paidParts(r).forEach(function (x) {
+              var id = payerKey_(x.id) === from ? to : x.id, k = payerKey_(id);
+              if (!by[k]) { by[k] = { id: id, amount: 0 }; order.push(k); }
+              by[k].amount = Calc.round2(by[k].amount + x.amount);
+            });
+            var parts = order.map(function (k) { return by[k]; });
+            if (parts.length > 1) r.paidSplit = parts; else { r.paidBy = parts[0].id; r.paidSplit = null; }
+          } else if (payerKey_(r.paidBy) === from) r.paidBy = to;
+          else return;
+          r.updatedBy = ctx.user.id; r.updatedAt = now; upd.push(r); n++;
+          auditLater_(ctx.user, 'edit', t, r.id, old, clean_(r));
+        });
+        if (upd.length) { Db.update(t, upd); changes[t] = upd.map(clean_); }
+      });
+      flushAudit_();
+      return { changes: changes, count: n };
+    });
+  });
+
+  /** 2.8: count one-time purchases over their financial year (see Calc.yearSpread): { ids }. */
+  handler_('onetime.year', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var start = Calc.businessStart(getSetting_('business', {}), Db.rows('Sales')), now = Auth.stamp(), want = {}, upd = [];
+      (p.ids || []).forEach(function (id) { want[id] = true; });
+      liveRows_('Expenses').forEach(function (r) {
+        if (!want[r.id] || r.kind !== 'onetime') return;
+        var y = Calc.yearSpread(r.date, start), old = clean_(r);
+        r.spreadFrom = y.from; r.months = y.months; r.updatedBy = ctx.user.id; r.updatedAt = now;
+        upd.push(r); auditLater_(ctx.user, 'edit', 'Expenses', r.id, old, clean_(r));
+      });
+      Db.update('Expenses', upd);
+      flushAudit_();
+      return { changes: { Expenses: upd.map(clean_) } };
     });
   });
 
