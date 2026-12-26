@@ -163,8 +163,9 @@ function reportLayout_(p) {
   if (all) add('Put into the business by each partner, up to ' + Calc.formatDate(to), putRows.concat([['All together', rs(all / 100), 'total']]), 'What the business cash paid for is not in this list.');
 
   var inv = r.invested;
-  if (inv.put || inv.deposits) {
-    add('One-time purchases up to ' + Calc.formatDate(to), [['Put in so far', rs(inv.put), ''], ['Counted as cost so far', rs(inv.used), ''], ['Still to be counted', rs(inv.left), 'total']]
+  if (inv.put || inv.deposits || inv.assets) {
+    add('One-time purchases up to ' + Calc.formatDate(to), (inv.put ? [['Spread over months', rs(inv.put), ''], ['Counted as cost so far', rs(inv.used), ''], ['Still to be counted', rs(inv.left), 'total']] : [])
+      .concat(inv.assets ? [['Investments, not a cost', rs(inv.assets), '']] : [])
       .concat(inv.deposits ? [['Deposits that come back', rs(inv.deposits), '']] : []));
   }
   add(r.byMonth ? 'Month by month' : 'Day by day', r.parts.filter(function (x) { return x.income || x.spent; }).map(function (x) {

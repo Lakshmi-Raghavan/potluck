@@ -829,6 +829,7 @@
         .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.createdAt < b.createdAt ? 1 : -1); });
       var bills = A.rows('Bills').filter(function (b) { return b.month === month; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
       var oneTime = Calc.oneTimeCharges(A.rows('Expenses'), month);
+      var assets = A.rows('Expenses').filter(function (e) { return Calc.isInvestment(e) && Calc.monthOf(e.date) === month; });
       var bought = A.rows('StockPurchases').filter(function (x) { return Calc.monthOf(x.date) === month; });
       var sum = function (l, f) { return l.reduce(function (a, x) { return a + Calc.toPaise(f(x)); }, 0) / 100; };
       // 2.8: a login that is not a partner is on some entries: most likely picked by mistake.
@@ -863,6 +864,10 @@
           return A.listItem(c.expense.description, 'Part ' + c.part + ' of ' + c.of + ', total ' + money(c.expense.amount), money(c.amount),
             function () { go('log.group', { kind: 'onetime', what: String(c.expense.description).trim() }); });
         }) : A.empty('toolbox', 'No one-time purchases count in ' + fmonth(month) + '.')),
+
+        assets.length ? block('Investments made', sum(assets, function (e) { return e.amount; }), [assets.map(function (e) {
+          return A.listItem(e.description, fdate(e.date) + ', paid by ' + A.paidText(e), money(e.amount), function () { openEntry('Expenses', e.id); });
+        }), h('p', { class: 'card-note', text: 'Added to the investment of whoever paid. Not a cost.' })]) : null,
 
         block('Packing stock bought', sum(bought, function (x) { return x.totalCost; }), [
           h('p', { class: 'muted small', text: 'Buying stock is not an expense yet. It becomes "packing used" as it is used. See Stock.' }),
@@ -917,13 +922,12 @@
       var paid = A.payField(r, amt);
       // 2.9: PotLuck suggests the months from what was bought; anyone can choose others.
       var bizStart = Calc.businessStart(A.S.settings.business, A.rows('Sales'));
-      var invested = r ? !!r.invest : false;
-      function fitNow() { return Calc.fitSpread({ invest: invest === undefined ? invested : invest, description: desc.value, amount: A.parseNum(amt.value) || 0, date: date.value || A.today() }, bizStart); }
+      function fitNow() { return Calc.fitSpread({ description: desc.value, amount: A.parseNum(amt.value) || 0, date: date.value || A.today() }, bizStart); }
       function yearNow() { return Calc.yearSpread(date.value || A.today(), bizStart); }
       var LIST = [12, 24, 36, 1], months = 'fit';
       if (r) {
         var f0 = fitNow(), y0 = yearNow(), from0 = r.spreadFrom || '';
-        months = Calc.isDeposit(r) ? 'back' : r.months === f0.months && from0 === f0.from ? 'fit' : r.months === y0.months && from0 === y0.from ? 'year' : r.months;
+        months = Calc.isDeposit(r) ? 'back' : r.invest ? 'fit' : r.months === f0.months && from0 === f0.from ? 'fit' : r.months === y0.months && from0 === y0.from ? 'year' : r.months;
       }
       var oldFrom = r && typeof months === 'number' ? r.spreadFrom : '';
       var custom = A.qtyInput(r && r.months ? r.months : 1, { inputmode: 'numeric' });
@@ -938,6 +942,8 @@
       }
       function draw() {
         A.clear(preview);
+        spreadBox.classList.toggle('hidden', invest);
+        if (invest) { A.add(preview, [h('b', { text: 'Added to the investment of whoever paid' }), h('div', { class: 'small muted', text: 'The full amount, once. It is not a cost, so it is not spread and does not change the profit.' })]); return; }
         var a = A.parseNum(amt.value), c = current(), n = c.months;
         if (n === 0) { A.add(preview, [h('b', { text: 'Not counted as a cost' }), h('div', { class: 'small muted', text: 'A deposit or advance that comes back to you. If it does not come back, change this.' })]); return; }
         if (!(a > 0) || !(n >= 1 && n <= 120)) { A.add(preview, h('span', { class: 'muted', text: 'Enter the amount to see how it is spread.' })); return; }
@@ -949,7 +955,7 @@
         ]);
       }
       // 2.10: an investment (stays in the business, credited to whoever paid) or an expense that gets used up. Suggested from the name.
-      var invest = r ? !!r.invest : p.invest === '1', chosen = !!r || invest, kindBox = h('div');
+      var invest = r ? !!r.invest : p.invest === '1', chosen = !!r || invest, kindBox = h('div'), spreadBox = h('div');
       function drawKind() {
         A.clear(kindBox);
         A.add(kindBox, [A.seg([{ value: 'yes', label: 'Investment' }, { value: 'no', label: 'Expense' }], invest ? 'yes' : 'no', function (v) { chosen = true; invest = v === 'yes'; drawKind(); draw(); }),
@@ -958,9 +964,9 @@
       function guess() {
         if (chosen) return;
         var g = !!(desc.value.trim() && Calc.fitSpread({ description: desc.value, amount: 0, date: A.today() }, '').asset);
-        if (g !== invest) { invest = g; drawKind(); }
+        if (g !== invest) { invest = g; drawKind(); draw(); }
       }
-      desc.addEventListener('input', guess); guess(); drawKind();
+      desc.addEventListener('input', guess); drawKind(); guess();
       var opts = [{ value: 'fit', label: 'PotLuck decides' }, { value: 'year', label: 'Till 31 March' }, { value: 12, label: '1 year' }, { value: 24, label: '2 years' }, { value: 36, label: '3 years' }, { value: 1, label: '1 month' }, { value: 'custom', label: 'Other' }, { value: 'back', label: 'It comes back (deposit)' }];
       var ch = A.chips(opts, typeof months === 'string' || LIST.indexOf(months) >= 0 ? months : 'custom', function (v) {
         oldFrom = '';
@@ -970,18 +976,18 @@
       });
       [desc, amt, date, custom].forEach(function (x) { x.addEventListener('input', draw); x.addEventListener('change', draw); });
       draw();
+      A.add(spreadBox, [h('div', { class: 'field' }, h('div', { class: 'label', text: 'Spread the cost over' }), ch,
+        h('div', { class: 'hint', text: 'A part of the price counts as a cost in each of these months. PotLuck picks them from the name.' })), customWrap]);
       return A.split([
         A.field('What did you buy?', desc), h('div', { class: 'inline-fields' }, A.field('Amount (₹)', amt), A.field('Date', date)), paid.el], [
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Count it as' }), kindBox),
-        h('div', { class: 'field' }, h('div', { class: 'label', text: 'Spread the cost over' }), ch,
-          h('div', { class: 'hint', text: 'A part of the price counts as a cost in each of these months. PotLuck picks them from the name.' })),
-        customWrap,
+        spreadBox,
         preview,
         saveBar(function () {
-          var a = A.parseNum(amt.value), c = current(), n = c.months, who = paid.get();
+          var a = A.parseNum(amt.value), c = invest ? { from: '', months: months === 'back' || fitNow().months === 0 ? 0 : 1 } : current(), n = c.months, who = paid.get();
           if (!desc.value.trim()) return fail('Please say what you bought.');
           if (!(a > 0)) return fail('Please enter the amount.');
-          if (!(n >= 0 && n <= 120) || (n === 0 && months !== 'fit' && months !== 'back')) return fail('Spread over 1 to 120 months.');
+          if (!(n >= 0 && n <= 120) || (n === 0 && !invest && months !== 'fit' && months !== 'back')) return fail('Spread over 1 to 120 months.');
           if (who.error) return fail(who.error);
           if (!date.value) return fail('Please choose the date.');
           A.saveRecord('Expenses', { id: r ? r.id : null, kind: 'onetime', description: desc.value, amount: a, date: date.value, months: n, spreadFrom: c.from, invest: invest, paidBy: who.paidBy, paidSplit: who.paidSplit });
@@ -1437,7 +1443,8 @@
             var meta = [];
             if (p.kind !== 'income') meta.push('Paid by ' + A.paidText(r));
             if (Calc.isDeposit(r)) meta.push('A deposit that comes back');
-            if (p.kind === 'onetime' && r.months > 1) meta.push('Spread over ' + r.months + ' months');
+            if (p.kind === 'onetime' && r.invest) meta.push('Investment');
+            else if (p.kind === 'onetime' && r.months > 1) meta.push('Spread over ' + r.months + ' months');
             meta.push(enteredBy(r));
             return A.listItem(dateTime(r), meta.join('. ') + '.', money(r.amount), function () { openEntry(K.table, r.id); });
           }) : A.empty('list', K.none),
@@ -1456,6 +1463,7 @@
           out.push(kv('Counted as', r.invest ? 'Investment of whoever paid' : 'Expense'));
           var s = Calc.spreadOf(r);
           if (Calc.isDeposit(r)) return out.concat([kv('Counted as a cost', 'No. A deposit that comes back')]);
+          if (r.invest) return out.concat([kv('Counted as a cost', 'No')]);
           out.push(kv('Spread over', s.length === 1 ? '1 month' : s.length + ' months'));
           if (s.length > 1) out.push(kv('Each month', money(s[0].amount) + ', ' + fmonth(s[0].month) + ' to ' + fmonth(s[s.length - 1].month)));
         }

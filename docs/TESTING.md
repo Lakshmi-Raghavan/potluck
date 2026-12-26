@@ -210,16 +210,18 @@ clear it at the end.
 
 - [ ] Expenses › **Cash from a partner**: add ₹25,000. Profit does not change. More › Partner
       investments shows it under that partner.
-- [ ] One-time purchase: type *stools*. **Investment** is chosen by itself. Split the payment: each
-      partner gets their own part.
+- [ ] One-time purchase: type *stools*. **Investment** is chosen by itself, and there is nothing to
+      spread. Split the payment: each partner gets their own part. The profit does not change in any month.
+      Open it, choose **Expense**: now it is spread, and the profit goes down.
 - [ ] Expenses › **All expenses**: choose a partner. Only what they paid shows, with their part of a
       split. Tap a kind: the total under the table equals the sum on that kind.
 - [ ] Reports: **Put into the business till now** equals the same table in Partner investments. It is in the PDF too.
 - [ ] Log in as someone else, also as a second Admin: the main admin's name is nowhere (login, People,
       entries, receipts, Activity log). Main admin: log in with **My name is not here**.
 - [ ] More › your name › **Show me to the others**: now they see you. Switch it off again.
-- [ ] Every form: a big Save at the end, in the middle. While it is off the screen, a small Save floats in
-      the corner; tapping it saves. On Day Sales it shows only after an item is chosen.
+- [ ] Every form: a big Save at the end, in the middle. A small Save floats in the corner only while the big one
+      is more than a whole screen away (Partners at the top, a long Make receipt); on a short form it never shows.
+      Tapping it saves. On Day Sales it shows only after items are chosen.
 - [ ] Reports, Expenses and More on a laptop: the left and right columns end on the same line.
 - [ ] The login screen: PotLuck logo, business logo, name and people, all in the middle.
 

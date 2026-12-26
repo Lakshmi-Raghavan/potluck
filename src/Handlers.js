@@ -65,7 +65,7 @@ function checkPaid_(r, total) {
 function fitSpreads_(user, pick) {
   var start = Calc.businessStart(getSetting_('business', {}), Db.rows('Sales')), now = Auth.stamp(), upd = [];
   liveRows_('Expenses').forEach(function (r) {
-    if (r.kind !== 'onetime' || !Calc.isISODate(r.date) || !pick(r, start)) return;
+    if (r.kind !== 'onetime' || r.invest || !Calc.isISODate(r.date) || !pick(r, start)) return; // an investment is not spread
     var f = Calc.fitSpread(r, start), old = clean_(r);
     if (r.months === f.months && (r.spreadFrom || '') === f.from) return;
     r.months = f.months; r.spreadFrom = f.from; r.updatedAt = now; if (user) r.updatedBy = user.id;
@@ -231,7 +231,8 @@ var EDIT_RULES_ = {
       if (m < 0 || m > 120) throw userError_('Spread over 1 to 120 months.');
       r.months = m;
       r.invest = r.kind === 'onetime' && r.invest === true;
-      if (r.kind === 'everyday' || !m || !r.spreadFrom) r.spreadFrom = '';
+      if (r.invest && m) r.months = 1; // an investment is not spread
+      if (r.kind === 'everyday' || r.invest || !m || !r.spreadFrom) r.spreadFrom = '';
       else if (!Calc.isMonth(r.spreadFrom)) throw userError_('Please choose the first month again.');
       checkPaid_(r, r.amount);
     }
@@ -1078,9 +1079,8 @@ function defineCoreHandlers_() {
       var upd = liveRows_('Expenses').filter(function (r) { return want[r.id] && r.kind === 'onetime' && !!r.invest !== on; });
       upd.forEach(function (r) {
         var old = clean_(r);
-        var before = Calc.fitSpread(r, start), own = r.months === before.months && (r.spreadFrom || '') === before.from;
         r.invest = on;
-        if (own) { var f = Calc.fitSpread(r, start); r.months = f.months; r.spreadFrom = f.from; } // it had PotLuck's own spread, so it keeps following it
+        if (!on) { var f = Calc.fitSpread(r, start); r.months = f.months; r.spreadFrom = f.from; } // a cost again: spread by how long it lasts
         r.updatedBy = ctx.user.id; r.updatedAt = now;
         auditLater_(ctx.user, 'edit', 'Expenses', r.id, old, clean_(r));
       });

@@ -39,10 +39,13 @@ test('investments: bulk cash and things bought count for whoever paid, and never
   assert.equal(rows.length, 2, 'the business cash belongs to nobody');
   assert.equal(Calc.partnerMoney(data, snap.tables.Partners, snap.users, '2026-12-04').reduce((a, x) => a + x.total, 0), 0, 'only up to the date');
 
-  // cash brought in changes neither income nor cost; the stools still wear out month by month
+  // cash brought in changes neither income nor cost; and neither do the stools: an investment is never a cost, only the licence is spread
   const r = Calc.rangeReport(data, '2026-12-01', '2026-12-31', snap.tables.Partners, 'invested');
   assert.equal(r.totals.income, 0);
-  assert.equal(r.totals.oneTime, 600);
+  assert.equal(r.totals.oneTime, 100);
+  assert.equal(r.invested.assets, 6000);
+  assert.equal(r.invested.put, 1200);
+  assert.equal(snap.tables.Expenses.find((e) => e.description === 'Stools').months, 1);
   // shares by investment: 4000 to 27000
   assert.equal(j(r.shares.map((x) => x.pct)), j([12.9, 87.1]));
   assert.equal(r.shares.reduce((a, x) => a + Math.round(x.amount * 100), 0), Math.round(r.profit * 100));
@@ -78,7 +81,11 @@ test('investments: the upgrade marks fixed assets and moves typed amounts once',
     s.ctx.withLock_(() => s.ctx.setSetting_('schemaVersion', '2.9')); // running it again changes nothing
   }
   ok(s.call(token, 'onetime.invest', { ids: [e.id], invest: false }));
-  assert.equal(ok(s.call(token, 'snapshot', {})).tables.Expenses.find((x) => x.id === e.id).invest, false);
+  const back = ok(s.call(token, 'snapshot', {})).tables.Expenses.find((x) => x.id === e.id);
+  assert.equal(back.invest, false);
+  assert.equal(back.months, 36, 'a cost again, so it is spread by how long it lasts');
+  assert.equal(s.ctx.Calc.spreadOf(back).length, 36);
+  assert.equal(s.ctx.Calc.spreadOf(Object.assign({}, back, { invest: true })).length, 0, 'an entry saved before 2.11 with months is not spread either');
 });
 
 test('the main admin is hidden from everyone else until they choose to show', () => {

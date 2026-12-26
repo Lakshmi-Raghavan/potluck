@@ -276,7 +276,7 @@ var App = (function () {
   var LIFE_WORDS = {
     deposit: 'A deposit or advance: it comes back, so it is not a cost.', used: 'It gets used up, so it counts in this financial year.',
     yearly: 'It is good for a year, so it counts over 12 months.', tools: 'Vessels and tools last about 2 years, so it runs into the next financial years.',
-    machine: 'Machines and furniture last about 3 years, so it runs into the next financial years.', small: 'A small amount, so it counts in this financial year.', asset: 'It stays in the business, so it counts over 3 years.',
+    machine: 'Machines and furniture last about 3 years, so it runs into the next financial years.', small: 'A small amount, so it counts in this financial year.',
     other: 'It counts in this financial year. If it lasts longer, choose 1, 2 or 3 years.'
   };
   // ---- 2.8: who paid. The partners (with or without a login) and the business cash; before any partner is set, everyone with a login.
@@ -845,7 +845,7 @@ var App = (function () {
     for (var i = 0; i < all.length; i++) if (!all[i].disabled && all[i].offsetParent) return all[i];
     return null;
   }
-  /** A small Save in the corner that stays there while you scroll. It presses the big one, and goes away when that is on the screen. */
+  /** A small Save in the corner that stays there while you scroll. It presses the big one, and shows only while that is more than a whole screen away. */
   function floatSave() {
     return h('button', { type: 'button', class: 'float-save', id: 'float-save', hidden: true, onclick: function () { var b = bigSave(); if (b) b.click(); } }, icon('save'), h('span'));
   }
@@ -857,7 +857,8 @@ var App = (function () {
       var f = $('#float-save'); if (!f) return;
       var b = bigSave(), r = b && b.getBoundingClientRect(), nav = $('.nav'), low = window.innerHeight;
       if (nav && nav.getBoundingClientRect().top > 0) low = nav.getBoundingClientRect().top; // the tab bar of a phone
-      var hide = !b || (r.top < low - 24 && r.bottom > 64), text = b ? b.textContent.trim() : '';
+      var screen = low - 64, away = b ? Math.max(r.bottom - low, 64 - r.top) : 0; // how far to scroll until the whole big Save shows
+      var hide = !b || away <= screen, text = b ? b.textContent.trim() : '';
       if (f.hidden !== hide) f.hidden = hide;
       if (b && f.lastChild.textContent !== (/^save/i.test(text) ? 'Save' : text)) f.lastChild.textContent = /^save/i.test(text) ? 'Save' : text;
     });

@@ -104,8 +104,8 @@ money came from and where it went.
 ### Expenses, and big purchases
 
 One button for each kind of expense, and one for cash a partner brings in. A big purchase,
-like a stove, is spread over the months it is useful, can be split between the people who
-paid, and can count as their investment.
+like a stove, counts as the investment of whoever paid, or is spread as a cost over the months
+it is useful. It can be split between the people who paid.
 
 <p align="center">
 <img src="docs/screenshots/expenses-laptop.png" alt="Expenses on a laptop: a button for each kind, and this month's entries" width="76%">
@@ -226,7 +226,8 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
   1 for a licence. PotLuck suggests it from the name, and you can change it. A deposit
   that comes back is never a cost.
 - **Investment or expense?** Something that stays in the business, like a stove or stools, can count
-  as the investment of whoever paid. PotLuck suggests that too.
+  as the investment of whoever paid. Then it is only added to their investment: it is not a cost and is
+  not spread. PotLuck suggests this too.
 - **Who paid?** One person, business cash, or **split** between several. Partners without a login
   are in the list too.
 - **All expenses** shows who really paid, by person, kind and month, with the sums.
@@ -402,8 +403,8 @@ Sheet will bring them with the next release. The apps you installed stay the sam
   one-time spread over months, one-time investment and cash brought in.
 - **The main admin stays out of sight.** Whoever set PotLuck up is not shown to anyone else unless they
   are a partner or switch it on in **More**, on their own name.
-- **More colour, and Save always in reach**: a big Save ends every form, in the middle, and a small one
-  floats in the corner while you scroll. Columns end on the same line, and the login screen is centred.
+- **More colour, and Save always in reach**: a big Save ends every form, in the middle, and on a long one a
+  small Save floats in the corner while the big one is more than a screen away. Columns end on the same line, and the login screen is centred.
 - **One amount from apps.** Type only what Swiggy or Zomato paid, on the day it came. The old
   statement with commission, tax and fees is gone. Old statements still count, as what reached the bank.
 - **One money report for any dates**, with the partner shares and a PDF.
@@ -692,7 +693,7 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   the reports use the same sum.
 - **Bills and one-time purchases are shared by days.** They belong to a month, and each day of
   that month carries an equal part. Days always add up exactly to weeks and months.
-- **One-time purchases** count over the months they are useful. PotLuck
+- **One-time purchases**, if they are not an investment, count over the months they are useful. PotLuck
   suggests this from the name, and you can always choose something else:
   - machines, furniture, fittings: 36 months; vessels and tools: 24 months; licences and
     insurance: 12 months. These run on into the next financial years.
@@ -704,8 +705,8 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
     paisa left over from rounding.
 - **A partner's investment (capital)** = cash they brought in + one-time purchases marked
   *Investment* that they paid for (their own part, if it was split). Cash brought in is never
-  income. Something bought as an investment is still an asset that wears out, so its cost is
-  spread over its months like any other purchase. **Put into the business till now** = investment +
+  income, and something bought as an investment is never a cost: the full amount is added to the
+  partner's investment once, and no month's profit changes. **Put into the business till now** = investment +
   every other expense the partner paid from their own pocket. What the business cash paid is nobody's.
 - **Packing stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,

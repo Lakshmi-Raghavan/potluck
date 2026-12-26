@@ -150,10 +150,11 @@
       h('p', { class: 'card-note', text: 'The full amounts paid in these dates: expenses, bills (on the 1st of the month), one-time purchases and packing bought. This is not the same as costs, where a one-time purchase counts a little each month.' })
     ] : h('p', { class: 'muted', text: 'Nothing was paid in these dates.' }));
 
-    var invest = inv.put || inv.deposits ? section('One-time purchases so far', [
-      kv('Put in, up to ' + fdate(to), money(inv.put)), kv('Counted as cost so far', money(inv.used)), kv('Still to be counted', money(inv.left), 'total'),
+    var invest = inv.put || inv.deposits || inv.assets ? section('One-time purchases up to ' + fdate(to), [
+      inv.put ? [kv('Spread over months', money(inv.put)), kv('Counted as cost so far', money(inv.used)), kv('Still to be counted', money(inv.left), 'total')] : null,
+      inv.assets ? kv('Investments, not a cost', money(inv.assets)) : null,
       inv.deposits ? kv('Deposits that come back', money(inv.deposits)) : null,
-      A.isAdmin() ? h('button', { class: 'btn block mt', type: 'button', text: 'See how each one is spread', onclick: function () { go('fix.payer', { from: A.here() }); } }) : null
+      A.isAdmin() && inv.put ? h('button', { class: 'btn block mt', type: 'button', text: 'See how each one is spread', onclick: function () { go('fix.payer', { from: A.here() }); } }) : null
     ]) : null;
 
     // 2.10: all that each partner has put in up to the last day of the report

@@ -276,7 +276,9 @@ function CalcFactory() {
   /** 2.8: the months a one-time purchase is counted in: from spreadFrom, or from the month it was bought. */
   /** 2.9: months 0 = a deposit that comes back. It is never a cost. */
   function isDeposit(e) { return e.kind === 'onetime' && (e.months === 0 || e.months === '0'); }
-  function spreadOf(e) { return isDeposit(e) ? [] : spreadMonths(e.amount, e.months, isMonth(e.spreadFrom) ? e.spreadFrom : monthOf(e.date)); }
+  /** 2.11: a purchase marked as an investment is added to the investment of whoever paid. It is never spread and never a cost. */
+  function isInvestment(e) { return e.kind === 'onetime' && !!e.invest; }
+  function spreadOf(e) { return isDeposit(e) || isInvestment(e) ? [] : spreadMonths(e.amount, e.months, isMonth(e.spreadFrom) ? e.spreadFrom : monthOf(e.date)); }
   /** 2.8: the month the business started: as typed in Business details, or else the month of the first sale. '' = not known. */
   function businessStart(business, sales) {
     var s = business && business.start;
@@ -308,7 +310,7 @@ function CalcFactory() {
     ['machine', /stove|burner|grinder|mixer|mixie|blender|fridge|refrigerat|freezer|oven|microwave|induction|steamer|boiler|cooker|chimney|exhaust|\bfans?\b|\blights?\b|machine|motor|\bpump|purifier|heater|\bscales?\b|weighing|printer|\bphone|\bmobile|laptop|computer|\btablet|camera|cctv|\btv\b|inverter|battery|generator|furniture|\btables?\b|\bchairs?\b|\bracks?\b|\bshel(f|ves)\b|cupboard|trolley|\bcart\b|board\b|vehicle|scooter|\bbike|\bcycle|electrical|wiring|plumbing|carpent|interior|painting|\btiles\b|renovat|gas connection|\bstools?\b|\bbench|decorat|\bdecor\b|curtain|partition|flooring|fittings?\b|\bsofa|\bmirror|\bclock/],
     ['tools', /utensil|vessel|\bplates?\b|spoon|ladle|\bkni(fe|ves)\b|cutter|\bpans?\b|kadh?ai|\bta[wv]a|\bpots?\b|bowl|\btrays?\b|bucket|\bdrums?\b|\btins?\b|steel|stainless|alumini?um|brass|tiffin|casserole|hot ?box|flask|\bmou?lds?\b|strainer|peeler|\bcrates?\b|basket|chopp|lighter/]
   ];
-  var LIFE_MONTHS = { yearly: 12, tools: 24, machine: 36, asset: 36 }, SMALL_PURCHASE = 2000;
+  var LIFE_MONTHS = { yearly: 12, tools: 24, machine: 36 }, SMALL_PURCHASE = 2000;
   /**
    * 2.9: the fitting spread for a one-time purchase: { from, months, group }. Things that last are counted from the
    * month they were bought (or the business started, if later) and run on into the next financial years.
@@ -317,8 +319,7 @@ function CalcFactory() {
     var name = String(e.description || '').trim().toLowerCase(), hit = LIFE.filter(function (l) { return l[1].test(name); })[0];
     var group = hit ? hit[0] : 'other', asset = group === 'deposit' || group === 'tools' || group === 'machine'; // 2.10: it stays in the business
     if (group === 'deposit') return { from: '', months: 0, group: group, asset: asset };
-    if (e.invest && group === 'other') group = 'asset'; // 2.10: marked as an investment: it stays, so 3 years
-    if ((group === 'tools' || group === 'machine' || group === 'asset') && num(e.amount) < SMALL_PURCHASE) group = 'small';
+    if ((group === 'tools' || group === 'machine') && num(e.amount) < SMALL_PURCHASE) group = 'small';
     var y = yearSpread(e.date, start), m = LIFE_MONTHS[group];
     if (!m) return { from: y.from, months: y.months, group: group, asset: asset };
     var bought = monthOf(e.date);
@@ -348,7 +349,7 @@ function CalcFactory() {
    *   assets  one-time purchases marked as an investment, paid from their own pocket
    *   spread, everyday, bills, packing   other things they paid for
    * invested = cash + assets. expenses = the rest. What the business cash paid is nobody's.
-   * This never changes profit: an asset's wear is a cost month by month (see spreadOf), cash brought in is not income.
+   * This never changes profit: cash brought in is not income, and an investment is not a cost (see spreadOf).
    */
   var PUT_KINDS = ['cash', 'assets', 'spread', 'everyday', 'bills', 'packing'];
   /** Every payment and every amount brought in: [{ table, r, kind, date, total }]. */
@@ -777,16 +778,18 @@ function CalcFactory() {
       invested: investedSoFar(data, to), closingStock: closing, closingValue: fromPaise(closing.reduce(function (n, s) { return n + toPaise(s.value); }, 0))
     };
   }
-  /** One-time purchases up to a date: all that was put in, what was counted as a cost so far, what is still to be counted, and deposits. */
+  /** One-time purchases up to a date: all that was put in, what was counted as a cost so far, what is still to be counted, and apart from
+   *  these the investments and deposits, which are never a cost. */
   function investedSoFar(data, date) {
-    var put = 0, used = 0, dep = 0;
+    var put = 0, used = 0, dep = 0, assets = 0;
     live(data.expenses).forEach(function (e) {
       if (e.kind !== 'onetime' || !isISODate(e.date) || e.date > date) return;
       if (isDeposit(e)) { dep += toPaise(e.amount); return; }
+      if (isInvestment(e)) { assets += toPaise(e.amount); return; }
       put += toPaise(e.amount);
       spreadOf(e).forEach(function (x) { used += monthPart(toPaise(x.amount), x.month, '0000-01-01', date); });
     });
-    return { put: fromPaise(put), used: fromPaise(used), left: fromPaise(put - used), deposits: fromPaise(dep) };
+    return { put: fromPaise(put), used: fromPaise(used), left: fromPaise(put - used), deposits: fromPaise(dep), assets: fromPaise(assets) };
   }
   /** A whole month (see rangeReport). */
   function monthReport(data, month, partners, shareMode, ledger) {
@@ -942,7 +945,7 @@ function CalcFactory() {
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,
-    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
+    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, isInvestment: isInvestment, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
     salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
     partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
     isPlatform: isPlatform, receiptTotals: receiptTotals, cashChange: cashChange, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords

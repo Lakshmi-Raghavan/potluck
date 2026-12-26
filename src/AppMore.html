@@ -595,8 +595,8 @@
         var s = Calc.spreadOf(e);
         return !s.length ? 'Not a cost, it comes back' : A.fmonth(s[0].month) + (s.length > 1 ? ' to ' + A.fmonth(s[s.length - 1].month) + ' (' + s.length + ' months)' : ' only');
       }
-      var ones = A.rows('Expenses').filter(function (r) { return r.kind === 'onetime'; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-      var fits = {};
+      var every = A.rows('Expenses').filter(function (r) { return r.kind === 'onetime'; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      var ones = every.filter(function (r) { return !r.invest; }), fits = {}; // an investment is not spread
       ones.forEach(function (r) { var f = Calc.fitSpread(r, start); if (f.months !== r.months || f.from !== (r.spreadFrom || '')) fits[r.id] = f; });
       var picks = pickList(ones.filter(function (r) { return fits[r.id]; }).map(function (r) { return { r: r, total: r.amount, title: r.description }; }), function (x) {
         var f = fits[x.r.id];
@@ -616,14 +616,14 @@
       });
       var set = ones.filter(function (r) { return !fits[r.id]; });
       var yearCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How one-time purchases are spread' })),
-        h('p', { class: 'muted', text: 'Each purchase counts as a cost over the months it is useful.' + (start ? ' The business started in ' + A.fmonth(start) + ', so nothing counts before that. If that is wrong, change it in More › Business details.' : '') }),
-        !ones.length ? h('p', { class: 'muted', text: 'No one-time purchases yet.' }) : null,
+        h('p', { class: 'muted', text: 'Each purchase that is not an investment counts as a cost over the months it is useful.' + (start ? ' The business started in ' + A.fmonth(start) + ', so nothing counts before that. If that is wrong, change it in More › Business details.' : '') }),
+        !ones.length ? h('p', { class: 'muted', text: 'Nothing is spread over months.' }) : null,
         picks.rows.length ? [h('p', { text: 'These were set by hand, and PotLuck would suggest something else. Leave them if they are right.' }), picks.rows, go2] : null,
         set.length ? [picks.rows.length ? h('h3', { class: 'mt', text: 'The others' }) : null, set.map(function (r) {
           return A.listItem(r.description, span(r) + '. ' + A.LIFE_WORDS[Calc.fitSpread(r, start).group], money(r.amount), function () { go('expense.onetime', { id: r.id, from: A.here() }); });
         }), h('p', { class: 'card-note', text: 'Tap one to change its months.' })] : null);
       // ---- 2.10: which purchases are investments
-      var olds = pickList(ones.filter(function (r) { return !r.invest; }).map(function (r) { return { r: r, total: r.amount, title: r.description }; }), function (x) { return A.fdate(x.r.date) + '. Paid by ' + A.paidText(x.r); }, true);
+      var olds = pickList(ones.map(function (r) { return { r: r, total: r.amount, title: r.description }; }), function (x) { return A.fdate(x.r.date) + '. Paid by ' + A.paidText(x.r); }, true);
       var mark = h('button', { class: 'btn primary block big mt', type: 'button', text: 'Count the ticked ones as investments' });
       mark.addEventListener('click', function () {
         var sel = olds.chosen();
@@ -633,9 +633,9 @@
           A.applyChanges(d.changes); A.toast(many(sel.length) + ' now an investment'); go('fix.payer', { from: p.from }, { replace: true });
         }).catch(function (e) { A.busy(mark, false); A.toastError(e); });
       });
-      var already = ones.length - olds.rows.length;
-      var investCard = ones.length ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'What is an investment' })),
-        h('p', { class: 'muted', text: 'Things that stay in the business, like stools, decoration or renovation, count as the investment of whoever paid. ' + many(already) + (already === 1 ? ' is' : ' are') + ' marked already. To undo one, open it and choose Expense.' }),
+      var already = every.length - ones.length;
+      var investCard = every.length ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'What is an investment' })),
+        h('p', { class: 'muted', text: 'Things that stay in the business, like stools, decoration or renovation, count as the investment of whoever paid. They are not a cost and are not spread. ' + many(already) + (already === 1 ? ' is' : ' are') + ' marked already. To undo one, open it and choose Expense.' }),
         olds.rows.length ? [olds.rows, mark] : null) : null;
       return h('div', null, whoCard, investCard, yearCard, h('p', { class: 'muted small', text: 'Every change is written in the Activity log.' }));
     }
