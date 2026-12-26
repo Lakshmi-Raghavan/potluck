@@ -131,7 +131,7 @@ would have to be connected again (see D4).
 1. **What kind of business?** Tap one (for example **Restaurant / Food**).
    PotLuck moves on by itself.
 
-   <img src="screenshots/business-type.jpg" alt="Choose your kind of business" width="260">
+   <img src="guide/business-type.png" alt="Choose your kind of business" width="260">
 
 2. Type the **business name**. Add a **logo** if you like (you can skip it).
    Tap **Next**.

@@ -1,377 +1,416 @@
-# PotLuck
+<div align="center">
 
-<img src="assets/brand/potluck-wordmark.svg" alt="PotLuck. Made with love, shared with family." width="360">
+<img src="assets/brand/potluck-wordmark.svg" alt="PotLuck. Made with love, shared with family." width="420">
 
-> **New here? Start with the [step-by-step setup guide](docs/SETUP-GUIDE.md).**
-> It shows the owner how to set up once, and the family how to join, with pictures.
-> Downloads: [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest).
-> For the family: [a one-page "how to join"](docs/FAMILY-CARD.md) to print or send on WhatsApp.
+**Free, simple bookkeeping for small family businesses.**<br>
+On your phone and your laptop. Your data stays in your own Google Drive.
 
-PotLuck is a free, simple bookkeeping app for small family-run businesses. It
-was first made for a takeaway kitchen, and works the same for a craft stall, a
-home bakery, a tailoring shop or anyone who sells things in a few places. It
-runs on free Google tools.
-The family uses it from a phone or laptop browser. The data stays in one Google
-Sheet in the owner's Google Drive, and nobody else ever sees that Sheet.
+[![Latest release](https://img.shields.io/github/v/release/Lakshmi-Raghavan/potluck?label=release&color=1F5A45)](https://github.com/Lakshmi-Raghavan/potluck/releases/latest)
+[![Tests](https://github.com/Lakshmi-Raghavan/potluck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Lakshmi-Raghavan/potluck/actions/workflows/test.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-F2A71B)](LICENSE)
 
-What it does:
+[**Set it up**](docs/SETUP-GUIDE.md) &nbsp;|&nbsp;
+[**Download the apps**](https://github.com/Lakshmi-Raghavan/potluck/releases/latest) &nbsp;|&nbsp;
+[**Join your family**](docs/FAMILY-CARD.md) &nbsp;|&nbsp;
+[**See the screens**](#a-look-inside)
 
-- **Day Sales**: choose the date, then add only the items you sold. For each item tap
-  where it was sold (your shop, Instagram, WhatsApp, Swiggy… up to 10, or All) and
-  type how many and, if you like, whether it was paid in Cash, GPay or both (for a
-  past day, once for the day's total instead). The rate is filled in and
-  can be changed for that day. Save sales adds them to the day and empties the form for
-  the next item; what is saved is listed below, and a tap on a line changes it. The
-  **Sales table** shows the total split into cash, GPay and app money, and lets you
-  split older days by typing the GPay or the cash part.
-- **Expenses**, four kinds:
-  - everyday expenses (count on that day)
-  - monthly bills like rent (added automatically each month)
-  - packing stock (boxes, covers), which becomes an expense only as it is used
-  - one-time purchases like a stove, which can be spread over several months
-- **Stock**: when you enter sales, packing stock goes down automatically. It is
-  costed at the average price you paid (weighted average).
-- **Reports**: one report for any dates: a day, a few days, a month or the financial
-  year. It starts with the profit or loss and each partner's share, then money received
-  (cash, GPay, each app), what everything cost, what sold, who paid, and day by day.
-- **Receipts**: a neat, till-style PDF receipt (A5, A4 or 80 mm roll) with your
-  logo, an optional offer ("Offer at 10% off") and numbers that never repeat. You can also note which boxes and covers you packed it in
-  (for stock only; this is never printed). A customer can pay part in cash and part by
-  UPI: choose **Cash + UPI**, type one part and the other fills itself. **Remarks** (an advance paid, a balance
-  due) are printed below the amount in words. For an online order, choose **Swiggy** or
-  **Zomato** as the payment mode: the receipt shows only the items and how many, and
-  the sale has no money. Type what the app pays in Day Sales, on the day it comes.
-- **Items made from another** (Podi Idli and Sambar Idli from Idli): in the menu item,
-  set **Count** to "From Idli". Selling them takes from Idli's count, so you type the
-  count only once.
-- **Home dashboard** with search, the money at a glance and partner photos.
-- **Money from apps** (Swiggy, Zomato or any app that pays you later): type the one
-  amount that reached you, on the day it came. It is added to that day's direct sales.
-- **Opens quickly**: a logged-in phone keeps a copy of the last data and shows Home from it at
-  once, while the latest entries load. Logging out wipes the copy.
-- **History first**: tapping an expense, bill, income or stock item shows its
-  log (every entry, newest first, with who entered it). Editing starts from there.
-- **Download everything** as an Excel file, plus an optional weekly backup.
-- PIN login for each family member, an activity log, Undo after every save, and
-  deleted entries that can be brought back.
-- **Family joins with a code** (2.0): the owner sends a WhatsApp link or shows
-  a QR code; each person picks their own name and PIN on their own phone.
-- **Partners & profit share** (2.0): equal, custom % or by amount invested, with
-  partners who may have no login (an investor).
-- **Cash change** (2.0): type what the customer gave and see the change to
-  return; it is printed on the receipt.
+</div>
 
-It costs nothing to run. There are no paid services, no outside servers, no
-API keys and no tracking.
+<p align="center">
+<img src="docs/screenshots/home-laptop.png" alt="Home on a laptop: sales, expenses and profit this month, and the sales trend" width="76%">
+<img src="docs/screenshots/home-phone.png" alt="Home on a phone: sales, expenses and profit this month" width="20.2%">
+</p>
 
-### Get PotLuck
+PotLuck answers three questions for a small business: **what did we sell, what
+did we spend, and what is each partner's share?** It was made for a family
+takeaway kitchen, and works the same for a home bakery, a craft stall, a
+tailoring shop, classes, or anyone who sells things in a few places.
 
-- **Apps for Android and Windows:** download them free from the
-  [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest),
-  under **Assets**:
-  - Android: **PotLuck-2.0.1.apk** (the number is the version)
-  - Windows: **PotLuck-Setup-2.0.1.exe** (installs PotLuck), or
-    **PotLuck-2.0.1-portable.exe** (runs without installing)
+- **It costs nothing.** No paid services, no adverts, no tracking.
+- **The whole family can use it**, each with their own name and PIN. Nobody but the
+  owner needs a Google account.
+- **The data is yours.** It is kept in one Google Sheet in the owner's Google Drive.
+  The family never sees that Sheet. A logged-in phone keeps only a copy, wiped on logging out.
+- **Plain words.** No accounting terms. Amounts in ₹, dates as DD-MM-YYYY.
 
-  Installing them is explained in [Install on Android](#install-on-android) and
-  [Install on Windows](#install-on-windows) below.
-- **No app?** PotLuck also works in any browser from the business's own link.
-- **The code** is here on GitHub, free to use under the MIT licence. It holds no
-  business data: each business's data stays in its owner's own Google Sheet.
+> **New here?** Follow the [step-by-step setup guide](docs/SETUP-GUIDE.md), with pictures.
+> The owner needs about 15 minutes, once. Each family member needs about 3.
 
-### The opening screen and the new logo
+## Contents
 
-When you open PotLuck, the new logo plays a short opening (about 3 seconds)
-while your data loads in the background, so it adds no waiting time:
+| Use PotLuck | Set it up | Know more |
+|---|---|---|
+| [A look inside](#a-look-inside) | [Get PotLuck](#get-potluck) | [How the money is worked out](#6-how-the-money-is-worked-out) |
+| [Everything it does](#everything-it-does) | [Set up a new business](#set-up-a-new-business) | [Safety and privacy](#8-safety-and-privacy) |
+| [A normal day](#a-normal-day) | [Add your family](#add-your-family-with-a-join-code) | [Limits of free Google tools](#5-honest-limits-of-free-google-tools) |
+| [What's new](#whats-new) | [Updates](#how-updates-reach-people) | [For developers](#9-for-developers-tests-and-local-preview) |
 
-1. The ring of coins fades in in the middle of the screen and turns once.
-2. It glides into its place as the "o" of PotLuck, while "P" and "tLuck" slide in.
-3. "Made with love, shared with family" appears, and PotLuck opens.
+---
 
-- **Tap anywhere** to skip to the end.
-- If your data takes longer than the opening, the logo stays with a calm
-  "Loading…" line and the coins gently glowing, until it is ready.
-- It plays once each time you open PotLuck, never when moving between screens.
-- If your phone has **Reduce motion** (or "Remove animations") switched on, the
-  logo simply fades in.
-- The same opening is in the Android and Windows apps. The ring is the app icon
-  on Android and Windows and the icon on the browser tab.
-- Your business's own logo still shows inside the app as before. The PotLuck
-  logo is only the app's own name and picture.
+## A look inside
 
-### What's new in version 2.0
+Every screen works on a phone and on a laptop. The business and the people in these
+pictures are made up.
 
-1. **Apps for Android and Windows**, free from the Releases page (see below).
-   PDF receipts and Excel files save to Downloads, with Open and Share
-   (WhatsApp) on Android. Links to other sites open in your normal browser. The
-   phone's back button goes back inside PotLuck. The app remembers your business
-   and keeps you logged in for 30 days. **More › Disconnect this device** makes
-   it forget the business. Opening PotLuck from a browser link still works.
-2. **A welcome screen** with two big choices: *Start a new business* or *Join a
-   business*.
-3. **What kind of business?** Restaurant / Food, 3D printing / Making things,
-   Education / Classes, Shop / Retail, or Other. This only fills in starting
-   words (Menu items / Products / Courses, plates / pieces / students), example
-   expenses, stock items, channels and the Home picture. Change any of it in
-   **More › Business details › Words**.
-4. **Joining with a code.** No more typing PINs for other people. See
-   [Add your family with a join code](#add-your-family-with-a-join-code).
-5. **Getting started** checklist on the owner's Home (can be hidden).
-6. **Partners & profit share** (More, Admin only). Partners are now their own
-   list, separate from logins. People who were partners before 2.0 become
-   partners automatically with the same %.
-7. **Cash change** on Make Receipt, printed under Total.
-8. **A PotLuck menu in the Sheet**: *Make my app link* and *Update PotLuck*.
+### Day Sales
 
-<p>
-<img src="docs/screenshots/welcome.jpg" alt="The welcome screen: Start a new business or Join a business" width="200">
-<img src="docs/screenshots/business-type.jpg" alt="What kind of business? Five picture boxes" width="200">
-<img src="docs/screenshots/join-code.jpg" alt="Invite your family: join code, QR code and Share on WhatsApp" width="200">
-<img src="docs/screenshots/cash-receipt.jpg" alt="A cash receipt: Paid by Cash, cash received ₹100.00, change returned ₹51.00" width="200">
+Pick an item, tap where it was sold, type how many, and save. The price fills in by
+itself, and PotLuck tells you how many are still left to sell.
+
+<p align="center">
+<img src="docs/screenshots/day-sales-laptop.png" alt="Day Sales on a laptop: 4 sets of idli sold in the shop, total 120 rupees" width="76%">
+<img src="docs/screenshots/day-sales-phone.png" alt="Day Sales on a phone" width="20.2%">
+</p>
+
+### Today's count
+
+Type how many you made in the morning. Every sale and receipt takes from it, on
+everyone's phone.
+
+<p align="center">
+<img src="docs/screenshots/today-count-laptop.png" alt="Today's count on a laptop: made, sold and left to sell for each item" width="76%">
+<img src="docs/screenshots/today-count-phone.png" alt="Today's count on a phone" width="20.2%">
+</p>
+
+### Receipts
+
+Serve several customers at the same time. Each one has their own receipt, which you
+can download as a PDF.
+
+<p align="center">
+<img src="docs/screenshots/receipt-laptop.png" alt="Make receipt on a laptop: two customers at once, with the receipt shown beside the form" width="76%">
+<img src="docs/screenshots/receipt-phone.png" alt="Make receipt on a phone" width="20.2%">
+</p>
+
+### Reports
+
+Choose any dates. You see the profit or loss and each partner's share first, then
+where the money came from and where it went.
+
+<p align="center">
+<img src="docs/screenshots/reports-laptop.png" alt="The money report for a month on a laptop: profit, partner shares and all costs" width="76%">
+<img src="docs/screenshots/reports-phone.png" alt="The money report on a phone: profit and each partner's share" width="20.2%">
+</p>
+
+### What the customer gets, and the report as a PDF
+
+<p align="center">
+<img src="docs/screenshots/receipt-paper.png" alt="A printed receipt with an offer, cash received, change returned, the amount in words and remarks" width="46%">
+<img src="docs/screenshots/report-paper.png" alt="The money report as a PDF" width="46%">
+</p>
+
+### Expenses, and big purchases
+
+Four big buttons for four kinds of expense. A big purchase, like a stove, is spread over
+the months it is useful, and can be split between the people who paid.
+
+<p align="center">
+<img src="docs/screenshots/expenses-laptop.png" alt="Expenses on a laptop: four kinds of expense, and this month's entries" width="76%">
+<img src="docs/screenshots/expenses-phone.png" alt="Expenses on a phone" width="20.2%">
+</p>
+<p align="center">
+<img src="docs/screenshots/purchase-laptop.png" alt="A one-time purchase on a laptop: a gas stove for 18,000 rupees, 500 a month for 3 years, paid by two people" width="76%">
+<img src="docs/screenshots/purchase-phone.png" alt="A one-time purchase on a phone, split between two people" width="20.2%">
+</p>
+
+### Invite the family
+
+<p align="center">
+<img src="docs/screenshots/invite-laptop.png" alt="Invite people on a laptop: QR code, join code and Share on WhatsApp" width="76%">
+<img src="docs/screenshots/invite-phone.png" alt="Invite people on a phone" width="20.2%">
+</p>
+
+<details>
+<summary><b>More screens</b>: money from apps, the sales table, stock, partners</summary>
+
+<br>
+
+**Money from Swiggy, Zomato and other apps**
+
+<p align="center">
+<img src="docs/screenshots/app-money-laptop.png" alt="App money on a laptop: what each app paid this month, and every amount" width="76%">
+<img src="docs/screenshots/app-money-phone.png" alt="App money on a phone" width="20.2%">
+</p>
+
+**Sales table**
+
+<p align="center">
+<img src="docs/screenshots/sales-table-laptop.png" alt="The sales table on a laptop: item, quantity, price and total" width="76%">
+<img src="docs/screenshots/sales-table-phone.png" alt="The sales table on a phone" width="20.2%">
+</p>
+
+**Stock**
+
+<p align="center">
+<img src="docs/screenshots/stock-laptop.png" alt="Stock on a laptop: what is on hand and what it is worth" width="76%">
+<img src="docs/screenshots/stock-phone.png" alt="Stock on a phone" width="20.2%">
+</p>
+
+**Partners and profit share**
+
+<p align="center">
+<img src="docs/screenshots/partners-laptop.png" alt="Partners on a laptop: equal, custom percent or by investment" width="76%">
+<img src="docs/screenshots/partners-phone.png" alt="Partners on a phone" width="20.2%">
+</p>
+
+</details>
+
+---
+
+## Everything it does
+
+### Selling
+
+- **Day Sales.** Up to 10 places to sell: your shop, Instagram, WhatsApp, Swiggy and so on.
+  Tap one, several, or **All**. You can change the price for that day only.
+- **Sets and single pieces.** If you sell idlis in sets of 3, you can still sell one more
+  piece. PotLuck works out the price of one.
+- **Cash, GPay or both**, for each sale. It is optional. For an older day, type the split
+  once for the day's total.
+- **Today's count.** How many you made, how many are left, and a warning when few are left.
+- **Items made from another.** Podi Idli and Sambar Idli can take from Idli's count, so you
+  type the count only once (in the menu item, set **Count** to "From Idli").
+- **Money from apps.** Type the one amount Swiggy or Zomato paid you, on the day it came.
+  It is added to that day's direct sales. Nothing is estimated.
+- **Sales table** for any dates and any place, with the total split into cash, GPay and apps.
+- **Other income**, like a catering advance.
+
+### Receipts
+
+- Neat PDF receipts in A5, A4 or 80 mm roll, with your logo and numbers that never repeat.
+- **Several customers at once**, up to 10, side by side.
+- **Cash, UPI, card or Cash + UPI.** Type one part and the other fills itself. For cash, type what the
+  customer gave and see the change to return.
+- **An offer**, flat ₹ or percent, and **Remarks** (an advance paid, a balance due) below the
+  amount in words.
+- **Swiggy and Zomato orders** show only the items and how many, with no amounts.
+- A receipt can be **recorded in sales** at the same time, takes its boxes from stock, and can
+  be changed or voided later.
+
+### Spending
+
+- **Everyday expenses** count on that day. **Monthly bills** like rent are added every month
+  by themselves.
+- **Packing stock** (boxes, covers) becomes an expense only as it is used.
+- **One-time purchases** are spread by how long they last: 3 years for a machine, 2 for vessels,
+  1 for a licence. PotLuck suggests it from the name, and you can change it. A deposit
+  that comes back is never a cost.
+- **Who paid?** One person, business cash, or **split** between several. Partners without a login
+  are in the list too.
+- **History first.** Tap an expense, bill or stock item to see every entry, and who
+  entered it.
+
+### Knowing where you stand
+
+- **Home** shows sales, expenses and profit for today, this week or this month, the sales trend, sales
+  by place, each partner's share, your busiest days and what is running low. The **search**
+  box finds any screen, expense or receipt.
+- **One money report for any dates**: a day, a week, a month, the financial year, or
+  dates you choose. Download it as a PDF.
+- **Taken home.** Food you made and did not sell has its own report. It never touches sales or profit.
+- **Partners and profit share**: equal, your own percentages, or by amount invested. A loss is shared the same way.
+
+### Looking after your data
+
+- **Undo** after every save, and deleted entries can be brought back.
+- An **activity log** of who added, changed or deleted what.
+- **Download everything** as an Excel file, and an optional weekly backup to your Drive.
+- **Opens quickly.** A logged-in phone shows the last data at once, while the newest entries load. Logging out
+  wipes that copy.
+- **Your logo, your picture, your words.** Menu items, products or courses; plates, pieces or students.
+- **Sample data** to practise with, and one button to clear it.
+
+---
+
+## A normal day
+
+| When | Who | What to do |
+|---|---|---|
+| Morning | Whoever cooks | **More › Today's count**: type how many you made |
+| During the day | Whoever sells | **Make a receipt** with "Also record these items in sales" ticked, or add it in **Sales › Day Sales**. Not both. |
+| When you buy something | Whoever paid | **Expenses**: tap the kind, type the amount and who paid |
+| When Swiggy or Zomato pays | Anyone | **Sales › App money**: type the amount |
+| Evening | Anyone | **Reports › Today** |
+| End of the month | The partners | **Reports › This month**: the profit and each share |
+
+---
+
+## Get PotLuck
+
+- **Android and Windows apps:** free from the
+  [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest), under **Assets**.
+
+  | Your device | File |
+  |---|---|
+  | Android phone | **PotLuck-2.0.1.apk** |
+  | Windows laptop | **PotLuck-Setup-2.0.1.exe** (installs PotLuck) |
+  | Windows, without installing | **PotLuck-2.0.1-portable.exe** (just double-click it) |
+
+- **No app?** PotLuck also works in any browser, on any phone or computer, from your business's own link.
+- **The code** is here on GitHub, free to use under the MIT licence. It holds no business data.
+
+<p align="center">
+<img src="docs/screenshots/welcome-laptop.png" alt="The first screen on a laptop: Start a new business or Join a business" width="76%">
+<img src="docs/screenshots/welcome-phone.png" alt="The first screen on a phone" width="20.2%">
 </p>
 
 ### Install on Android
 
-There is no Play Store version (a Play Store account costs a one-time fee of
-about ₹2,000, and PotLuck is free with no paid accounts). So you install it
-straight from GitHub. Android calls this an "unknown app"; that only means it
-did not come from the Play Store.
+There is no Play Store version, because a Play Store account is not free. So you install
+PotLuck straight from GitHub. Android calls this an "unknown app"; that only means it did
+not come from the Play Store. You need Android 8 or newer.
 
 1. On the phone, open the
    [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest)
-   in Chrome and tap **PotLuck-2.0.1.apk** under **Assets**. It is small.
+   in Chrome and tap **PotLuck-2.0.1.apk** under **Assets**.
    If Chrome says **File might be harmful**, tap **Download anyway**.
 2. Tap the downloaded file (or open **Files › Downloads**).
-3. The first time, Android says **"For your security, your phone is not allowed
-   to install unknown apps from this source."** Tap **Settings**, switch on
-   **Allow from this source**, then press Back.
+3. The first time, Android says your phone is not allowed to install unknown apps
+   from this source. Tap **Settings**, switch on **Allow from this source**, then press Back.
 4. Tap **Install**. If **Google Play Protect** asks, tap **More details ›
-   Install anyway** (it says this for any app not from the Play Store).
-5. Open **PotLuck**. Choose *Start a new business* or *Join a business*.
-
-Needs Android 8 or newer.
+   Install anyway** (it can say this for any app not from the Play Store).
+5. Open **PotLuck** and choose *Start a new business* or *Join a business*.
 
 ### Install on Windows
 
 1. From the [Releases page](https://github.com/Lakshmi-Raghavan/potluck/releases/latest),
    download **PotLuck-Setup-2.0.1.exe**. If Edge or Chrome warns ("isn't
    commonly downloaded"), click **… › Keep › Keep anyway**.
-2. Double-click it. Because the file is not signed with a paid code-signing
-   certificate, Windows shows a blue box: **"Windows protected your PC"**.
-   Click **More info**, then **Run anyway**.
-3. Click **Install**, then **Finish**. PotLuck is in the Start menu (and on the
-   desktop). No administrator password is needed; it installs for you only.
-   Uninstall from **Settings › Apps**.
+2. Double-click it. The file is not signed with a paid certificate, so Windows shows a
+   blue box: **"Windows protected your PC"**. Click **More info**, then **Run anyway**.
+3. Click **Install**, then **Finish**. PotLuck is in the Start menu and on the
+   desktop. No administrator password is needed; it installs for you only.
+   To remove it, use **Settings › Apps**.
 
-Prefer no installing? Download **PotLuck-2.0.1-portable.exe** instead: it is the
-app itself in one file. Put it anywhere and double-click it.
-
-PotLuck for Windows uses the Microsoft Edge WebView2 part that comes with
-Windows 10 and 11. Its settings and login are kept in
-`%LOCALAPPDATA%\PotLuck`.
-
-### How updates reach people
-
-- **The screens and rules** (almost every change) live in the owner's Google
-  Apps Script. When the owner clicks **PotLuck › Update PotLuck** in the Sheet,
-  everyone gets the new version the next time they open PotLuck: in the apps,
-  in a browser, on every phone. Nobody needs to download anything.
-- **The apps themselves** (the small Android and Windows wrappers) change
-  rarely. When they do, a new Release appears on GitHub and you download and
-  install it the same way as above, over the old one. Your login is kept.
-  More › the version line at the bottom shows what you have.
-
-### Set up a new business
-
-The owner does this once, on a laptop, signed in to the Google account that
-should keep the data. About 10 minutes.
-
-1. **Make your own copy of PotLuck.** Open the template link from the PotLuck
-   app (*Start a new business › Step 1*) and click **Make a copy**. This makes a
-   Google Sheet in *your* Drive, with PotLuck inside it. Nobody else can see it.
-   (No template link? Follow [section 1](#1-set-it-up-no-coding-needed) instead:
-   it is the same, by hand.)
-2. **Make your PotLuck link (the "Deploy").** In your copy of the Sheet, click
-   **Extensions › Apps Script**, then **Deploy › New deployment**. Click the
-   gear next to *Select type* and choose **Web app**. Set **Execute as: Me**
-   and **Who has access: Anyone**, then click **Deploy**.
-3. Google asks for permission the first time (see Step 4 of section 1 for what
-   the screens look like and why it is safe).
-4. Copy the **Web app URL** (it starts with
-   `https://script.google.com/macros/s/` and ends in `/exec`), then click **Done**.
-5. In the PotLuck app, paste the link into *Start a new business*. (In a browser,
-   just open the link.) PotLuck checks it: a link to the Sheet itself, or to the
-   script editor, gets a message telling you which step went wrong.
-6. PotLuck shows **"Your data will be saved privately in the Google Drive of:
-   you@gmail.com"**. Then three short steps: what kind of business, its name and
-   logo (optional), and your name with a 4-digit PIN typed twice.
-7. The **Invite your family** screen opens. See the next part.
-
-Lost the link later? In the Sheet, click **PotLuck › Make my app link**: it
-shows the same link again. (That menu can also try to make the link by itself,
-but on many Google accounts Google doesn't allow it, even with the "Google Apps
-Script API" setting switched on. When it can't, it shows the steps above.)
-
-### Add your family with a join code
-
-1. The owner opens **More › Invite people** (it also opens right after setup).
-   It shows a **join code** like `K7MQ-2XPA`, a **QR code**, **Share on
-   WhatsApp** and **Copy**.
-2. Send the WhatsApp message to each person, or let them scan the QR with their
-   phone camera. If they have the PotLuck app, they choose *Join a business*
-   and paste the whole message (the app needs the link inside it, not only the
-   code).
-3. On their phone they see **"Join Sunrise Kitchen?"** with your logo. They type
-   **their own name** and **choose their own 4-digit PIN** (twice). The owner
-   never creates or knows anyone's PIN.
-4. They see **"Waiting for the owner to approve you"**. The owner sees them on
-   **Home** and in **More › People**, with **Approve** and **Reject**. As soon as
-   the owner approves, the person's phone opens PotLuck by itself.
-5. **Approval** can be switched off in More › Invite people (then people get in
-   straight away; keep it on unless you trust everyone with the link).
-
-Good to know:
-
-- **One code per business.** **Make a new code** stops the old code, link and QR
-  at once; people who already joined stay in. Someone with an old invite is told
-  it has expired. Joining can also be switched off.
-- **Wrong codes are limited**, like wrong PINs: after 10 wrong tries in 15
-  minutes, joining pauses for 15 minutes.
-- **Forgot a PIN?** The owner opens **More › People ›** the person **› Reset
-  PIN**. This makes a one-time link (works for 24 hours) to send them; they
-  choose a new PIN on their own phone. The owner never sees it.
-- In **More › People** the owner can also rename someone, change their role,
-  switch them off, or sign them out on every device.
-- The family never needs a Google account and never sees the Sheet.
-
-### What each person does on their phone
-
-- **Owner:** installs the app (or opens the link), sets up the business once,
-  invites people, approves them on Home, and sets partner shares.
-- **Everyone else:** installs the app (or taps the WhatsApp link), taps *Join*,
-  types their name and PIN, waits a moment for approval, and then uses PotLuck
-  as before: Sales, Expenses, Stock, Reports and receipts.
-
-### What's new in version 1.3
-
-1. **Your logo.** Add it in setup step 1, or later in More › Business details
-   (change or remove it there too). Any shape works: it is never stretched or
-   cut, and see-through PNGs stay see-through. A big photo is shrunk on the
-   phone first (longest side 400 px). It shows at the top of the side menu on a
-   laptop, top left on a phone, on the login screen and on the receipt (turn that
-   off in More › Receipt settings › "Show logo on receipts"). Tap it to go Home.
-   No logo? Your business initials are shown in a badge instead.
-2. **Offers on receipts.** The old "Discount" box is now an **Offer**: a label you
-   can change (it starts as "Offer at"), and **Flat ₹** or **Percent %**. Flat 10
-   prints "Offer at flat ₹10"; Percent 10 prints "Offer at 10% off" (10% of the
-   subtotal, rounded to the paisa). The total never goes below ₹0, and the words
-   ("Rupees … Only") use the final total. Downloading the receipt again gives the
-   same receipt.
-3. **No commission % on the sales screens.** Day Sales and the dashboard show
-   only names and money. The Admin still sees and changes the % in More › Sales
-   channels. The sums are the same as before.
-4. **A Home picture for any business.** The cook is replaced by a shop front. In
-   More › Business details › Home picture, choose a drawing (shop front,
-   handmade and crafts, delivery bag, home kitchen), upload your own picture, or
-   hide it. The "Make a receipt" button stays.
-5. **Any sales channels, up to 10.** Each one is **Direct** (the money comes
-   straight to you: counter, Instagram, WhatsApp, phone orders, with an optional
-   fee %) or **Platform / app** (an app that pays you later). In More › Sales channels the Admin adds,
-   renames, reorders (the arrows), switches off and removes channels. A channel
-   that already has sales can only be switched off, so past reports stay right.
-   The Admin also gets **+ Add channel** under Day Sales. New businesses start
-   with just "Shop" and quick-add buttons for Swiggy, Zomato, Instagram,
-   WhatsApp, Phone orders and Other. On a phone, the Day Sales item names stay
-   still while the boxes scroll sideways.
-6. **Uses the whole laptop screen.** Up to 1600 px wide: Day Sales across the
-   whole width, forms with their summary on the right (the receipt preview, how
-   a one-time purchase is spread), reports with the summary on the left and the
-   details on the right, and lists as tables with amounts lined up on the right.
-   Tablets get an in-between layout. On a phone: logo and greeting in one line,
-   tabs that scroll instead of wrapping, and a clearer bar at the bottom.
-7. **Words for any business**: "sold" instead of "plates", "Direct sales" and
-   "Apps and platforms" instead of "Counter" and "Delivery apps".
-
-Updating from 1.2 is safe, and Google asks for no new permission (PotLuck
-already used Drive for PDFs and downloads). The first time anyone opens 1.3,
-PotLuck adds a **kind** column to Channels (your shop becomes Direct, the
-others Platform / app; change any of them in More › Sales channels) and three
-offer columns to Receipts. Old receipts still say "Discount".
-
-### What's new in version 1.2
-
-1. **A new Home, like a dashboard.** A greeting and a **search box** at the top:
-   type "gas", "R-0012", "kiran" or "swiggy" and tap a result to jump straight to
-   that screen or entry. Below it:
-   - three coloured tiles (Sales, Expenses, Profit) with a **Today / This week /
-     This month** switch
-   - a sales line chart (7 or 30 days)
-   - sales by channel
-   - each partner's share this month
-   - the latest entries ("View all" opens **Every entry**)
-   - quick buttons: Add Sales, Add Expense, Add Stock Purchase, App Money
-   - a "Busiest days" grid
-   - the low-stock warning
-
-   The other screens use the same soft, rounded look. On a laptop the side menu
-   is a slim dark bar.
-2. **Partner photos.** Everyone starts with a coloured circle with their initials.
-   Each person can add their own photo (**More › My photo**). The Admin can add
-   one for anyone (**More › People**). The phone shrinks it to a small 128 × 128
-   picture before sending, and it is kept in the private Sheet. See
-   "Why not the Gmail photo?" below.
-3. **Money from Swiggy and Zomato.** Version 1.2 had a line-by-line payout statement
-   and estimates. Since 2.9 you only type the amount received; see section 6.
-
-Updating from 1.1 is safe. The first time anyone opens the new version, PotLuck adds
-what is missing to the Sheet and keeps everything that is there.
-
-#### Why not the Gmail photo?
-
-The app runs as the Sheet owner, so it can only see the owner's own Google
-account. It cannot read Kiran's or Meera's Gmail photo unless each of them signs
-in to Google *inside* the app and gives it permission. That would also mean the
-app becomes visible to their Google accounts. So PotLuck uses an initials circle
-or a photo you choose.
-
-**A free way that keeps the family out of the Sheet (proposal, not built):** a
-second, tiny Apps Script page that runs "as the person using it". Each person
-opens it once and taps **Use my Google photo**. It reads only their own profile
-photo and hands a small copy back to PotLuck. It never opens the Sheet. The cost
-is one more link and one more Google permission screen per person. Say if you
-want it.
-
-### What's new in version 1.1
-
-1. **Swiggy and Zomato prices are set once, per menu item.** Set them in the setup
-   wizard (Step 5) or in **More › Menu items**. Day Sales shows each price under its
-   box and each channel's commission at the top. A breakdown under the grid shows
-   plates, gross, commission and net per channel, and the total. To change a price
-   for one day only, tap **Change prices for this day only** on Day Sales.
-2. **Packing used on a receipt.** Make Receipt has a "Packing used" section (only
-   for you, never printed). It is filled in from your usage rules; change it if you
-   packed differently. Saving takes those items from stock (shown in reports as
-   "packing used (receipt R-0007)"). Voiding the receipt puts them back. Day Sales
-   also has **Packing used today**, for extra boxes or bags that the rules miss.
-3. **A cleaner receipt**: bold business name, the receipt number in a highlighted
-   box, label-and-value rows, the amount in words and lots of white space. It looks
-   the same with both PDF methods.
-4. **Logs.** Everyday expenses, one-time purchases and other income are grouped by
-   what they were for ("Gas cylinder"). Tap one to see every entry, the total for
-   this month and for all time, and a big **Add gas cylinder expense** button.
-   Tap an entry to see who added it and who last changed it, then **Edit**.
-   Monthly bills and stock items have the same kind of log. **Expenses › All
-   entries** lists every expense, with a filter by person and by month.
-5. **Tidier screens** on phones and laptops.
-
-Updating from 1.0 is safe: the first time anyone opens 1.1, PotLuck adds the two
-new columns it needs to the Sheet by itself. Old entries keep working.
+PotLuck uses the Microsoft Edge WebView2 part that comes with Windows 10 and 11. Its settings
+and login are kept in `%LOCALAPPDATA%\PotLuck`.
 
 ---
 
-## Contents
+## Set up a new business
 
-1. [Set it up (no coding needed)](#1-set-it-up-no-coding-needed)
+The owner does this once, on a laptop, signed in to the Google account that should keep
+the data. The [setup guide](docs/SETUP-GUIDE.md) shows the same steps with pictures.
+
+1. **Make your own copy.** In the PotLuck app, choose *Start a new business* and open the
+   template. Or open it here:
+   [**Make a copy of the PotLuck Sheet**](https://docs.google.com/spreadsheets/d/1O5xpmVlVdIltBfBmBg1T95KcX8O6YNOHfalEMd3WnOc/copy).
+   This puts a Google Sheet in *your* Drive, with PotLuck inside it. Nobody else can see it.
+2. **Make your PotLuck link.** In your copy, click **Extensions › Apps Script**, then
+   **Deploy › New deployment**. Click the gear next to *Select type* and choose **Web app**. Set
+   **Execute as: Me** and **Who has access: Anyone**, then click **Deploy**.
+3. **Give permission.** Google asks the first time.
+   [Step 4 of section 1](#step-4-create-the-tabs-and-give-permission) shows the screens and says why it is safe.
+4. **Copy the Web app URL.** It starts with `https://script.google.com/macros/s/` and ends in
+   `/exec`. Click **Done**.
+5. **Paste it into PotLuck**, under *Start a new business*. In a browser, just open the link.
+   If it is the wrong link, PotLuck tells you which step went wrong.
+6. **Check the Google account** PotLuck shows you. Then choose the kind of business, type its name
+   (and add a logo if you like), and type your own name and a 4-digit PIN.
+7. **Invite your family** opens. See the next part.
+
+**Lost the link later?** In the Sheet, click **PotLuck › Make my app link**. It shows the
+same link again.
+
+## Add your family with a join code
+
+1. The owner opens **More › Invite people**. It shows a **join code** like `K7MQ-2XPA`, a
+   **QR code**, **Share on WhatsApp** and **Copy**.
+2. Send the WhatsApp message to each person, or let them scan the QR code. In the PotLuck app,
+   they choose *Join a business* and paste the whole message (the app needs the link inside it).
+3. On their phone they type **their own name** and choose **their own 4-digit PIN**. The
+   owner never creates or knows anyone's PIN.
+4. The owner sees them on **Home** and in **More › People**, and taps **Approve** or **Reject**. As soon as the
+   owner approves, the person's phone opens PotLuck by itself.
+
+Good to know:
+
+- **Make a new code** stops the old code, link and QR at once. People who already joined stay in.
+- **Approval** and **joining** can each be switched off in More › Invite people. Keep approval on
+  unless you trust everyone who has the link.
+- **Forgot a PIN?** The owner opens **More › People ›** the person **› Reset PIN** and sends
+  them the one-time link. It works for 24 hours, and they choose a new PIN themselves.
+- **A lost phone, or someone who left?** On the same page, the owner can sign a person out
+  everywhere or switch them off. Their old entries stay.
+- **Partners are not logins.** Someone can share the profit without a login, or have a login without
+  being a partner. PotLuck asks the owner about each login that is not in the partners list.
+- After 10 wrong codes in 15 minutes, joining pauses for 15 minutes.
+
+## How updates reach people
+
+- **The screens and rules** (almost every change) live in the owner's own copy. When the
+  owner updates it, everyone gets the new version the next time they open PotLuck, in the apps
+  and in browsers. Nobody has to download anything. See
+  [Updating to a new version](#3-updating-to-a-new-version).
+- **The Android and Windows apps** are small and change rarely. When they do, the release notes
+  say "new app". Install the new file over the old one; your login is kept.
+- The bottom of **More** shows which version you have.
+
+---
+
+## What's new
+
+### Newer than release 2.0.1 (December 2026)
+
+These are in the template Sheet and in the code here, so every new business has them.
+A business set up earlier gets them by
+[updating by hand](#3-updating-to-a-new-version) for now; **PotLuck › Update PotLuck** in the
+Sheet will bring them with the next release. The apps you installed stay the same.
+
+- **One amount from apps.** Type only what Swiggy or Zomato paid, on the day it came. The old
+  statement with commission, tax and fees is gone. Old statements still count, as what reached the bank.
+- **One money report for any dates**, with the partner shares at the top and a PDF.
+- **Purchases spread by how long they last**, and deposits that come back are never a cost.
+- **Split who paid** between several people, and choose partners who have no login. **More › Correct old
+  entries** changes who paid on many entries at once.
+- **Several customers at once** on the receipt page.
+- **Receipts**: part cash and part UPI, remarks, your own date, single pieces, Swiggy and
+  Zomato orders without amounts, and changing a receipt after it is made.
+- **Today's count**: how many are left to sell, and items that take from another item's count.
+- **Easier Day Sales**: one item at a time, single pieces, and Cash, GPay or both if you want.
+- **Taken home**: its own report for food you did not sell.
+- **Faster opening**: the last data shows at once, and the opening is about one second.
+- **Join requests** show up on the owner's Home by themselves.
+
+<details>
+<summary><b>Version 2.0 and 2.0.1</b></summary>
+
+<br>
+
+- Apps for Android and Windows. PDFs and Excel files save to Downloads.
+- A welcome screen, and five kinds of business that fill in starting words and examples.
+- Joining with a code, a QR code or a WhatsApp link. Everyone chooses their own PIN.
+- A Getting started list on the owner's Home.
+- Partners and profit share, separate from logins: equal, custom % or by amount invested.
+- Cash change on receipts.
+- A PotLuck menu in the Sheet: *Make my app link* and *Update PotLuck*.
+- 2.0.1 made the steps for *Make my app link* clearer.
+
+Release notes: [2.0.0](docs/releases/v2.0.0.md), [2.0.1](docs/releases/v2.0.1.md).
+
+</details>
+
+<details>
+<summary><b>Versions 1.1 to 1.3</b></summary>
+
+<br>
+
+- **1.3**: your own logo and Home picture, offers on receipts, up to 10 places to sell,
+  a layout that uses the whole laptop screen, and words for any business.
+- **1.2**: the Home dashboard with search, charts and quick buttons, and photos for each person.
+- **1.1**: prices for each place set once in the menu, packing used on a receipt, a cleaner receipt, and a
+  history for every expense, bill and stock item.
+
+Updating from any old version is safe. PotLuck adds what is missing to the Sheet the first
+time it is opened, and keeps everything that is there.
+
+</details>
+
+---
+
+# The details
+
+1. [Set it up by hand](#1-set-it-up-by-hand-no-coding-needed)
 2. [Share it with the family](#2-share-it-with-the-family)
 3. [Updating to a new version](#3-updating-to-a-new-version)
 4. [Setting up with clasp (for developers)](#4-setting-up-with-clasp-for-developers)
@@ -383,9 +422,12 @@ new columns it needs to the Sheet by itself. Old entries keep working.
 
 ---
 
-## 1. Set it up (no coding needed)
+## 1. Set it up by hand (no coding needed)
 
-This takes about 15 minutes. Do it on a **laptop**, signed in to the Google
+**Most people don't need this.** The [template Sheet](#set-up-a-new-business) already has
+everything in it. Use these steps only if you would rather copy the code in yourself.
+
+This takes about 30 minutes. Do it on a **laptop**, signed in to the Google
 account that should own the data (the "owner"). You only do this once.
 
 ### Step 1: Create the Sheet
@@ -527,8 +569,9 @@ Without the app, on Android you can still open the link in **Chrome** and tap
 ## 3. Updating to a new version
 
 **The easy way (2.0 and later):** in your Sheet, click **PotLuck › Update
-PotLuck**. It fetches the newest version from GitHub's Releases page, shows the
-version numbers and asks first. Your data is not touched and the link stays the
+PotLuck**. It fetches the newest *release* from GitHub's Releases page, shows the
+version numbers and asks first. (Changes made here after the newest release are not in
+it yet. To have them now, update by hand.) Your data is not touched and the link stays the
 same. It needs Google's Apps Script API, which many Google accounts can't use
 (even with the setting at https://script.google.com/home/usersettings switched
 on). If PotLuck says it can't update itself, nothing was changed: update by hand
@@ -537,16 +580,16 @@ version can need a new permission.
 
 **By hand** (or when updating from 1.3, which has no menu yet):
 
-1. Paste the changed files into the editor (as in Step 3) and press Ctrl+S.
-   Version 2.0 adds five files (Join, Menu, Presets, AppQr, AppJoin) and a new
-   `appsscript.json`.
+1. Paste the files from the `src` folder into the editor (as in Step 3), over the old
+   ones, and press Ctrl+S. If you come from 1.3, also add the files you don't have yet
+   (Join, Menu, Presets, AppQr, AppJoin, Splash) and the new `appsscript.json`.
 2. Click **Deploy › Manage deployments**, then click the **pencil (Edit)**.
 3. Under **Version**, choose **New version**, then click **Deploy**.
 4. Reload the Sheet once so the **PotLuck** menu appears.
 
 The web address stays the same, and nobody needs to log in again. If a new
 version needs new columns in the Sheet, the app adds them by itself the first
-time it is opened (it never removes or changes your data).
+time it is opened. It never removes your entries.
 
 ---
 
@@ -578,7 +621,7 @@ npm run push
 
 | Limit | What PotLuck does about it |
 |---|---|
-| Each trip to the server takes 1–3 seconds. | After login the app loads all data once and works from memory. Saves update the screen at once and finish in the background. Reports are worked out on the phone. |
+| Each trip to the server takes 1–3 seconds. | A logged-in phone shows its last copy of the data at once, and the newest entries load behind it. After that the app works from memory. Saves update the screen at once and finish in the background. Reports are worked out on the phone. |
 | "Add to Home screen" opens in the browser, not as a standalone app. | Nothing can be done for free. It still has its own icon. |
 | Google shows a small grey bar on top: *"This application was created by a Google Apps Script user"*. | Google adds this to every free web app and it can't be hidden. It is harmless. |
 | Converting HTML to PDF does not let us choose the paper size. | By default, receipts are built as a temporary Google Doc with the exact paper size (A5, A4 or 80 mm), exported as PDF, then moved to the Bin. The direct HTML method can be chosen in More › Receipt settings. **Please test both on your phones and keep whichever looks better** (see `docs/TESTING.md`). |
@@ -594,8 +637,8 @@ npm run push
 
 All of these calculations are in one file, `src/Calc.js`, and covered by the tests.
 
-- **Sales line**: gross = quantity × price; commission = gross × channel %;
-  net = gross − commission. Each line keeps the price and commission % it was
+- **Direct sales** = quantity × price, less the place's own fee if you set one (for
+  example 2% for a card machine). Each line keeps the price and fee it was
   saved with, so changing a price later never changes old sales.
 - **Profit or loss**, for any dates = direct sales + money from apps + other income
   − everyday expenses − packing used − monthly bills − investments. The Home page and
@@ -645,7 +688,8 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
 - **Partner shares**: equal by default, custom percentages that must add up
   to 100%, or by amount invested (each partner's money put in ÷ all money put
   in). Only partners share; a login is not a partner unless it is on the
-  partners list. The Admin is asked about each login that is not on it (Home, Reports). Any paisa left over goes to the last partner, so shares add up
+  partners list. The Admin is asked about each login that is not on it (on Home and
+  in Reports). Any paisa left over goes to the last partner, so shares add up
   exactly. A loss is shared the same way.
 - **Cash change**: amount received − total, in paise. Shown as "Change to
   return", or "Short by" when the customer gave less.
@@ -654,16 +698,20 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
 
 ## 7. Choices made while building
 
-The brief said to make sensible choices and list them. Here they are; each can
-be changed.
+The smaller decisions behind PotLuck, and why. Each can be changed.
+
+<details>
+<summary><b>Show all 50</b></summary>
+
+<br>
 
 1. **Login screen shows names to tap** (then a PIN). This is easier than typing a
    name. The catch: anyone with the link can see the first names. The PIN still
    protects all the data.
 2. **"Paid by" lists the partners**, also those without a login. One amount can be
    **split** between several people. More › **Correct old entries** (Admin) changes who
-   paid on many entries at once. It also includes "Business cash (from the takings)"** as well as each
-   person, because many expenses are paid from the day's cash.
+   paid on many entries at once. The list also has **Business cash**, because many expenses are paid from the
+   day's takings.
 3. **Other income** (catering advances, for example) counts in today's earning
    and monthly profit, shown as its own line.
 4. **Day Sales adds, it never replaces.** Each Save sales adds new lines to the
@@ -676,9 +724,10 @@ be changed.
    from now on (you moved out, say), set an **end month** instead.
 7. **Anyone can undo their own delete** (the Undo button). Only the Admin can
    restore other people's deleted entries, under More › Deleted items.
-8. **Only the Admin changes sales channels** (commission is a business setting).
+8. **Only the Admin changes sales channels** (the places you sell).
    Everyone can add or edit menu items, stock items and usage rules.
-9. **Members cannot change their own PIN.** The Admin sets PINs, as the brief said.
+9. **Everyone chooses their own PIN** when they join. Nobody can see or set a PIN for
+   someone else (see 36).
 10. **Receipt PDFs** default to the Google Doc method, which gives the most
     reliable paper size. The other method is one setting away.
 11. **Reports are worked out on the phone** from the loaded data, with the same
@@ -694,14 +743,13 @@ be changed.
 15. **The Google Doc receipt method** draws the dashed lines with dash characters
     and the number box with square corners (Google Docs cannot draw rounded or
     dashed borders). The other method draws them exactly.
-16. **The receipt style** follows the written description in the 1.1 brief. The
-    sample image mentioned in the brief did not arrive, so it was not used.
+16. **Receipts are made as a PDF only when you ask for one.** Saving a receipt is quick;
+    **Download PDF** makes the file.
 17. **Date boxes** show the date the way the phone's language setting does
     (for example 16/12/2026 on an Indian English phone). Everything PotLuck
     writes itself uses DD-MM-YYYY.
-18. **The dashboard reference image was used for style only**: pastel tiles,
-    white space, thin borders, slim dark side menu. The Home drawings (shop front,
-    crafts, delivery bag, home kitchen) are original, drawn in code.
+18. **The Home drawings** (shop front, crafts, delivery bag, home kitchen) are original,
+    drawn in code.
 19. **Money from apps has no rates or fees** (2.9). The old columns stay in the Sheet,
     so nothing typed before is lost.
 20. **Anyone can add or change an app amount** (like any other entry).
@@ -710,9 +758,9 @@ be changed.
     never copied to the activity log (it just says "(photo)"), and Users is never
     included in the Excel download. Login shows initials only, because the login
     screen is shown before anyone has entered a PIN.
-23. **Fixed in 1.2:** changing a person in More › People used to copy their PIN
-    hash into the activity log. It no longer does. The PIN itself was never
-    stored or logged.
+23. **No Gmail photos.** PotLuck runs as the Sheet's owner, so it cannot see anyone else's
+    Google account. It shows a coloured circle with initials, or a photo you choose
+    (**More ›** your name).
 24. **The logo and your own Home picture are kept in your Google Drive**, in a
     private folder called "PotLuck pictures". The Settings tab only stores the
     file's ID and size, never the picture. The page gets the picture after it
@@ -730,7 +778,7 @@ be changed.
     (12.5% of ₹99.99 is ₹12.50). It is never more than the subtotal.
 29. **Up to 10 channels**, because more would not fit Day Sales on a phone. Two
     channels cannot have the same name.
-30. **A channel with sales or payouts cannot be removed, only switched off.**
+30. **A channel with sales or app money cannot be removed, only switched off.**
     Removing it would leave old sales with no channel in the reports. A switched-off
     channel leaves Day Sales and the dashboard, but its sales still count.
 31. **Receipts are recorded in one Direct channel** (ticked "Receipts are recorded
@@ -765,9 +813,8 @@ be changed.
     asks before making the receipt (you may have agreed to take less). Only cash
     receipts save the amount received.
 41. **The QR code maker was written for PotLuck** (`src/AppQr.html`), following
-    the public QR standard. The plan was to copy a small open-source file
-    (MIT), but downloading it was not approved, so there is no outside code at
-    all. The tests read every code back to check it.
+    the public QR standard, so there is no outside code at all. The tests read
+    every code back to check it.
 42. **Starter stock items have no low-stock warning** until you set one, so a
     new business does not start with "Running low" alerts.
 43. **Words** (Menu items / Products / Courses…) change on screens only. The
@@ -783,7 +830,8 @@ be changed.
     logo file to within the smoothing of a few edge pixels.
 46. **The opening plays once per opening of PotLuck** (a browser tab, or the
     app), not again after a reload in the same tab or when moving between
-    screens.
+    screens. It takes about one second, and a tap skips it. With **Reduce motion** (or
+    "Remove animations") on, the logo simply fades in.
 47. **The app icon has the ring on a white rounded tile**, so the dark green
     stays visible on a dark Windows taskbar, a dark browser tab bar or a dark
     Android wallpaper.
@@ -793,12 +841,20 @@ be changed.
     nothing about you or your business is sent. If GitHub cannot be reached, the
     tab simply has no icon. Inside the Android and Windows apps there is no tab,
     so this does not apply.
+49. **A logged-in phone or laptop keeps a copy of the last data**, so PotLuck opens at once.
+    The copy belongs to that login and is wiped on logging out or when the login ends.
+50. **Food taken home is never a sale.** It has its own report, so it cannot change the
+    profit or anyone's share.
+
+</details>
 
 ---
 
 ## 8. Safety and privacy
 
 - All data lives in the owner's Google Sheet. The family never opens it.
+- A phone or laptop that is logged in also keeps a copy of the last data, so PotLuck opens
+  quickly. Logging out wipes it. On a phone that is not yours, always log out.
 - No data is placed in the page itself. Everything is fetched after login.
 - Every request checks the login token, and for Admin tasks the role, **on the
   server**.
@@ -836,7 +892,8 @@ npm run dev
 
 Then open http://localhost:8787 to click through the whole app on your laptop,
 with no Google account needed. Data is kept in `dev/data.json`; delete that file
-to start fresh. In this preview, receipts open as a web page and "Excel" is a
+to start fresh. More › Sample data fills it
+with practice entries. In this preview, receipts open as a web page and "Excel" is a
 `.json` file. The real PDF and Excel need Google.
 http://localhost:8787/receipt shows the latest receipt's layout.
 
@@ -872,7 +929,8 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `tests/` | `calc.test.js` (money rules), `payouts.test.js` (money from apps, reports, spreads), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change), `brand.test.js` (logo), `release.test.js` (releases and the guide). |
 | `dev/` | Local preview server and Google stand-ins (never deployed). |
 | `docs/TESTING.md` | Manual test checklist for phones and laptops. |
-| `docs/SETUP-GUIDE.md`, `docs/FAMILY-CARD.md`, `docs/guide/` | The step-by-step setup guide, the one-page family card, and their pictures (from the local preview, made-up names). |
+| `docs/SETUP-GUIDE.md`, `docs/FAMILY-CARD.md`, `docs/guide/` | The step-by-step setup guide, the one-page family card, and their pictures. |
+| `docs/screenshots/` | The pictures in this README, on a phone and a laptop (from the local preview, with a made-up business). |
 | `docs/releases/` | The notes for each release, in plain words. |
 | `.github/workflows/release.yml` | Builds and publishes a release when a version tag is pushed. |
 | `apps/windows/installer.iss` | The Windows installer recipe (Inno Setup, free). |
@@ -891,19 +949,19 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 A "release" is a page on GitHub with the app files for people to download.
 GitHub builds the files for you, for free.
 
-1. **Change the version number** in two places, for example to `2.0.1`:
-   - `src/Code.js`: the line `var APP_VERSION = '2.0.1';`
-   - `package.json`: the line `"version": "2.0.1",`
-2. **Write what changed** in `docs/releases/v2.0.1.md`, in plain words
-   (copy `docs/releases/v2.0.0.md` and change it). Say "new app" if people need
+1. **Change the version number** in two places, for example from `2.0.1` to `2.0.2`:
+   - `src/Code.js`: the line `var APP_VERSION = '2.0.2';`
+   - `package.json`: the line `"version": "2.0.2",`
+2. **Write what changed** in `docs/releases/v2.0.2.md`, in plain words
+   (copy `docs/releases/v2.0.1.md` and change it). Say "new app" if people need
    to download the app again.
 3. Run `npm test`. Everything must pass.
 4. **Save and send it to GitHub**: commit, then push `main`.
 5. **Make the tag** (the label that starts the build):
 
    ```
-   git tag v2.0.1
-   git push origin v2.0.1
+   git tag v2.0.2
+   git push origin v2.0.2
    ```
 
 6. **Wait about 10 minutes.** Watch it on the
@@ -914,10 +972,10 @@ GitHub builds the files for you, for free.
    and try it.
 
 What GitHub does: it runs the tests first and stops if any fail. It checks
-that the tag (`v2.0.1`) matches `APP_VERSION`. Then it builds
-`PotLuck-2.0.1.apk`, `PotLuck-Setup-2.0.1.exe` (made with the free Inno Setup),
-`PotLuck-2.0.1-portable.exe` and `potluck-script.json` (used by *PotLuck ›
-Update PotLuck*), and publishes them as **PotLuck v2.0.1** with your notes plus
+that the tag (`v2.0.2`) matches `APP_VERSION`. Then it builds
+`PotLuck-2.0.2.apk`, `PotLuck-Setup-2.0.2.exe` (made with the free Inno Setup),
+`PotLuck-2.0.2-portable.exe` and `potluck-script.json` (used by *PotLuck ›
+Update PotLuck*), and publishes them as **PotLuck v2.0.2** with your notes plus
 the guide and template links.
 
 **The Android signing key.** Android only installs an update if it is signed
@@ -927,13 +985,18 @@ in the code, plus a backup copy you keep safe (see `signing/README-KEEP-SAFE.txt
 on the computer that made it). If the key is lost, nobody can update the
 Android app: everyone would have to uninstall and install again.
 
-### Planned for later (not in Phase 1)
+### Ideas for later
 
-The data layer is modular, so these can be added later: returning partners'
+Not built yet: returning partners'
 capital before splitting profit (the "paid by" data is already kept for it),
 work and pay tracking, GST invoicing, other languages, and more than one
 business per app.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT: free to use, change and share. See [LICENSE](LICENSE).
+
+<p align="center">
+<img src="assets/brand/potluck-symbol.svg" alt="" width="56"><br>
+<i>Made with love, shared with family.</i>
+</p>
