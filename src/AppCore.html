@@ -849,7 +849,21 @@ var App = (function () {
   function floatSave() {
     return h('button', { type: 'button', class: 'float-save', id: 'float-save', hidden: true, onclick: function () { var b = bigSave(); if (b) b.click(); } }, icon('save'), h('span'));
   }
-  var saveFrame = 0;
+  /** On a phone the small Save sits on the right. When it would hide something to tap there, and the left is freer, it sits on the left. */
+  function dodge() {
+    var f = $('#float-save'); if (!f || f.hidden) return;
+    if (window.innerWidth >= 960) { f.classList.remove('left'); return; }
+    var w = f.offsetWidth, h0 = f.offsetHeight, y = f.offsetTop, gap = 16, right = 0, left = 0, W = document.documentElement.clientWidth;
+    Array.prototype.forEach.call(document.querySelectorAll('#view button, #view input, #view select, #view textarea, #view a, #view summary'), function (e) {
+      if (!e.offsetParent) return;
+      var r = e.getBoundingClientRect(), tall = Math.min(r.bottom, y + h0) - Math.max(r.top, y);
+      if (tall <= 0 || !r.width || !r.height || getComputedStyle(e).visibility !== 'visible') return;
+      function hit(x) { return Math.max(0, Math.min(r.right, x + w) - Math.max(r.left, x)) * tall / (r.width * r.height); } // how much of it would be hidden
+      right = Math.max(right, hit(W - gap - w)); left = Math.max(left, hit(gap));
+    });
+    f.classList.toggle('left', right > 0.4 && left < right);
+  }
+  var saveFrame = 0, dodgeTimer = null;
   function placeSave() {
     if (saveFrame) return;
     saveFrame = requestAnimationFrame(function () {
@@ -860,6 +874,7 @@ var App = (function () {
       var screen = low - 64, away = b ? Math.max(r.bottom - low, 64 - r.top) : 0; // how far to scroll until the whole big Save shows
       var hide = !b || away <= screen, text = b ? b.textContent.trim() : '';
       if (f.hidden !== hide) f.hidden = hide;
+      clearTimeout(dodgeTimer); if (!hide) dodgeTimer = setTimeout(dodge, 120); // once the scrolling stops
       if (b && f.lastChild.textContent !== (/^save/i.test(text) ? 'Save' : text)) f.lastChild.textContent = /^save/i.test(text) ? 'Save' : text;
     });
   }
@@ -1791,9 +1806,9 @@ var App = (function () {
       h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Partner' }), h('th', { scope: 'col', class: 'num', text: 'Investment' }), h('th', { scope: 'col', class: 'num', text: 'Expenses' }), h('th', { scope: 'col', class: 'num', text: 'Total' }))),
       h('tbody', null, list.map(function (x) {
         return h('tr', null, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'row-link', text: payerName(x.key), onclick: function () { go('entries', { person: x.key, from: here() }); } })),
-          h('td', { class: 'num', text: n(x.invested) }), h('td', { class: 'num', text: n(x.expenses) }), h('td', { class: 'num strong', text: n(x.total) }));
+          h('td', { class: 'num', 'data-label': 'Investment', text: n(x.invested) }), h('td', { class: 'num', 'data-label': 'Expenses', text: n(x.expenses) }), h('td', { class: 'num strong', text: n(x.total) }));
       })),
-      h('tfoot', null, h('tr', { class: 'st-total' }, h('th', { scope: 'row', text: 'Total' }), h('td', { class: 'num', text: n(sum.invested / 100) }), h('td', { class: 'num', text: n(sum.expenses / 100) }), h('td', { class: 'num', text: n(sum.total / 100) })))));
+      h('tfoot', null, h('tr', { class: 'st-total' }, h('th', { scope: 'row', text: 'Total' }), h('td', { class: 'num', 'data-label': 'Investment', text: n(sum.invested / 100) }), h('td', { class: 'num', 'data-label': 'Expenses', text: n(sum.expenses / 100) }), h('td', { class: 'num', text: n(sum.total / 100) })))));
   }
   /** Money spent, by who really paid and by kind, with the sums. name: the route showing it. */
   function spentView(name, p) {

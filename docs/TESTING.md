@@ -225,6 +225,8 @@ clear it at the end.
 - [ ] Every form: a big Save at the end, in the middle. A small Save floats in the corner only while the big one
       is more than a whole screen away (Partners at the top, a long Make receipt); on a short form it never shows.
       Tapping it saves. On Day Sales it shows only after items are chosen.
+- [ ] On a small phone: the small Save moves to the left when it would hide something to tap (Make receipt, at
+      Flat ₹ / Percent %), and Partner investments shows every amount in full.
 - [ ] Reports, Expenses and More on a laptop: the left and right columns end on the same line.
 - [ ] The login screen: PotLuck logo, business logo, name and people, all in the middle.
 
