@@ -25,7 +25,8 @@ var SCHEMA = {
     photo: 'text', // a small 128x128 JPEG (data URL), shrunk on the phone; private like the rest of this tab
     // 2.0: joining with a code. status: 'active' (or empty, before 2.0), 'pending' (waiting for the
     // Admin) or 'rejected'. Only hashes of the waiting phone's token and of a PIN reset link are kept.
-    status: 'text', joinedAt: 'text', joinTokenHash: 'text', resetHash: 'text', resetUntil: 'num'
+    status: 'text', joinedAt: 'text', joinTokenHash: 'text', resetHash: 'text', resetUntil: 'num',
+    canInvest: 'bool' // 2.11: not an Admin, but may type the cash partners bring in
   } },
   Sessions: { system: true, cols: { tokenHash: 'text', userId: 'text', createdAt: 'text', expiresAt: 'num' } },
   Audit: { system: true, cols: {
@@ -45,6 +46,7 @@ var SCHEMA = {
   // 2.1: piecesPerSet = pieces in one set sold (3 idlis); lowSets = warn when this many sets or fewer are left. 0 = not set.
   MenuItems: { cols: { id: 'text', name: 'text', shopPrice: 'num', channelPrices: 'json', active: 'bool', sortOrder: 'num',
     piecesPerSet: 'num', lowSets: 'num', piecePrice: 'num',
+    foodCost: 'num', // 2.11: what it costs to make one, only for the profit-on-each-item page. 0 = not typed.
     countFrom: 'text' } }, // 2.5: another item whose count this one uses (Podi Idli from Idli); '' = its own count // 2.2: piecePrice = price of one loose piece; 0 = set price / pieces
   // 2.1: how many PIECES of an item were made on a day (one row for each day and item). Sales take sets away from it.
   // 2.3: perSet, setPrice and piecePrice are that day's own, so food taken home keeps its cost when the menu changes later. 0 = use the menu.
@@ -74,9 +76,12 @@ var SCHEMA = {
     id: 'text', name: 'text', usualAmount: 'num', startMonth: 'month', endMonth: 'month', paidBy: 'text', active: 'bool'
   } },
   Bills: { cols: { id: 'text', templateId: 'text', name: 'text', month: 'month', amount: 'num', paidBy: 'text', note: 'text', paidSplit: 'json' } },
-  StockItems: { cols: { id: 'text', name: 'text', unit: 'text', alertLevel: 'num', active: 'bool' } },
+  // 2.11: unit = what it is bought in (Calc.UNITS), rate = its price for one unit, useIn 'pcs' = bought in that unit but counted and used in pieces.
+  // The alert level, adjustments and usage rules are in what it is counted in (Calc.countUnit).
+  StockItems: { cols: { id: 'text', name: 'text', unit: 'text', alertLevel: 'num', active: 'bool', rate: 'num', useIn: 'text' } },
   StockPurchases: { cols: {
-    id: 'text', date: 'date', stockItemId: 'text', qty: 'num', totalCost: 'num', paidBy: 'text', note: 'text', paidSplit: 'json'
+    id: 'text', date: 'date', stockItemId: 'text', qty: 'num', totalCost: 'num', paidBy: 'text', note: 'text', paidSplit: 'json',
+    unit: 'text', rate: 'num', pieces: 'num' // 2.11: qty is in this unit ('' = the item's), at this rate; pieces = counted by hand (0 = not counted)
   } },
   // kind '' = an adjustment (damaged, wasted, recount); kind 'packing' = extra packing used that day (Day Sales)
   StockAdjust: { cols: { id: 'text', date: 'date', stockItemId: 'text', qty: 'num', reason: 'text', kind: 'text' } },
@@ -110,7 +115,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.10';
+var SCHEMA_VERSION = '2.11';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

@@ -112,7 +112,7 @@ it is useful. It can be split between the people who paid.
 <img src="docs/screenshots/expenses-phone.png" alt="Expenses on a phone" width="20.2%">
 </p>
 <p align="center">
-<img src="docs/screenshots/purchase-laptop.png" alt="A one-time purchase on a laptop: a gas stove for 18,000 rupees, 500 a month for 3 years, paid by two people" width="76%">
+<img src="docs/screenshots/purchase-laptop.png" alt="A one-time purchase on a laptop: a gas stove for 18,000 rupees, counted as an investment, paid by two people" width="76%">
 <img src="docs/screenshots/purchase-phone.png" alt="A one-time purchase on a phone, split between two people" width="20.2%">
 </p>
 
@@ -142,6 +142,20 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 <img src="docs/screenshots/invite-phone.png" alt="Invite people on a phone" width="20.2%">
 </p>
 
+### Wallet: what the business has of its own
+
+<p align="center">
+<img src="docs/screenshots/wallet-laptop.png" alt="The wallet on a laptop: the balance, how it adds up, and every movement" width="76%">
+<img src="docs/screenshots/wallet-phone.png" alt="The wallet on a phone" width="20.2%">
+</p>
+
+### Stock by weight, and what one piece costs
+
+<p align="center">
+<img src="docs/screenshots/stock-purchase-laptop.png" alt="Adding a stock purchase by the kg on a laptop: total price, cost per kg and cost per piece" width="76%">
+<img src="docs/screenshots/stock-purchase-phone.png" alt="Adding a stock purchase on a phone" width="20.2%">
+</p>
+
 <details>
 <summary><b>More screens</b>: money from apps, the sales table, stock, partners, login</summary>
 
@@ -166,6 +180,13 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 <p align="center">
 <img src="docs/screenshots/stock-laptop.png" alt="Stock on a laptop: what is on hand and what it is worth" width="76%">
 <img src="docs/screenshots/stock-phone.png" alt="Stock on a phone" width="20.2%">
+</p>
+
+**Profit on each item**
+
+<p align="center">
+<img src="docs/screenshots/item-profit-laptop.png" alt="Profit on each item on a laptop: what you get, packing, cost to make and what is left" width="76%">
+<img src="docs/screenshots/item-profit-phone.png" alt="Profit on each item on a phone" width="20.2%">
 </p>
 
 **Partners and profit share**
@@ -220,8 +241,12 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 
 - **Everyday expenses** count on that day. **Monthly bills** like rent are added every month
   by themselves.
-- **Cash from a partner** is their investment. It is never counted as income or profit.
-- **Packing stock** (boxes, covers) becomes an expense only as it is used.
+- **Wallet.** The top of the app always shows the business's own money: sales, app money and the cash partners
+  bring in, less everything paid from it. Tap it to see every movement and the balance after each.
+- **Cash from a partner** is their investment. It goes into the wallet, and is never counted as income or profit.
+- **Packing stock** (boxes, covers) becomes an expense only as it is used. Buy it by the kg, metre, roll, packet
+  or piece: type the rate and how much you bought, count the pieces, and see what one costs.
+- **Profit on each item.** The price less its packing, and what it costs to make if you type that, for the shop and each app.
 - **One-time purchases** are spread by how long they last: 3 years for a machine, 2 for vessels,
   1 for a licence. PotLuck suggests it from the name, and you can change it. A deposit
   that comes back is never a cost.
@@ -266,7 +291,7 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 | When you buy something | Whoever paid | **Expenses**: tap the kind, type the amount and who paid |
 | When Swiggy or Zomato pays | Anyone | **Sales › App money**: type the amount |
 | Evening | Anyone | **Reports › Today** |
-| When a partner brings in cash | An Admin | **Expenses › Cash from a partner** |
+| When a partner brings in cash | An Admin, or someone the Admin allows | **Expenses › Cash from a partner** |
 | End of the month | The partners | **Reports › This month**: the profit and each share |
 
 ---
@@ -396,11 +421,19 @@ A business set up earlier gets them by
 [updating by hand](#3-updating-to-a-new-version) for now; **PotLuck › Update PotLuck** in the
 Sheet will bring them with the next release. The apps you installed stay the same.
 
+- **Wallet at the top.** All that comes in (direct sales, app money, other income, cash from partners) less all that is
+  paid from the business's own money. Its page lists every movement, and the report shows the wallet at the
+  start and the end of the dates you choose.
+- **Stock by weight, length or pack.** Choose from a full list of units (kg, metre, roll, packet, dozen and more), type the
+  rate, and the total works itself out: 0.310 kg at ₹260 is ₹80.60. Count the pieces, now or later, for the cost of one.
+- **Profit on each item**, for the shop and each app, so you see a loss before you sell it.
+- **Stock bought** in the report, with who paid.
+- **Let someone enter partners' investments.** An Admin switches it on in **More › People ›** the person.
 - **What each partner put in.** Cash a partner brings (**Expenses › Cash from a partner**) and things
   bought that stay in the business (choose **Investment** on a one-time purchase) are that partner's
   investment. Reports and **More › Partner investments** show it for each partner, with the expenses they paid.
-- **Paid from the business cash.** The report also shows what the business's own money paid for, by kind, in
-  the chosen dates and till now, next to all that came in.
+- **Paid from the wallet.** The report also shows what the business's own money paid for, by kind, in
+  the chosen dates and till now.
 - **Entries by who really paid**, and by kind, with the sums: everyday, monthly bills, packing,
   one-time spread over months, one-time investment and cash brought in.
 - **The main admin stays out of sight.** Whoever set PotLuck up is not shown to anyone else unless they
@@ -710,9 +743,17 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   income, and something bought as an investment is never a cost: the full amount is added to the
   partner's investment once, and no month's profit changes. **Put into the business till now** = investment +
   every other expense the partner paid from their own pocket. What the business cash paid is nobody's.
-- **Paid from the business cash** = the full amounts of every expense, bill, packing and purchase (or the part
-  of a split) paid with the business's own money. **Came in, less used** = money received + cash partners
-  brought in − that. The real cash can be less if a partner took money out: PotLuck does not record that.
+- **Wallet (business cash)** = cash partners brought in + direct sales (on the day of the sale) + money from apps (on
+  the day it came) + other income − the full amounts of every expense, bill, packing and purchase (or the part of
+  a split) where **Who paid** says Wallet. It is not the profit: a stove goes out of the wallet in full, and a
+  partner's cash comes in. What a partner pays from their own pocket never touches it. The real cash can be
+  less if a partner took money out: PotLuck does not record that.
+- **Stock bought by weight or pack**: total = quantity × rate, and the total can be changed to match the bill.
+  Cost of one piece = total ÷ pieces counted. Until the pieces are counted, the purchase waits ("Count the pieces")
+  and stock does not change. If an earlier purchase of the item was counted, its pieces per kg are used and
+  marked "About". The wallet and the partners' shares use the amount paid from the first day.
+- **Profit on each item** = price − the place's fee − packing by the usage rules (at the price of one on the newest
+  bill) − the cost to make one, if typed. It is an estimate to help set prices, and never changes a report.
 - **Packing stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,
   then use from sales, then adjustments. Running balances are never stored, so
@@ -768,8 +809,8 @@ The smaller decisions behind PotLuck, and why. Each can be changed.
    protects all the data.
 2. **"Paid by" lists the partners**, also those without a login. One amount can be
    **split** between several people. More › **Correct old entries** (Admin) changes who
-   paid on many entries at once. The list also has **Business cash**, because many expenses are paid from the
-   day's takings.
+   paid on many entries at once. The list also has **Wallet (business cash)**, because many expenses are
+   paid from the day's takings.
 3. **Other income** (catering advances, for example) counts in today's earning
    and monthly profit, shown as its own line.
 4. **Day Sales adds, it never replaces.** Each Save sales adds new lines to the
@@ -783,7 +824,8 @@ The smaller decisions behind PotLuck, and why. Each can be changed.
 7. **Anyone can undo their own delete** (the Undo button). Only the Admin can
    restore other people's deleted entries, under More › Deleted items.
 8. **Only the Admin changes sales channels** (the places you sell).
-   Everyone can add or edit menu items, stock items and usage rules.
+   Everyone can add or edit menu items, stock items and usage rules. Cash from a partner is for
+   an Admin, and for anyone an Admin allows in More › People.
 9. **Everyone chooses their own PIN** when they join. Nobody can see or set a PIN for
    someone else (see 36).
 10. **Receipt PDFs** default to the Google Doc method, which gives the most

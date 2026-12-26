@@ -48,7 +48,8 @@ test('investments: bulk cash and things bought count for whoever paid, and never
   assert.equal(j([bc.dates.everyday, bc.dates.assets, bc.dates.total]), j([900, 0, 900]));
   assert.equal(j([bc.all.everyday, bc.all.assets, bc.all.total]), j([900, 700, 1600]));
   assert.equal(j(bc.list.map((x) => x.amount)), j([900]));
-  assert.equal(j([bc.received, bc.brought, bc.left]), j([5000, 25000, 28400]));
+  const w = Calc.wallet(Object.assign({}, data, { expenses: t2.Expenses, otherIncome: t2.OtherIncome }), t2.Partners, snap.users, '2026-12-01', '2026-12-31');
+  assert.equal(j([w.opening, w.in.cash, w.in.other, w.out.total, w.closing]), j([-700, 25000, 5000, 900, 28400]));
 
   // cash brought in changes neither income nor cost; and neither do the stools: an investment is never a cost, only the licence is spread
   const r = Calc.rangeReport(data, '2026-12-01', '2026-12-31', snap.tables.Partners, 'invested');
@@ -67,6 +68,17 @@ test('investments: bulk cash and things bought count for whoever paid, and never
   assert.equal(s.call(token, 'save', { table: 'Capital', record: { partnerId: 'nobody', date: day, amount: 5 } }).ok, false);
   assert.equal(s.call(token, 'save', { table: 'Capital', record: { partnerId: pid('Ravi'), date: day, amount: 0 } }).ok, false);
   const asha = ok(s.call(null, 'login', { userId: id('Asha'), pin: '2222' })).token;
+  assert.equal(s.call(asha, 'save', { table: 'Capital', record: { partnerId: pid('Asha'), date: day, amount: 5 } }).code, 'forbidden');
+  // unless an Admin allows that person: then they add, change and remove them, but manage nothing else
+  assert.equal(s.call(asha, 'users.save', { id: id('Asha'), name: 'Asha', canInvest: true }).code, 'forbidden');
+  ok(s.call(token, 'users.save', { id: id('Asha'), name: 'Asha', role: 'Member', canInvest: true }));
+  assert.equal(ok(s.call(asha, 'snapshot', {})).me.canInvest, true);
+  const typed = save(s, asha, 'Capital', { partnerId: pid('Ravi'), date: day, amount: 40 });
+  assert.equal(save(s, asha, 'Capital', { id: typed.id, amount: 50 }).amount, 50);
+  ok(s.call(asha, 'remove', { table: 'Capital', ids: [typed.id] }));
+  ok(s.call(asha, 'restore', { table: 'Capital', id: typed.id }));
+  assert.equal(s.call(asha, 'partners.save', { mode: 'equal', partners: [] }).code, 'forbidden');
+  ok(s.call(token, 'users.save', { id: id('Asha'), name: 'Asha', role: 'Member', canInvest: false }));
   assert.equal(s.call(asha, 'save', { table: 'Capital', record: { partnerId: pid('Asha'), date: day, amount: 5 } }).code, 'forbidden');
   ok(s.call(token, 'users.save', { id: id('Asha'), name: 'Asha', role: 'Admin' }));
   assert.equal(s.call(asha, 'save', { table: 'Capital', record: { partnerId: pid('Asha'), date: day, amount: 5 } }).ok, true, 'a second Admin can do all of it');

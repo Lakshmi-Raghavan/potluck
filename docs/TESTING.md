@@ -216,9 +216,8 @@ clear it at the end.
 - [ ] Expenses › **All expenses**: choose a partner. Only what they paid shows, with their part of a
       split. Tap a kind: the total under the table equals the sum on that kind.
 - [ ] Reports: **Put into the business till now** equals the same table in Partner investments. It is in the PDF too.
-- [ ] Reports: **Paid from the business cash** lists what the business's own money paid for, in these dates and till
-      now. Split a purchase between a partner and Business cash: only the business's part is here. **Came in, less
-      used** = money received + cash partners brought in − used. The same numbers are in the PDF.
+- [ ] Reports: **Paid from the wallet** lists what the business's own money paid for, in these dates and till
+      now. Split a purchase between a partner and the Wallet: only the business's part is here. The same numbers are in the PDF.
 - [ ] Log in as someone else, also as a second Admin: the main admin's name is nowhere (login, People,
       entries, receipts, Activity log). Main admin: log in with **My name is not here**.
 - [ ] More › your name › **Show me to the others**: now they see you. Switch it off again.
@@ -229,6 +228,22 @@ clear it at the end.
       Flat ₹ / Percent %), and Partner investments shows every amount in full.
 - [ ] Reports, Expenses and More on a laptop: the left and right columns end on the same line.
 - [ ] The login screen: PotLuck logo, business logo, name and people, all in the middle.
+
+## K3. Wallet, stock by weight, profit on each item (2.11)
+
+- [ ] The wallet is at the top of every main screen, and on a laptop on every screen. Tap it.
+- [ ] Enter a direct sale: the wallet goes up by it. Add App money: it goes up. An app sale alone: no change.
+- [ ] Add an expense paid by **Wallet**: it goes down. The same paid by a partner: no change. Split: only the Wallet's part.
+- [ ] Add cash from a partner: the wallet goes up, the profit does not change.
+- [ ] Wallet page: the balance after the newest movement equals the big number. Choose a month.
+- [ ] Reports: **Wallet** at the end = at the start + came in − went out. The end of one month is the start of the next. The PDF is the same.
+- [ ] New stock item: choose **Kilogram**, rate 260, **By the piece**. Add purchase: 0.310. The total is ₹80.60. Save without
+      pieces: Stock says **Count the pieces**. Open it, Edit, type 62: one piece costs ₹1.30, and 62 are in stock.
+- [ ] Buy it again at another rate: the new rate is filled in next time.
+- [ ] Reports: **Stock bought** shows the amount, the quantity and who paid.
+- [ ] Menu › an item: **Profit or loss on one** follows the price and the cost to make one as you type. More › **Profit on each item**: a loss is red with a minus.
+- [ ] More › People › a member: switch on **Can enter partners' investments**. That person now sees **Cash from a partner** and can add,
+      change and delete it. Switch it off: it is gone, and they can only read.
 
 ## L. Updating an existing Sheet to 1.2
 

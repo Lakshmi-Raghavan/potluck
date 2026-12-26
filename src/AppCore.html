@@ -225,6 +225,20 @@ var App = (function () {
     if (S.ledgerKey !== S.version) { S.ledger = Calc.stockLedger(calcData()); S.ledgerKey = S.version; }
     return S.ledger;
   }
+  /** 2.11: the business's own money up to today (see Calc.wallet), worked out once for each change of the data. */
+  function walletNow() {
+    var k = S.version + '|' + today();
+    if (S.walletKey !== k) { S.wallet = Calc.wallet(calcData(), S.tables.Partners, S.users, '0000-01-01', today()); S.walletKey = k; }
+    return S.wallet;
+  }
+  /** The wallet at the top of the app: the balance, and a tap opens it. */
+  function walletBtn() {
+    var b = walletNow().closing, whole = Math.floor(Math.abs(b));
+    return h('button', { type: 'button', class: 'wallet-btn' + (b < 0 ? ' short' : ''), 'aria-label': 'Wallet: ' + (b < 0 ? 'short by ' : '') + money(Math.abs(b)), onclick: function () { go('wallet'); } },
+      icon('wallet'), h('span', null, h('small', { text: 'Wallet' }), h('b', { class: 'num', text: (b < 0 ? '−' : '') + Calc.formatINR(whole, { noDecimals: true }) })));
+  }
+  /** An Admin, or someone the Admin lets type the cash partners bring in. */
+  function canInvest() { return isAdmin() || !!(S.me && S.me.canInvest); }
   function isAdmin() { return S.me && S.me.role === 'Admin'; }
   function activeUsers() { return S.users.filter(function (u) { return u.active; }); }
   /** 2.0: the partners who share the profit (their own list; a partner may have no login). */
@@ -267,7 +281,7 @@ var App = (function () {
     return mode === 'custom' ? 'by the agreed %' : mode === 'invested' ? 'by how much each one invested' : 'equally';
   }
   function userName(id) {
-    if (id === 'cash') return 'Business cash';
+    if (id === 'cash') return 'Wallet';
     if (id === 'auto') return 'Automatic';
     var u = S.users.filter(function (x) { return x.id === id; })[0];
     return u ? u.name : id ? 'Admin' : '—'; // the main admin is not in the list others get
@@ -290,7 +304,7 @@ var App = (function () {
   function payers(ids) {
     var list = partners().map(function (p) { return { value: p.userId || p.id, label: p.name }; });
     if (!list.length) list = activeUsers().map(function (u) { return { value: u.id, label: u.name }; });
-    list.push({ value: 'cash', label: 'Business cash (from the takings)' });
+    list.push({ value: 'cash', label: 'Wallet (business cash)' });
     (ids || []).forEach(function (id) {
       var k = payerKey(id);
       if (id && !list.some(function (o) { return payerKey(o.value) === k; })) list.push({ value: id, label: payerName(id) });
@@ -307,8 +321,13 @@ var App = (function () {
     var out = [];
     rows('Expenses').forEach(function (r) { out.push({ table: 'Expenses', r: r, total: r.amount, date: r.date, title: r.description }); });
     rows('Bills').forEach(function (r) { out.push({ table: 'Bills', r: r, total: r.amount, date: r.month + '-01', title: r.name + ', ' + fmonth(r.month) }); });
-    rows('StockPurchases').forEach(function (r) { var s = byId('StockItems', r.stockItemId); out.push({ table: 'StockPurchases', r: r, total: r.totalCost, date: r.date, title: (s ? s.name : 'Stock') + ' × ' + r.qty }); });
+    rows('StockPurchases').forEach(function (r) { var s = byId('StockItems', r.stockItemId); out.push({ table: 'StockPurchases', r: r, total: r.totalCost, date: r.date, title: (s ? s.name : 'Stock') + ' × ' + boughtText(r, s) }); });
     return out;
+  }
+  /** "0.31 kg", or "500" for something bought by the piece. */
+  function boughtText(r, s) {
+    var u = r.unit || (s && s.unit) || 'pcs';
+    return qty(r.qty) + (Calc.unitInfo(u).unit === 'pcs' ? '' : ' ' + u);
   }
   /** What one person paid of an entry. */
   function paidPart(x, id) {
@@ -664,7 +683,7 @@ var App = (function () {
     var one = h('div', { class: 'mt' }, sel), many = h('div', { class: 'card pay-split' }), sum = h('p', { class: 'pay-left', 'aria-live': 'polite' });
     var boxes = payers(parts.map(function (x) { return x.id; })).map(function (o) {
       var mine = parts.filter(function (x) { return payerKey(x.id) === payerKey(o.value); })[0];
-      var name = o.value === 'cash' ? 'Business cash' : o.label;
+      var name = o.value === 'cash' ? 'Wallet' : o.label;
       var inp = moneyInput(mine ? mine.amount : '', { 'aria-label': name + ' paid' });
       var rest = h('button', { type: 'button', class: 'chip', text: 'The rest', 'aria-label': name + ' paid the rest', onclick: function () { inp.value = String(left()); draw(); } });
       inp.addEventListener('input', draw);
@@ -831,6 +850,7 @@ var App = (function () {
       logoMark({ home: true, cls: 'in-top' }),
       def.back || def.tab ? h('button', { class: 'back', type: 'button', 'aria-label': 'Back', onclick: back }, icon('left')) : null,
       def.head ? def.head(r.params || {}) : h('h1', { text: title || '' }),
+      r.name === 'wallet' ? null : walletBtn(),
       h('span', { id: 'saving', class: 'saving', role: 'status', 'aria-live': 'polite' }));
     app.appendChild(h('div', { class: 'shell', 'data-tab': tab }, nav, h('div', { class: 'main-col' }, top, h('main', { class: 'view', id: 'view' }, content)), floatSave()));
     evenAll(); placeSave();
@@ -1243,7 +1263,7 @@ var App = (function () {
   function lowStock() {
     var led = ledger();
     return stockItems().map(function (s) { return { item: s, st: led.items[s.id] }; }).filter(function (x) {
-      return x.st && (x.st.belowZero || (x.item.alertLevel > 0 && x.st.onHand <= x.item.alertLevel));
+      return x.st && !(x.st.uncounted.length && !x.st.priced) && (x.st.belowZero || (x.item.alertLevel > 0 && x.st.onHand <= x.item.alertLevel));
     });
   }
 
@@ -1267,7 +1287,7 @@ var App = (function () {
     rows('OtherIncome').forEach(function (o) { out.push({ kind: 'income', tone: 'lilac', ico: 'coins', at: o.createdAt, by: o.createdBy, title: 'Income: ' + o.description, right: money(o.amount), go: ['entry.view', { table: 'OtherIncome', id: o.id }] }); });
     rows('StockPurchases').forEach(function (p) {
       var s = byId('StockItems', p.stockItemId);
-      out.push({ kind: 'stock', tone: 'green', ico: 'box', at: p.createdAt, by: p.createdBy, paid: p, title: 'Bought ' + qty(p.qty) + ' ' + (s ? s.name : ''), right: money(p.totalCost), go: ['entry.view', { table: 'StockPurchases', id: p.id }] });
+      out.push({ kind: 'stock', tone: 'green', ico: 'box', at: p.createdAt, by: p.createdBy, paid: p, title: 'Bought ' + boughtText(p, s) + ' ' + (s ? s.name : ''), right: money(p.totalCost), go: ['entry.view', { table: 'StockPurchases', id: p.id }] });
     });
     rows('Payouts').forEach(function (p) {
       var c = byId('Channels', p.channelId);
@@ -1553,6 +1573,9 @@ var App = (function () {
     ['Receipts', 'receipts history pdf void', 'receipts', {}],
     ['Report', 'report reports today earning day month profit loss shares cash gpay', 'reports', {}],
     ['Taken home', 'home leftover leftovers left over consumed food cost', 'reports', { view: 'home' }],
+    ['Wallet', 'wallet balance business cash money left purse', 'wallet', {}],
+    ['Profit on each item', 'profit loss margin item cost packing price', 'menu.profit', {}],
+    ['Partner investments', 'partner investment capital cash brought', 'invest', {}],
     ['Every entry', 'latest recent entries log all', 'entries', {}],
     [words().items, 'menu items products courses prices swiggy zomato', 'menu', {}],
     ['My photo', 'photo picture avatar profile', 'me', {}],
@@ -1758,7 +1781,7 @@ var App = (function () {
         h('div', { class: 'card-head' }, icon('warning'), h('h2', { text: 'Running low' })),
         low.map(function (x) {
           return listItem(x.item.name, x.st.belowZero ? 'Below zero. Add your purchase.' : 'Warns at ' + qty(x.item.alertLevel),
-            h('div', { class: 'item-tags' }, h('span', { class: 'num' + (x.st.belowZero ? ' bad' : ''), text: qty(x.st.onHand) + ' ' + (x.item.unit || '') }),
+            h('div', { class: 'item-tags' }, h('span', { class: 'num' + (x.st.belowZero ? ' bad' : ''), text: qty(x.st.onHand) + ' ' + Calc.countUnit(x.item) }),
               x.st.belowZero ? h('span', { class: 'pill bad', text: 'Below zero' }) : h('span', { class: 'pill warn', text: 'Low' })),
             function () { go('stock.purchase', { stockItemId: x.item.id }); });
         })) : null;
@@ -1787,7 +1810,7 @@ var App = (function () {
   function putEntries() {
     return Calc.moneyOut(calcData()).map(function (x) {
       var r = x.r, s = x.table === 'StockPurchases' ? byId('StockItems', r.stockItemId) : null;
-      x.title = x.table === 'Capital' ? 'Cash from ' + payerName(partnerPayer(r.partnerId)) : x.table === 'Bills' ? r.name : s ? s.name + ' × ' + qty(r.qty) : r.description || 'Stock';
+      x.title = x.table === 'Capital' ? 'Cash from ' + payerName(partnerPayer(r.partnerId)) : x.table === 'Bills' ? r.name : s ? s.name + ' × ' + boughtText(r, s) : r.description || 'Stock';
       x.when = x.table === 'Bills' ? fmonth(r.month) : fdate(x.date);
       x.what = x.kind === 'spread' && Calc.isDeposit(r) ? 'One-time, deposit that comes back' : PUT_WORDS[x.kind];
       return x;
@@ -1814,7 +1837,7 @@ var App = (function () {
   function spentView(name, p) {
     var person = p.person ? payerKey(p.person) : '', kind = p.kind || '', month = p.month || '';
     function open(x) { go(name, Object.assign({}, p, { person: person, kind: kind, month: month }, x), { replace: true }); }
-    var people = [{ value: '', label: 'Everyone' }].concat(payers(strayPayers().map(function (x) { return x.id; })).map(function (o) { return { value: payerKey(o.value), label: o.value === 'cash' ? 'Business cash' : o.label }; }));
+    var people = [{ value: '', label: 'Everyone' }].concat(payers(strayPayers().map(function (x) { return x.id; })).map(function (o) { return { value: payerKey(o.value), label: o.value === 'cash' ? 'Wallet' : o.label }; }));
     var kinds = [{ value: '', label: 'All kinds' }, { value: 'everyday', label: 'Everyday' }, { value: 'onetime', label: 'One-time, all' }, { value: 'spread', label: 'One-time, spread over months' }, { value: 'assets', label: 'One-time, investment' },
       { value: 'cash', label: 'Cash brought in' }, { value: 'bills', label: 'Monthly bills' }, { value: 'packing', label: 'Packing bought' }];
     var ps = select(people, person), ks = select(kinds, kind), ms = monthSelect(month, { back: 36, empty: 'All months' });
@@ -1875,7 +1898,7 @@ var App = (function () {
     piecesText: piecesText, extraText: extraText, madeOn: madeOn, perOn: perOn, soldOn: soldOn, countParent: countParent, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
-    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin,
+    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin, canInvest: canInvest, walletNow: walletNow, boughtText: boughtText,
     activeUsers: activeUsers, partners: partners, shareModeText: shareModeText, userName: userName, channels: channels, menuItems: menuItems,
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,

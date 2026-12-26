@@ -80,6 +80,57 @@
         h('div', { class: 'pick-dates' }, A.field('From', f), A.field('To', e), A.field('A whole month', ms))));
   }
   var CASH_WORDS = { everyday: 'Everyday expenses', bills: 'Monthly bills', packing: 'Packing bought', spread: 'One-time purchases', assets: 'Investments' };
+  var WALLET_IN = [['cash', 'Cash partners brought in'], ['sales', 'Direct sales'], ['apps', 'Paid by apps'], ['other', 'Other income']];
+  /** How the wallet moved: { w: Calc.wallet, start, end } as lines. */
+  function walletLines(w, start, end) {
+    var KINDS = ['everyday', 'bills', 'packing', 'spread', 'assets'];
+    function signedMoney(v) { return (v < 0 ? '−' : '') + money(Math.abs(v)); }
+    return [
+      start ? kv(start, signedMoney(w.opening), 'strong') : null,
+      WALLET_IN.filter(function (k) { return w.in[k[0]]; }).map(function (k) { return kv(k[1], '+' + money(w.in[k[0]])); }),
+      kv('Came in', '+' + money(w.in.total), 'total'),
+      KINDS.filter(function (k) { return w.out[k]; }).map(function (k) { return kv(CASH_WORDS[k], '−' + money(w.out[k])); }),
+      kv('Went out', '−' + money(w.out.total), 'total'),
+      kv(end, signedMoney(w.closing), 'total big')
+    ];
+  }
+
+  // 2.11: the wallet: what the business has of its own
+  A.route('wallet', {
+    title: 'Wallet', tab: 'home', back: 'home', live: true,
+    render: function (p) {
+      var now = A.walletNow(), month = p.month === undefined ? Calc.monthOf(A.today()) : p.month, bad = now.closing < 0;
+      var list = now.list.filter(function (x) { return !month || Calc.monthOf(x.date) === month; }), shown = list.slice(0, 300);
+      var pick = A.monthSelect(month, { empty: 'All months' });
+      pick.addEventListener('change', function () { go('wallet', { month: pick.value }, { replace: true }); });
+      function row(x) {
+        var s = x.table === 'StockPurchases' ? A.byId('StockItems', x.r.stockItemId) : null, c = x.channelId ? A.byId('Channels', x.channelId) : null;
+        var title = x.kind === 'cash' ? 'Cash from ' + A.payerName(x.r.partnerId) : x.kind === 'sales' ? 'Direct sales' : x.kind === 'apps' ? (c ? c.name : 'An app') + ' paid'
+          : x.table === 'Bills' ? x.r.name : s ? s.name + ' × ' + A.boughtText(x.r, s) : x.r.description || 'Stock';
+        var up = x.amount > 0, kind = up ? '' : ', ' + CASH_WORDS[x.kind].toLowerCase() + (x.r.paidBy === 'split' ? ', the wallet\'s part' : '');
+        return A.listItem(title, fdate(x.date) + kind + '. In the wallet after this: ' + (x.balance < 0 ? '−' : '') + money(Math.abs(x.balance)),
+          h('span', { class: 'num right strong ' + (up ? 'good' : ''), text: (up ? '+' : '−') + money(Math.abs(x.amount)) }),
+          function () {
+            if (x.kind === 'sales') go('sales', { view: 'day', date: x.date });
+            else if (x.table === 'Receipts') go('receipt.view', { id: x.r.id, from: A.here() });
+            else go('entry.view', { table: x.table, id: x.r.id, from: A.here() });
+          });
+      }
+      return h('div', { class: 'wide mid' }, h('div', { class: 'cols' },
+        h('div', null,
+          h('section', { class: 'card report-answer' + (bad ? ' is-loss' : '') },
+            h('h2', { text: bad ? 'The wallet is short by' : 'In the wallet now' }),
+            h('div', { class: 'report-big num ' + amountClass(now.closing), text: money(Math.abs(now.closing)) }),
+            h('p', { class: 'muted', text: bad ? 'More was paid from the wallet than came in. Add the cash a partner brought in, or check who paid on the older entries.' : 'The business\'s own money: all that came in, less all that was paid from it.' })),
+          A.canInvest() ? A.iconBtn('btn primary block big', 'plus', 'Add cash from a partner', function () { go('invest.edit', { from: A.here() }); }) : null,
+          h('div', { class: 'mt' }),
+          section('How it adds up', [walletLines(now, '', 'In the wallet now'),
+            h('p', { class: 'card-note', text: 'Sales count on the day of the sale, and an app\'s money on the day it came. Something is taken out only when Who paid says Wallet. What a partner pays from their own pocket is not in here; it is in Partner investments. Money a partner takes out for themselves is not recorded, so count the real cash now and then.' })])),
+        h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Every movement' })), A.field('Month', pick),
+          shown.length ? shown.map(row) : h('p', { class: 'muted', text: 'Nothing in this month.' }),
+          list.length > shown.length ? h('p', { class: 'card-note', text: 'Showing the newest 300. Choose a month to see older ones.' }) : null)));
+    }
+  });
   function periodName(from, to) { return from === to ? fdate(from) : fdate(from) + ' to ' + fdate(to); }
 
   /** The money report for any dates: the result and each partner's share first, then where every rupee came from and went. */
@@ -142,7 +193,8 @@
 
     var sold = section('What sold', r.items.length ? [
       r.items.map(function (i) { return kv(i.name + (i.sets || i.pieces ? ' × ' : '') + [i.sets ? qty(i.sets) : '', i.pieces ? A.piecesText(i.pieces) : ''].filter(Boolean).join(' + '), money(i.net)); }),
-      r.money.delivery.length ? h('p', { class: 'card-note', text: 'Items sold on apps are in the number, but not in the money. What the apps paid is under Money received.' }) : null
+      r.money.delivery.length ? h('p', { class: 'card-note', text: 'Items sold on apps are in the number, but not in the money. What the apps paid is under Money received.' }) : null,
+      h('button', { class: 'btn block mt', type: 'button', text: 'See the profit on each item', onclick: function () { go('menu.profit', { from: A.here() }); } })
     ] : h('p', { class: 'muted', text: 'No sales.' }), A.sold(r.money.plates));
 
     var paid = section('Who paid', people.length ? [
@@ -168,9 +220,29 @@
       })
     ]) : null;
 
-    // 2.11: what the business's own money paid for
+    // 2.11: the wallet, from the first of these dates to the last
+    var w = Calc.wallet(A.calcData(), A.S.tables.Partners, A.S.users, from, to);
+    var wallet = w.opening || w.in.total || w.out.total ? section('Wallet (business cash)', [
+      walletLines(w, one ? 'At the start of the day' : 'At the start, ' + fdate(from), one ? 'At the end of the day' : 'At the end, ' + fdate(to)),
+      h('p', { class: 'card-note', text: 'The business\'s own money. It is not the profit: cash from partners comes in here, and a stove paid from here goes out in full.' }),
+      h('button', { class: 'btn block mt', type: 'button', text: 'Open the wallet', onclick: function () { go('wallet', { month: Calc.monthOf(to), from: A.here() }); } })
+    ]) : null;
+
+    // the stock and packing bought in these dates, and who paid for it
+    var bought = A.rows('StockPurchases').filter(function (x) { return x.date >= from && x.date <= to; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var boughtSum = bought.reduce(function (n, x) { return n + Calc.toPaise(x.totalCost); }, 0) / 100;
+    var stockIn = bought.length ? section('Stock bought', [
+      bought.slice(0, 60).map(function (x) {
+        var s = A.byId('StockItems', x.stockItemId);
+        return A.listItem((s ? s.name : 'Stock') + ' × ' + A.boughtText(x, s), fdate(x.date) + '. Paid by ' + A.paidText(x), money(x.totalCost), function () { go('entry.view', { table: 'StockPurchases', id: x.id, from: A.here() }); });
+      }),
+      kv('Total', money(boughtSum), 'total'),
+      h('p', { class: 'card-note', text: 'It becomes a cost only as it is used (Packing used).' })
+    ], money(boughtSum)) : null;
+
+    // what the business's own money paid for
     var bc = Calc.businessCash(A.calcData(), A.S.tables.Partners, A.S.users, from, to), KINDS = ['everyday', 'bills', 'packing', 'spread', 'assets'];
-    var fromCash = bc.all.total ? section('Paid from the business cash', [
+    var fromCash = bc.all.total ? section('Paid from the wallet', [
       h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
         h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Used for' }), h('th', { scope: 'col', class: 'num', text: one ? 'This day' : 'These dates' }), h('th', { scope: 'col', class: 'num', text: 'Till now' }))),
         h('tbody', null, KINDS.filter(function (k) { return bc.all[k]; }).map(function (k) {
@@ -181,12 +253,9 @@
       bc.list.length ? h('details', { class: 'cost-group' }, h('summary', null, h('span', { text: one ? 'Used on this day' : 'Used in these dates' }), h('span', { class: 'num strong', text: money(bc.dates.total) })),
         bc.list.slice(0, 100).map(function (x) {
           var s = x.table === 'StockPurchases' ? A.byId('StockItems', x.r.stockItemId) : null;
-          return A.listItem(x.table === 'Bills' ? x.r.name : s ? s.name + ' × ' + qty(x.r.qty) : x.r.description || 'Stock', (x.table === 'Bills' ? fmonth(x.r.month) : fdate(x.date)) + ', ' + CASH_WORDS[x.kind].toLowerCase(), money(x.amount),
+          return A.listItem(x.table === 'Bills' ? x.r.name : s ? s.name + ' × ' + A.boughtText(x.r, s) : x.r.description || 'Stock', (x.table === 'Bills' ? fmonth(x.r.month) : fdate(x.date)) + ', ' + CASH_WORDS[x.kind].toLowerCase(), money(x.amount),
             function () { go('entry.view', { table: x.table, id: x.r.id, from: A.here() }); });
         })) : null,
-      h('details', { class: 'cost-group' }, h('summary', null, h('span', { text: bc.left < 0 ? 'Used more than came in' : 'Came in, less used' }), h('span', { class: 'num strong ' + amountClass(bc.left), text: money(Math.abs(bc.left)) })),
-        kv('Money received', money(bc.received), 'sub'), bc.brought ? kv('Cash partners brought in', money(bc.brought), 'sub') : null, kv('Used from the business cash', '−' + money(bc.all.total), 'sub'),
-        h('p', { class: 'card-note', text: 'From the start up to ' + fdate(to) + '. The real cash can be less if a partner took money out, because PotLuck does not record that.' })),
       h('button', { class: 'btn block mt', type: 'button', text: 'See every entry', onclick: function () { go('entries', { person: 'cash', from: A.here() }); } })
     ]) : null;
 
@@ -211,10 +280,10 @@
         h('li', { text: 'Take away these days\' part of the monthly bills ' + money(t.bills) + ' and of the one-time purchases ' + money(t.oneTime) + '.' }),
         h('li', { text: 'What is left is the ' + (loss ? 'loss' : 'profit') + ': ' + money(Math.abs(t.profit)) + '.' })),
       h('p', { text: 'Packing on the shelf on ' + fdate(to) + ' is worth ' + money(r.closingValue) + '. It is not a cost until it is used.' }),
-      stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub'); }));
+      stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + Calc.countUnit(s.item) + ')', money(s.value), 'sub'); }));
 
     return h('div', null, periodPicker('all', from, to),
-      A.evenCols([answer, costs, shares, A.partnerAsk(), received, paid, putting, fromCash, sold, invest]),
+      A.evenCols([answer, costs, shares, A.partnerAsk(), received, paid, wallet, putting, fromCash, stockIn, sold, invest]),
       each, more, pdfButton({ view: 'range', from: from, to: to }));
   }
 

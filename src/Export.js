@@ -150,7 +150,7 @@ function reportLayout_(p) {
   data.stockPurchases.forEach(function (x) { if (x.date >= from && x.date <= to) pt(x, x.totalCost); });
   add('Who paid', Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) {
     var who = data.partners.concat(users).filter(function (x) { return x.id === k || x.userId === k; })[0];
-    return [k === 'cash' ? 'Business cash' : who ? who.name : 'Someone', rs(by[k] / 100), ''];
+    return [k === 'cash' ? 'Wallet (business cash)' : who ? who.name : 'Someone', rs(by[k] / 100), ''];
   }), 'Full amounts paid out in these dates: expenses, bills (on the 1st), one-time purchases and packing bought.');
 
   // 2.10: how much each partner has put into the business so far
@@ -160,17 +160,39 @@ function reportLayout_(p) {
     all += Calc.toPaise(x.total);
     putRows.push([who.name + ': cash brought in', rs(x.cash), ''], [who.name + ': things bought as an investment', rs(x.assets), ''], [who.name + ': other expenses paid', rs(x.expenses), ''], [who.name + ', total', rs(x.total), 'total']);
   });
-  if (all) add('Put into the business by each partner, up to ' + Calc.formatDate(to), putRows.concat([['All together', rs(all / 100), 'total']]), 'What the business cash paid for is in the next list.');
+  if (all) add('Put into the business by each partner, up to ' + Calc.formatDate(to), putRows.concat([['All together', rs(all / 100), 'total']]), 'What the business cash paid for is in its own list.');
 
-  // 2.11: what the business's own money paid for
+  // 2.11: the wallet, from the first of these dates to the last
+  var w = Calc.wallet(data, partners, users, from, to), minus = function (n) { return (n < 0 ? '-' : '') + rs(Math.abs(n)); };
+  if (w.opening || w.in.total || w.out.total) {
+    add('Wallet (business cash)', [['At the start, ' + Calc.formatDate(from), minus(w.opening), '']]
+      .concat([['cash', 'Cash partners brought in'], ['sales', 'Direct sales'], ['apps', 'Paid by apps'], ['other', 'Other income']].filter(function (k) { return w.in[k[0]]; }).map(function (k) { return [k[1], '+' + rs(w.in[k[0]]), '']; }))
+      .concat([['Came in', '+' + rs(w.in.total), 'total']])
+      .concat([['everyday', 'Everyday expenses'], ['bills', 'Monthly bills'], ['packing', 'Packing bought'], ['spread', 'One-time purchases'], ['assets', 'Investments']].filter(function (k) { return w.out[k[0]]; }).map(function (k) { return [k[1], '-' + rs(w.out[k[0]]), '']; }))
+      .concat([['Went out', '-' + rs(w.out.total), 'total'], ['At the end, ' + Calc.formatDate(to), minus(w.closing), 'total']]), 'The business\'s own money. It is not the profit: cash from partners comes in here, and big purchases paid from here go out in full.');
+  }
+
+  // what the business's own money paid for
   var bc = Calc.businessCash(data, partners, users, from, to), used = [];
   [['everyday', 'Everyday expenses'], ['bills', 'Monthly bills'], ['packing', 'Packing bought'], ['spread', 'One-time purchases'], ['assets', 'Investments']].forEach(function (k) {
     if (bc.dates[k[0]]) used.push([k[1], rs(bc.dates[k[0]]), '']);
   });
   if (bc.all.total) {
-    add('Paid from the business cash', used.concat([['Total in these dates', rs(bc.dates.total), 'total'], ['Total up to ' + Calc.formatDate(to), rs(bc.all.total), 'total']]), 'The full amounts paid with the business\'s own money, not by a partner.');
-    add('Business cash up to ' + Calc.formatDate(to), [['Money received', rs(bc.received), '']].concat(bc.brought ? [['Cash partners brought in', rs(bc.brought), '']] : [])
-      .concat([['Used from the business cash', '-' + rs(bc.all.total), ''], [bc.left < 0 ? 'Used more than came in' : 'Came in, less used', rs(Math.abs(bc.left)), 'total']]), 'The real cash can be less if a partner took money out, because PotLuck does not record that.');
+    add('Paid from the wallet (business cash)', used.concat([['Total in these dates', rs(bc.dates.total), 'total'], ['Total up to ' + Calc.formatDate(to), rs(bc.all.total), 'total']]), 'The full amounts paid with the business\'s own money, not by a partner.');
+  }
+
+  // the stock and packing bought in these dates, and who paid for it
+  var nameOf = function (id) {
+    var k = Calc.payerKey(id, data.partners, users) || 'cash', who = data.partners.concat(users).filter(function (x) { return x.id === k || x.userId === k; })[0];
+    return k === 'cash' ? 'Wallet' : who ? who.name : 'Someone';
+  };
+  var bought = data.stockPurchases.filter(function (x) { return x.date >= from && x.date <= to; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  if (bought.length) {
+    add('Stock bought', bought.map(function (x) {
+      var s = byId_('StockItems', x.stockItemId) || { name: 'Stock', unit: 'pcs' };
+      var by = Calc.paidParts(x, x.totalCost).map(function (q) { return nameOf(q.id) + (x.paidBy === 'split' ? ' ' + rs(q.amount) : ''); }).join(', ');
+      return [Calc.formatDate(x.date) + ': ' + s.name + ', ' + Calc.formatQty(x.qty) + ' ' + (x.unit || s.unit || 'pcs') + ', paid by ' + by, rs(x.totalCost), ''];
+    }).concat([['Total', rs(bought.reduce(function (n, x) { return n + Calc.toPaise(x.totalCost); }, 0) / 100), 'total']]), 'It becomes a cost only as it is used (Packing used).');
   }
 
   var inv = r.invested;

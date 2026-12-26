@@ -387,27 +387,66 @@ function CalcFactory() {
     });
   }
   /**
-   * 2.11: what the business's own money paid for, by kind: { dates, all, list, received, brought, left }.
+   * 2.11: what the business's own money (the wallet) paid for, by kind: { dates, all, list }.
    * dates = from..to, all = from the start up to `to`: { assets, spread, everyday, bills, packing, total }. list = the
-   * entries in the dates, newest first: [{ table, r, kind, date, amount }]. left = received + brought in − used.
+   * entries in the dates, newest first: [{ table, r, kind, date, amount }].
    */
   function businessCash(data, partners, users, from, to) {
-    var kinds = PUT_KINDS.slice(1), a = { total: 0 }, b = { total: 0 }, list = [], brought = 0;
+    var kinds = PUT_KINDS.slice(1), a = { total: 0 }, b = { total: 0 }, list = [];
     kinds.forEach(function (k) { a[k] = b[k] = 0; });
     moneyOut(data).forEach(function (x) {
-      if (!x.date || x.date > to) return;
-      if (x.kind === 'cash') { brought += toPaise(x.total); return; }
-      var paise = putParts(x).reduce(function (n, q) { var k = payerKey(q.id, partners, users); return n + (!k || k === 'cash' ? toPaise(q.amount) : 0); }, 0);
+      if (!x.date || x.date > to || x.kind === 'cash') return;
+      var paise = cashPart(x, partners, users);
       if (!paise) return;
       b[x.kind] += paise; b.total += paise;
       if (x.date < from) return;
       a[x.kind] += paise; a.total += paise;
       list.push({ table: x.table, r: x.r, kind: x.kind, date: x.date, amount: fromPaise(paise) });
     });
-    var got = toPaise(salesMoney(data, '0000-01-01', to).money) + live(data.otherIncome).reduce(function (n, o) { return n + (o.date <= to ? toPaise(o.amount) : 0); }, 0);
-    function rs(o) { var out = {}; Object.keys(o).forEach(function (k) { out[k] = fromPaise(o[k]); }); return out; }
     list.sort(function (p, q) { return p.date < q.date ? 1 : p.date > q.date ? -1 : 0; });
-    return { dates: rs(a), all: rs(b), list: list, received: fromPaise(got), brought: fromPaise(brought), left: fromPaise(got + brought - b.total) };
+    return { dates: rupees(a), all: rupees(b), list: list };
+  }
+  function rupees(o) { var out = {}; Object.keys(o).forEach(function (k) { out[k] = fromPaise(o[k]); }); return out; }
+  /** The part of a payment (in paise) that came from the business cash. */
+  function cashPart(x, partners, users) {
+    return putParts(x).reduce(function (n, q) { var k = payerKey(q.id, partners, users); return n + (!k || k === 'cash' ? toPaise(q.amount) : 0); }, 0);
+  }
+  /**
+   * 2.11: the wallet: the business's own money.
+   * In:  cash partners brought in, direct sales (on the day of the sale), what the apps paid (on the day it came), other income.
+   * Out: every expense, bill, stock purchase and one-time purchase (or the part of a split) paid from the business cash.
+   * What a partner pays from their own pocket never touches it.
+   * { opening, in: { cash, sales, apps, other, total }, out: { everyday, bills, packing, spread, assets, total }, closing, list }.
+   * opening = the balance before `from`; list = every movement in the dates, newest first, with the balance after it:
+   * [{ date, kind, amount (minus when it went out), balance, table, r, channelId }].
+   */
+  function wallet(data, partners, users, from, to) {
+    var all = [], byDay = {}, app = {};
+    live(data.channels).forEach(function (c) { if (isPlatform(c)) app[c.id] = true; });
+    moneyLines(data).forEach(function (l) { if (!app[l.channelId]) byDay[l.date] = (byDay[l.date] || 0) + toPaise(saleLine(l).net); });
+    Object.keys(byDay).forEach(function (d) { if (byDay[d]) all.push({ date: d, kind: 'sales', paise: byDay[d] }); });
+    appMoney(data, '0000-01-01', to).forEach(function (x) { all.push({ date: x.date, kind: 'apps', paise: toPaise(x.amount), channelId: x.channelId, table: x.entry ? 'Payouts' : 'Receipts', r: x.entry || x.receipt }); });
+    live(data.otherIncome).forEach(function (o) { all.push({ date: o.date, kind: 'other', paise: toPaise(o.amount), table: 'OtherIncome', r: o }); });
+    moneyOut(data).forEach(function (x) {
+      var p = x.kind === 'cash' ? toPaise(x.total) : -cashPart(x, partners, users);
+      if (p) all.push({ date: x.date, kind: x.kind, paise: p, table: x.table, r: x.r });
+    });
+    all = all.filter(function (x) { return x.date && x.date <= to; });
+    // within a day money comes in first, then goes out
+    all.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      if (a.paise > 0 !== b.paise > 0) return a.paise > 0 ? -1 : 1;
+      var x = (a.r && a.r.createdAt) || '', y = (b.r && b.r.createdAt) || '';
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+    var bal = 0, opening = 0, list = [], got = { cash: 0, sales: 0, apps: 0, other: 0, total: 0 }, used = { everyday: 0, bills: 0, packing: 0, spread: 0, assets: 0, total: 0 };
+    all.forEach(function (x) {
+      bal += x.paise;
+      if (x.date < from) { opening = bal; return; }
+      if (x.kind in got) { got[x.kind] += x.paise; got.total += x.paise; } else { used[x.kind] -= x.paise; used.total -= x.paise; }
+      list.push({ date: x.date, kind: x.kind, amount: fromPaise(x.paise), balance: fromPaise(bal), table: x.table || '', r: x.r || null, channelId: x.channelId || '' });
+    });
+    return { opening: fromPaise(opening), in: rupees(got), out: rupees(used), closing: fromPaise(bal), list: list.reverse() };
   }
   /** The partners with `invested` worked out, for sharing profit by investment. */
   function withInvested(data, partners) {
@@ -460,6 +499,83 @@ function CalcFactory() {
   // ------------------------------------------------------------------ stock
   function live(list) { return (list || []).filter(function (r) { return r && !r.deleted; }); }
 
+  /*
+   * 2.11: how things are sold on a bill. [short name (saved in the Sheet), name, one of it, size, group].
+   * size: pieces for counted things, grams, centimetres, millilitres or square feet for measures; 0 = differs (a packet).
+   */
+  var UNITS = [
+    ['pcs', 'Pieces (pcs)', 'piece', 1, 'Counted'], ['pairs', 'Pairs', 'pair', 2, 'Counted'], ['dozen', 'Dozen (12)', 'dozen', 12, 'Counted'], ['score', 'Score (20)', 'score', 20, 'Counted'],
+    ['hundred', 'Hundred (100)', 'hundred', 100, 'Counted'], ['gross', 'Gross (144)', 'gross', 144, 'Counted'], ['thousand', 'Thousand (1,000)', 'thousand', 1000, 'Counted'],
+    ['kg', 'Kilogram (kg)', 'kg', 1000, 'Weight'], ['g', 'Gram (g)', 'gram', 1, 'Weight'], ['mg', 'Milligram (mg)', 'mg', 0.001, 'Weight'], ['quintal', 'Quintal (100 kg)', 'quintal', 100000, 'Weight'], ['tonne', 'Tonne (1,000 kg)', 'tonne', 1000000, 'Weight'],
+    ['lb', 'Pound (lb)', 'pound', 453.59237, 'Weight'], ['oz', 'Ounce (oz)', 'ounce', 28.349523125, 'Weight'],
+    ['m', 'Metre (m)', 'metre', 100, 'Length'], ['cm', 'Centimetre (cm)', 'cm', 1, 'Length'], ['mm', 'Millimetre (mm)', 'mm', 0.1, 'Length'], ['inch', 'Inch', 'inch', 2.54, 'Length'], ['ft', 'Foot (ft)', 'foot', 30.48, 'Length'], ['yard', 'Yard', 'yard', 91.44, 'Length'],
+    ['litre', 'Litre', 'litre', 1000, 'Liquid'], ['ml', 'Millilitre (ml)', 'ml', 1, 'Liquid'], ['gallon', 'Gallon (US)', 'gallon', 3785.411784, 'Liquid'],
+    ['sq ft', 'Square foot', 'sq ft', 1, 'Area'], ['sq m', 'Square metre', 'sq m', 10.7639104167, 'Area'],
+    ['packets', 'Packet', 'packet', 0, 'Packs'], ['packages', 'Package', 'package', 0, 'Packs'], ['boxes', 'Box', 'box', 0, 'Packs'], ['cartons', 'Carton', 'carton', 0, 'Packs'], ['cases', 'Case', 'case', 0, 'Packs'], ['bundles', 'Bundle', 'bundle', 0, 'Packs'],
+    ['rolls', 'Roll', 'roll', 0, 'Packs'], ['reels', 'Reel', 'reel', 0, 'Packs'], ['sheets', 'Sheet', 'sheet', 0, 'Packs'], ['pages', 'Page', 'page', 0, 'Packs'], ['reams', 'Ream', 'ream', 0, 'Packs'], ['sets', 'Set', 'set', 0, 'Packs'], ['bags', 'Bag', 'bag', 0, 'Packs'], ['sacks', 'Sack', 'sack', 0, 'Packs'],
+    ['bottles', 'Bottle', 'bottle', 0, 'Packs'], ['cans', 'Can', 'can', 0, 'Packs'], ['tins', 'Tin', 'tin', 0, 'Packs'], ['jars', 'Jar', 'jar', 0, 'Packs'], ['tubes', 'Tube', 'tube', 0, 'Packs'], ['trays', 'Tray', 'tray', 0, 'Packs'], ['crates', 'Crate', 'crate', 0, 'Packs']
+  ];
+  var UNIT_WORDS = { pc: 'pcs', nos: 'pcs', no: 'pcs', kgs: 'kg', gm: 'g', gms: 'g', l: 'litre', ltr: 'litre', liter: 'litre', meter: 'm', feet: 'ft', pack: 'packets', packs: 'packets' };
+  /** What PotLuck knows about a unit. One it does not know (typed before 2.11) is kept as it is. */
+  function unitInfo(u) {
+    var t = String(u || 'pcs').trim(), k = t.toLowerCase().replace(/\.$/, '');
+    k = UNIT_WORDS[k] || k;
+    var x = UNITS.filter(function (y) { return y[0] === k || y[2] === k || y[2] + 's' === k; })[0];
+    return x ? { unit: x[0], name: x[1], one: x[2], size: x[3], group: x[4], known: true } : { unit: t, name: t, one: t, size: 0, group: '', known: false };
+  }
+  /** Bought by weight, packet and so on, but used and counted by the piece? */
+  function usesPieces(item) { return !!item && item.useIn === 'pcs' && unitInfo(item.unit).unit !== 'pcs'; }
+  /** What the number on hand is counted in. */
+  function countUnit(item) { return usesPieces(item) ? 'pcs' : (item && item.unit) || 'pcs'; }
+  /** How many of unit b are in one of unit a, or 0 when that cannot be said (a packet in kg). */
+  function unitFactor(a, b) {
+    var x = unitInfo(a), y = unitInfo(b);
+    return x.unit === y.unit ? 1 : x.size && y.size && x.group === y.group ? x.size / y.size : 0;
+  }
+  /**
+   * How much a purchase adds to the stock: { qty, est }. For an item counted in pieces it is the pieces counted by hand.
+   * Not counted yet: worked out from another purchase of the same item that was (est), or null when none was.
+   */
+  function stockQty(p, item, purchases) {
+    var unit = p.unit || item.unit || 'pcs', q = num(p.qty);
+    if (!usesPieces(item)) return { qty: q * (unitFactor(unit, item.unit || 'pcs') || 1), est: false };
+    if (num(p.pieces) > 0) return { qty: num(p.pieces), est: false };
+    var f = unitFactor(unit, 'pcs');
+    if (f) return { qty: q * f, est: false };
+    var best = null;
+    live(purchases).forEach(function (x) {
+      if (x.stockItemId !== item.id || !(num(x.pieces) > 0) || !(num(x.qty) > 0) || !unitFactor(unit, x.unit || item.unit)) return;
+      // the last one counted before this purchase; if none, the first one after it
+      var before = x.date <= p.date, was = best && best.date <= p.date;
+      if (!best || (before && (!was || x.date >= best.date)) || (!before && !was && x.date < best.date)) best = x;
+    });
+    return best ? { qty: q * unitFactor(unit, best.unit || item.unit) * num(best.pieces) / num(best.qty), est: true } : null;
+  }
+  /**
+   * 2.11: what one sale of a menu item costs, as far as PotLuck knows: { packs: [{ item, qty, each, cost }], packing, food, missing, on(channel) }.
+   * Packing = the usage rules × the average cost of each piece in stock now. food = the cost to make one, typed on the item (0 = not typed).
+   * missing = the packing has something with no price yet. on(channel) = { price, fee, left }; an app's own cut is not known.
+   */
+  function itemMargin(m, data, ledger) {
+    ledger = ledger || stockLedger(data);
+    var missing = false, sum = 0, packs = [];
+    live(data.usageRules).forEach(function (r) {
+      var st = ledger.items[r.stockItemId];
+      if (r.menuItemId !== m.id || !st) return;
+      if (!st.priced) missing = true;
+      sum += num(r.qtyPerUnit) * st.lastEach;
+      packs.push({ item: st.item, qty: num(r.qtyPerUnit), each: st.lastEach, cost: round2(num(r.qtyPerUnit) * st.lastEach), priced: st.priced });
+    });
+    var packing = round2(sum), food = num(m.foodCost);
+    return {
+      packs: packs, packing: packing, food: food, missing: missing,
+      on: function (c) {
+        var price = priceFor(m, c.id), fee = isPlatform(c) ? 0 : saleLine({ qty: 1, price: price, commissionPct: c.commissionPct }).commission;
+        return { price: price, fee: fee, left: fromPaise(toPaise(price) - toPaise(fee) - toPaise(packing) - toPaise(food)) };
+      }
+    };
+  }
+
   /**
    * Replay the whole stock ledger in date order (weighted average cost).
    * Order within a day: purchases, then packing used, then adjustments.
@@ -478,12 +594,17 @@ function CalcFactory() {
   function stockLedger(data) {
     var items = {};
     live(data.stockItems).forEach(function (s) {
-      items[s.id] = { item: s, onHand: 0, avgCost: 0, value: 0, belowZero: false, everBelowZero: false, history: [] };
+      items[s.id] = { item: s, onHand: 0, avgCost: 0, lastEach: 0, value: 0, belowZero: false, everBelowZero: false, priced: false, uncounted: [], history: [] };
     });
     var events = [];
     var seq = 0;
     live(data.stockPurchases).forEach(function (p) {
-      if (items[p.stockItemId] && num(p.qty) > 0) events.push({ date: p.date, order: 0, seq: seq++, itemId: p.stockItemId, type: 'purchase', qty: num(p.qty), cost: num(p.totalCost), ref: p });
+      var st = items[p.stockItemId];
+      if (!st || !(num(p.qty) > 0)) return;
+      var got = stockQty(p, st.item, data.stockPurchases);
+      if (!got) { st.uncounted.push(p); return; } // bought by weight, and the pieces are not counted yet
+      st.priced = true;
+      events.push({ date: p.date, order: 0, seq: seq++, itemId: p.stockItemId, type: 'purchase', qty: got.qty, est: got.est, cost: num(p.totalCost), ref: p });
     });
     var rulesByMenu = {};
     live(data.usageRules).forEach(function (r) {
@@ -525,6 +646,7 @@ function CalcFactory() {
     events.forEach(function (ev) {
       var st = items[ev.itemId];
       if (ev.type === 'purchase') {
+        if (ev.cost > 0) st.lastEach = ev.cost / ev.qty; // what one costs on the newest bill
         var newQty = st.onHand + ev.qty;
         var newValue = st.value + ev.cost;
         if (newQty > 0) { st.avgCost = newValue / newQty; st.value = newValue; }
@@ -968,7 +1090,7 @@ function CalcFactory() {
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,
-    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, businessCash: businessCash, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, isInvestment: isInvestment, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
+    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, businessCash: businessCash, wallet: wallet, UNITS: UNITS, unitInfo: unitInfo, usesPieces: usesPieces, countUnit: countUnit, unitFactor: unitFactor, stockQty: stockQty, itemMargin: itemMargin, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, isInvestment: isInvestment, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
     salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
     partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
     isPlatform: isPlatform, receiptTotals: receiptTotals, cashChange: cashChange, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords

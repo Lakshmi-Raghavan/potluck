@@ -30,6 +30,8 @@
           link('note', 'Receipts history', 'receipts'),
           link('sales', A.words().items, 'menu'),
           link('list', 'Today\'s count', 'count', 'What you made, and what is left to sell'),
+          link('wallet', 'Wallet', 'wallet', 'The business\'s own money'),
+          link('chart', 'Profit on each item', 'menu.profit', 'Price less packing and the cost to make it'),
           link('calendar', 'Monthly bills', 'bills'),
           link('link', 'Stock usage rules', 'stock.rules'),
           link('pie', 'Partner investments', 'invest', 'What each partner has put in'),
@@ -71,9 +73,35 @@
       return h('div', null,
         h('p', { class: 'muted', text: 'Each item has its own price on each channel. These prices fill in Day Sales and receipts automatically.' }),
         A.iconBtn('btn primary block big', 'plus', 'Add a ' + A.words().item, function () { go('menu.edit', {}); }),
+        list.length ? h('button', { class: 'btn block mt', type: 'button', text: 'See the profit on each item', onclick: function () { go('menu.profit', { from: A.here() }); } }) : null,
         h('div', { class: 'card mt' }, list.length ? list.map(function (m) {
           return A.listItem(m.name, priceLine(m) + (m.active === false ? '. Not on the menu now.' : ''), null, function () { go('menu.edit', { id: m.id }); });
         }) : A.empty('sales', 'No ' + A.words().items.toLowerCase() + ' yet. Tap Add a ' + A.words().item + '.')));
+    }
+  });
+
+  // 2.11: what one of each item leaves at the shop price, after its packing (and the cost to make it, if typed)
+  A.route('menu.profit', {
+    title: 'Profit on each item', tab: 'more', back: 'menu', live: true,
+    render: function (p) {
+      var direct = A.channels().filter(function (c) { return !Calc.isPlatform(c); }), all = A.channels(), list = A.menuItems();
+      var ch = all.filter(function (c) { return c.id === p.ch; })[0] || direct[0] || all[0], d = A.calcData(), miss = false, noFood = false;
+      if (!list.length || !ch) return A.empty('sales', 'No ' + A.words().items.toLowerCase() + ' yet.');
+      function plain(v) { return (v < 0 ? '−' : '') + money(Math.abs(v)).replace('₹', ''); }
+      var body = list.map(function (m) {
+        var x = Calc.itemMargin(m, d, A.ledger()), o = x.on(ch);
+        miss = miss || x.missing; noFood = noFood || !x.food;
+        return h('tr', null, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'row-link', text: m.name + (x.missing ? ' *' : ''), onclick: function () { go('menu.edit', { id: m.id, from: A.here() }); } })),
+          h('td', { class: 'num', text: plain(o.price - o.fee) }), h('td', { class: 'num', text: plain(x.packing) }), h('td', { class: 'num', text: x.food ? plain(x.food) : '–' }),
+          h('td', { class: 'num strong ' + (o.left < 0 ? 'bad' : 'good'), text: plain(o.left) }));
+      });
+      return h('div', { class: 'wide mid' },
+        h('p', { class: 'muted', text: 'For one sold, in rupees. Tap a name to see its packing and to type what it costs to make.' }),
+        all.length > 1 ? A.chips(all.map(function (c) { return { value: c.id, label: c.name }; }), ch.id, function (v) { go('menu.profit', Object.assign({}, p, { ch: v }), { replace: true }); }) : null,
+        h('section', { class: 'card mt' }, h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
+          h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Item' }), ['You get', 'Packing', 'To make', 'Left'].map(function (t) { return h('th', { scope: 'col', class: 'num', text: t }); }))),
+          h('tbody', null, body))),
+          h('p', { class: 'card-note', text: 'A minus is a loss on each one you sell. ' + (noFood ? 'A dash means the cost to make one is not typed yet, so what is left is only after packing. ' : '') + (miss ? '* Some packing has no price yet: add its purchase, and count the pieces. ' : '') + (Calc.isPlatform(ch) ? ch.name + ' also keeps its own part, which is not known here. ' : '') + 'Rent, salary and other expenses are not in this.' })));
     }
   });
 
@@ -131,7 +159,25 @@
       });
       price.addEventListener('input', drawNotes);
       drawNotes();
-      var rules = m ? A.rows('UsageRules').filter(function (r) { return r.menuItemId === m.id; }) : [];
+      // 2.11: does one sale leave a profit? Packing from the usage rules, and the cost to make it if someone typed it.
+      var food = A.moneyInput(m && m.foodCost ? m.foodCost : '', { placeholder: 'Not typed' }), marginBox = h('div');
+      function drawMargin() {
+        A.clear(marginBox);
+        if (!m) return;
+        var typed = {};
+        for (var id in cps) if (cps[id].value.trim() !== '') typed[id] = A.parseNum(cps[id].value) || 0;
+        var x = Calc.itemMargin(Object.assign({}, m, { shopPrice: A.parseNum(price.value) || 0, channelPrices: typed, foodCost: A.parseNum(food.value) || 0 }), A.calcData(), A.ledger());
+        A.add(marginBox, [
+          x.packs.length ? x.packs.map(function (k) { return kv(k.item.name + ' × ' + A.qty(k.qty), k.priced ? A.ui.eachMoney(k.each * k.qty) : 'No price yet'); }) : h('p', { class: 'muted small', text: 'No packing set. Add it in the usage rules.' }),
+          kv('Packing for one', money(x.packing), 'total'),
+          A.channels().map(function (c) {
+            var o = x.on(c);
+            return h('div', { class: 'kv' }, h('span', { text: c.name + ', at ' + money(o.price) + (o.fee ? ' less ' + money(o.fee) + ' fee' : '') }), h('span', { class: 'num strong ' + (o.left < 0 ? 'bad' : 'good'), text: (o.left < 0 ? 'Loss ' : x.food ? 'Profit ' : 'Leaves ') + money(Math.abs(o.left)) }));
+          }),
+          h('p', { class: 'card-note', text: (x.missing ? 'Some packing has no price yet: add its purchase, and count the pieces. ' : '') + (x.food ? 'Price less packing and the cost to make one.' : 'Price less packing only. Type the cost to make one to see the real profit.') + ' Rent, salary and an app\'s own cut are not in this.' })]);
+      }
+      [price, food].concat(Object.keys(cps).map(function (k) { return cps[k]; })).forEach(function (b) { b.addEventListener('input', drawMargin); });
+      drawMargin();
       // 2.5: an item made from another (Podi Idli from Idli) uses that item's count
       var isParent = m && A.rows('MenuItems').some(function (x) { return x.countFrom === m.id; });
       var fromSel = A.select([{ value: '', label: 'Its own count' }].concat(A.menuItems(true).filter(function (x) { return (!m || x.id !== m.id) && !x.countFrom; })
@@ -151,8 +197,9 @@
           A.field('Warn me when this many are left', lowSets, 'In sets. Empty means ' + Calc.DEFAULT_LOW_SETS + '. Works on days when you type the count you made.'),
           A.field('Count', fromSel, isParent ? 'Other items use the count of this item, so it keeps its own.' : 'For an item made from another, like Podi Idli from Idli. Selling it takes from that item\'s count, so you type the count only once. One set of this uses its own pieces in a set.')),
         h('label', { class: 'check' }, active, h('span', { text: 'On the menu now (shows in Day Sales)' })),
-        m ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Packing used for each one sold' })),
-          rules.length ? rules.map(function (r) { var s = A.byId('StockItems', r.stockItemId); return kv(s ? s.name : '(removed)', A.qty(r.qtyPerUnit)); }) : h('p', { class: 'muted small', text: 'None set.' }),
+        m ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Profit or loss on one' })),
+          A.field('Cost to make one (₹), optional', food, 'What the ingredients for one cost, as you reckon it. Only for this estimate: reports use your real expenses.'),
+          marginBox,
           h('button', { class: 'btn ghost', type: 'button', text: 'Change usage rules', onclick: function () { go('stock.rules'); } })) : null,
         h('p', { class: 'muted small', text: 'Changing a price does not change sales already saved.' }),
         saveBar(function () {
@@ -171,8 +218,10 @@
           var pp = piece.value.trim() === '' || !(ps > 1) ? 0 : A.parseNum(piece.value);
           if (!(pp >= 0)) return fail('Please check the price of one piece.');
           if (!(ls >= 0) || Math.floor(ls) !== ls) return fail('Please check when to warn you. It must be a whole number.');
+          var fc = food.value.trim() === '' ? 0 : A.parseNum(food.value);
+          if (!(fc >= 0)) return fail('Please check the cost to make one.');
           var order = m ? m.sortOrder : A.menuItems(true).reduce(function (a, x) { return Math.max(a, x.sortOrder || 0); }, 0) + 1;
-          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order, piecesPerSet: ps, lowSets: ls, piecePrice: pp, countFrom: fromSel.value });
+          A.saveRecord('MenuItems', { id: m ? m.id : null, name: name.value, shopPrice: pr, channelPrices: channelPrices, active: active.checked, sortOrder: order, piecesPerSet: ps, lowSets: ls, piecePrice: pp, countFrom: fromSel.value, foodCost: fc });
           go('menu');
         }, m ? function () {
           A.ui.confirmDelete(m.name + ' (sales already saved keep its name)').then(function (y) { if (y) { A.removeRecords('MenuItems', [m.id]); go('menu'); } });
@@ -458,6 +507,7 @@
           var tags = [u.role === 'Admin' ? h('span', { class: 'pill accent', text: 'Admin' }) : null,
             !u.active ? h('span', { class: 'pill', text: 'Switched off' }) : null,
             u.locked ? h('span', { class: 'pill bad', text: 'Locked' }) : null,
+            u.canInvest && u.role !== 'Admin' ? h('span', { class: 'pill', text: 'Enters investments' }) : null,
             u.resetPending ? h('span', { class: 'pill warn', text: 'PIN reset sent' }) : null];
           return h('button', { type: 'button', class: 'item', onclick: function () { go('person', { id: u.id }); } },
             A.avatar(u), h('div', { class: 'grow' }, h('div', { class: 'title', text: u.name }),
@@ -496,12 +546,16 @@
       var isMe = u.id === A.S.me.id;
       var name = A.textInput(u.name, { maxlength: 60 });
       var role = A.select([{ value: 'Member', label: 'Member (adds entries, downloads)' }, { value: 'Admin', label: 'Admin (also manages people and settings)' }], u.role);
-      var active = h('input', { type: 'checkbox', checked: u.active });
+      var active = h('input', { type: 'checkbox', checked: u.active }), inv = h('input', { type: 'checkbox', checked: !!u.canInvest });
+      var invBox = h('label', { class: 'check' }, inv, h('span', null, h('b', { text: 'Can enter partners\' investments' }), h('br'), h('span', { class: 'muted small', text: 'May add and change the cash any partner brings into the business. For the person who types the entries. An Admin always can.' })));
+      role.addEventListener('change', function () { invBox.classList.toggle('hidden', role.value === 'Admin'); });
+      invBox.classList.toggle('hidden', u.role === 'Admin');
       function done(d, msg) { A.S.users = d.users; A.toast(msg); A.render(); }
       return h('div', null,
         photoBox(u),
         A.field('Name', name), A.field('Role', role),
         h('label', { class: 'check' }, active, h('span', null, h('b', { text: 'Can log in' }), h('br'), h('span', { class: 'muted small', text: 'Switch off for someone who has left. Their old entries stay.' }))),
+        invBox,
         h('section', { class: 'card mt' },
           h('div', { class: 'card-head' }, h('h2', { text: 'PIN and devices' })),
           h('p', { class: 'muted', text: u.devices ? 'Signed in on ' + u.devices + (u.devices === 1 ? ' device.' : ' devices.') : 'Not signed in anywhere right now.' }),
@@ -526,7 +580,7 @@
           } }) : null),
         saveBar(function () {
           if (!name.value.trim()) return fail('Please enter a name.');
-          A.track(A.call('users.save', { id: u.id, name: name.value, role: role.value, active: active.checked }))
+          A.track(A.call('users.save', { id: u.id, name: name.value, role: role.value, active: active.checked, canInvest: inv.checked }))
             .then(function (d) { A.S.users = d.users; A.toast('Saved'); go('people'); }).catch(A.toastError);
         }));
     }
@@ -915,7 +969,7 @@
     if (t === 'Sales') return (r.itemName || '') + ' × ' + A.qty(r.qty) + ' on ' + fdate(r.date);
     if (t === 'Expenses' || t === 'OtherIncome') return (r.description || '') + ', ' + money(r.amount) + ' on ' + fdate(r.date);
     if (t === 'Capital') return A.payerName(r.partnerId) + ', ' + money(r.amount) + ' on ' + fdate(r.date);
-    if (t === 'StockPurchases') return A.qty(r.qty) + ' for ' + money(r.totalCost) + ' on ' + fdate(r.date);
+    if (t === 'StockPurchases') return A.boughtText(r, A.byId('StockItems', r.stockItemId)) + ' for ' + money(r.totalCost) + ' on ' + fdate(r.date);
     if (t === 'StockAdjust') return A.qty(r.qty) + ' (' + (r.reason || '') + ') on ' + fdate(r.date);
     if (t === 'Bills') return (r.name || '') + ' for ' + A.fmonth(r.month) + ', ' + money(r.amount);
     return r.name || r.number || r.id;

@@ -20,6 +20,7 @@ function byId_(table, id) { return Db.rows(table).filter(function (r) { return r
 function publicUser_(u, forAdmin, devices) {
   var o = { id: u.id, name: u.name, role: u.role, active: u.active, isPartner: u.isPartner, sharePct: u.sharePct, isSample: !!u.isSample,
     photo: PHOTO_RE_.test(String(u.photo || '')) ? u.photo : '' };
+  if (u.canInvest) o.canInvest = true;
   if (u.status === 'pending' || u.status === 'rejected') o.status = u.status;
   if (forAdmin) {
     o.locked = !!(u.lockedUntil && u.lockedUntil > Date.now());
@@ -142,6 +143,9 @@ function appSettings_() {
  * noCreate: records are only created by a special handler.
  */
 var MAX_CHANNELS_ = 10;
+var STAMPED_ = []; // purchases that got their unit written down while a stock item's unit was changed
+/** admin: only an Admin. allow: also someone the Admin gave this permission (a yes/no column of Users). */
+function mayEdit_(rule, user) { return !rule.admin || user.role === 'Admin' || !!(rule.allow && user[rule.allow]); }
 
 var EDIT_RULES_ = {
   Channels: {
@@ -166,7 +170,7 @@ var EDIT_RULES_ = {
     }
   },
   MenuItems: {
-    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets', 'piecePrice', 'countFrom'],
+    fields: ['name', 'shopPrice', 'channelPrices', 'active', 'sortOrder', 'piecesPerSet', 'lowSets', 'piecePrice', 'countFrom', 'foodCost'],
     check: function (r) {
       need_(r.name, 'the item name');
       // 2.5: an item made from another (Podi Idli from Idli) takes from that item's count
@@ -181,6 +185,7 @@ var EDIT_RULES_ = {
       r.lowSets = wholeNumber_(r.lowSets, 10000, 'when to warn you');
       r.shopPrice = money_(r.shopPrice, 'the shop price', true);
       r.piecePrice = r.piecePrice ? money_(r.piecePrice, 'the price of one piece', true) : 0;
+      r.foodCost = r.foodCost ? money_(r.foodCost, 'the cost to make one', true) : 0;
       var cp = {};
       if (r.channelPrices && typeof r.channelPrices === 'object') {
         Object.keys(r.channelPrices).forEach(function (k) {
@@ -238,7 +243,7 @@ var EDIT_RULES_ = {
     }
   },
   Capital: {
-    admin: true, fields: ['date', 'partnerId', 'amount', 'note'],
+    admin: true, allow: 'canInvest', fields: ['date', 'partnerId', 'amount', 'note'],
     check: function (r) {
       var x = byId_('Partners', r.partnerId);
       if (!x || x.deleted) throw userError_('Please choose the partner.');
@@ -263,23 +268,50 @@ var EDIT_RULES_ = {
     check: function (r) { r.amount = money_(r.amount, 'the amount', true); checkPaid_(r, r.amount); }
   },
   StockItems: {
-    fields: ['name', 'unit', 'alertLevel', 'active'],
-    check: function (r) {
+    fields: ['name', 'unit', 'alertLevel', 'active', 'rate', 'useIn'],
+    check: function (r, existing) {
       need_(r.name, 'the stock item name');
       var a = num_(r.alertLevel);
       r.alertLevel = isNaN(a) || a < 0 ? 0 : a;
       r.unit = r.unit || 'pcs';
-    }
+      r.useIn = r.useIn === 'pcs' && Calc.unitInfo(r.unit).unit !== 'pcs' ? 'pcs' : '';
+      r.rate = r.rate ? money_(r.rate, 'the rate', true) : 0;
+      STAMPED_ = [];
+      if (existing && existing.unit !== r.unit) {
+        // Older purchases stay in the unit they were bought in.
+        var mine = liveRows_('StockPurchases').filter(function (p) { return p.stockItemId === existing.id; });
+        var odd = r.useIn ? null : mine.filter(function (p) { return !Calc.unitFactor(p.unit || existing.unit, r.unit); })[0];
+        if (odd) throw userError_('This item was already bought in ' + (odd.unit || existing.unit) + '. Choose "By the piece", or add a new stock item.');
+        var stamp = mine.filter(function (p) { return !p.unit; });
+        stamp.forEach(function (p) { p.unit = existing.unit || 'pcs'; });
+        Db.update('StockPurchases', stamp);
+        STAMPED_ = stamp;
+      }
+    },
+    after: function (rec, changes) { if (STAMPED_.length) changes.StockPurchases = STAMPED_.map(clean_); STAMPED_ = []; }
   },
   StockPurchases: {
-    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note', 'paidSplit'],
-    check: function (r) {
+    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note', 'paidSplit', 'rate', 'pieces'],
+    check: function (r, existing) {
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
-      if (!byId_('StockItems', r.stockItemId)) throw userError_('Please choose a stock item.');
+      var item = byId_('StockItems', r.stockItemId);
+      if (!item) throw userError_('Please choose a stock item.');
       var q = num_(r.qty);
-      if (isNaN(q) || q <= 0) throw userError_('Please enter how many you bought.');
+      if (isNaN(q) || q <= 0) throw userError_('Please enter how much you bought.');
+      if (!existing || existing.stockItemId !== r.stockItemId || !r.unit) r.unit = item.unit || 'pcs';
+      r.rate = r.rate ? money_(r.rate, 'the rate', true) : 0;
+      r.pieces = wholeNumber_(r.pieces, 1e7, 'how many pieces you counted');
       r.totalCost = money_(r.totalCost, 'the total price', true);
       checkPaid_(r, r.totalCost);
+    },
+    // The newest price paid becomes the item's rate, ready for the next purchase.
+    after: function (p, changes, user) {
+      var item = byId_('StockItems', p.stockItemId);
+      if (!p.rate || !item || item.rate === p.rate || (item.unit || 'pcs') !== p.unit) return;
+      if (liveRows_('StockPurchases').some(function (x) { return x.stockItemId === item.id && x.id !== p.id && x.rate && x.date > p.date; })) return;
+      item.rate = p.rate; item.updatedBy = user.id; item.updatedAt = Auth.stamp();
+      Db.update('StockItems', [item]);
+      changes.StockItems = [clean_(item)];
     }
   },
   StockAdjust: {
@@ -345,7 +377,7 @@ function coerce_(table, field, value) {
 function saveRecord_(table, input, user) {
   var rule = EDIT_RULES_[table];
   if (!rule) throw userError_('This cannot be changed here.');
-  if (rule.admin && user.role !== 'Admin') throw userError_('Only the Admin can do this.', 'forbidden');
+  if (!mayEdit_(rule, user)) throw userError_('Only the Admin can do this.', 'forbidden');
   var existing = input.id ? byId_(table, input.id) : null;
   var oldCopy = existing ? clean_(existing) : null;
   if (existing && existing.deleted) throw userError_('This entry was deleted. Ask the Admin to restore it.');
@@ -391,7 +423,7 @@ function removeRecords_(table, ids, user, opts) {
   opts = opts || {};
   var rule = EDIT_RULES_[table];
   if (!rule && !opts.internal) throw userError_('This cannot be deleted here.');
-  if (rule && rule.admin && user.role !== 'Admin') throw userError_('Only the Admin can do this.', 'forbidden');
+  if (rule && !mayEdit_(rule, user)) throw userError_('Only the Admin can do this.', 'forbidden');
   var changes = {};
   changes[table] = [];
   var now = Auth.stamp();
@@ -903,6 +935,7 @@ function defineCoreHandlers_() {
       if (u.active && p.active === false) revoke = true;
       u.active = p.active !== false;
       if (typeof p.isPartner === 'boolean') u.isPartner = p.isPartner;
+      if (typeof p.canInvest === 'boolean') u.canInvest = p.canInvest;
       u.updatedAt = now;
       var admins = users.filter(function (x) { return x.active && x.role === 'Admin' && x.id !== u.id; });
       if (!(u.active && u.role === 'Admin') && !admins.length) throw userError_('There must always be at least one active Admin.');
@@ -1181,7 +1214,7 @@ function defineCoreHandlers_() {
       if (!rule) throw userError_('This cannot be restored.');
       var r = byId_(table, p.id);
       if (!r || !r.deleted) throw userError_('Nothing to restore.');
-      if (ctx.user.role !== 'Admin' && (rule.admin || r.updatedBy !== ctx.user.id)) throw userError_('Only the Admin can restore this.', 'forbidden');
+      if (ctx.user.role !== 'Admin' && (!mayEdit_(rule, ctx.user) || r.updatedBy !== ctx.user.id)) throw userError_('Only the Admin can restore this.', 'forbidden');
       if (table === 'Sales' && r.receiptId) throw userError_('Sales from a voided receipt cannot be restored.');
       r.deleted = false; r.updatedBy = ctx.user.id; r.updatedAt = Auth.stamp();
       Db.update(table, [r]);

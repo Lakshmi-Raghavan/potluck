@@ -228,6 +228,16 @@ button.logo-mark:focus-visible { outline: 3px solid var(--color-focus); outline-
   padding: var(--space-xs) var(--space-md); min-height: var(--top-h); border-bottom: 1px solid var(--color-rule);
 }
 .topbar h1 { font-size: var(--text-lg); margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wallet-btn {
+  display: inline-flex; align-items: center; gap: var(--space-2xs); flex: 0 0 auto; min-height: var(--tap); padding: var(--space-3xs) var(--space-sm); cursor: pointer;
+  border: 1.5px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-page); color: var(--color-ink); text-align: left;
+}
+.wallet-btn:hover { border-color: var(--color-ink); }
+.wallet-btn .icon { width: 22px; height: 22px; flex: 0 0 auto; }
+.wallet-btn > span { display: grid; line-height: 1.15; }
+.wallet-btn small { font-size: 0.8125rem; color: var(--color-muted); }
+.wallet-btn b { white-space: nowrap; }
+.wallet-btn.short b { color: var(--color-bad); }
 .back {
   display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; min-width: var(--tap); min-height: var(--tap);
   cursor: pointer; color: var(--color-ink); margin-left: calc(var(--space-sm) * -1); border-radius: var(--radius-control);
@@ -528,6 +538,7 @@ textarea { min-height: 96px; resize: vertical; }
 .inline-fields { display: flex; gap: var(--space-sm); align-items: flex-end; }
 .inline-fields > * { flex: 1; min-width: 0; }
 .inline-fields.end { align-items: flex-end; }
+.inline-fields.top { align-items: flex-start; }
 .fixed-col { flex: 0 0 120px !important; }
 .x-col { flex: 0 0 var(--tap) !important; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 var(--space-sm); }
@@ -918,6 +929,8 @@ details.how li::marker { color: var(--color-accent-text); font-weight: 700; }
   .topbar.has-head { position: sticky; flex-wrap: nowrap; }
   .search { flex: 0 1 26rem; }
 }
+@media (max-width: 59.99rem) { .topbar.has-head .hello { flex-basis: 6rem; } .topbar.has-head .search { order: 5; } }
+@media (max-width: 26rem) { .topbar.has-head .wallet-btn .icon { display: none; } }
 
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .photo-box { display: flex; gap: var(--space-md); align-items: center; flex-wrap: wrap; }
@@ -1145,6 +1158,8 @@ details.how li::marker { color: var(--color-accent-text); font-weight: 700; }
   .nav-btn { font-size: 0.8125rem; }
   .nav-btn .icon { width: 24px; height: 24px; }
   .topbar:has(.back) .logo-mark.in-top { display: none; }
+  /* on a phone the wallet is at the top of the main screens; a screen with a Back button keeps that room for its title */
+  .topbar:has(.back) .wallet-btn { display: none; }
   .chip { padding-inline: 14px; }
   .sheet .row-link { min-height: 48px; }
   .filters, .filters.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
