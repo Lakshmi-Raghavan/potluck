@@ -364,7 +364,8 @@ Sheet will bring them with the next release. The apps you installed stay the sam
   one-time spread over months, one-time investment and cash brought in.
 - **The main admin stays out of sight.** Whoever set PotLuck up is not shown to anyone else unless they
   are a partner or switch it on in **More**, on their own name.
-- **More colour, and one place for Save**: bottom middle on every form, on a phone and a laptop.
+- **More colour, and Save always in reach**: a big Save ends every form, in the middle, and a small one
+  floats in the corner while you scroll. Columns end on the same line, and the login screen is centred.
 - **One amount from apps.** Type only what Swiggy or Zomato paid, on the day it came. The old
   statement with commission, tax and fees is gone. Old statements still count, as what reached the bank.
 - **One money report for any dates**, with the partner shares at the top and a PDF.

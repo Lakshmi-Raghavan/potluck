@@ -190,9 +190,7 @@
       stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub'); }));
 
     return h('div', null, periodPicker('all', from, to),
-      h('div', { class: 'cols' },
-        h('div', null, answer, shares, A.partnerAsk(), putting, received, one ? sold : null),
-        h('div', null, costs, one ? null : sold, paid, invest)),
+      A.evenCols([answer, costs, shares, A.partnerAsk(), received, paid, putting, sold, invest]),
       each, more, pdfButton({ view: 'range', from: from, to: to }));
   }
 

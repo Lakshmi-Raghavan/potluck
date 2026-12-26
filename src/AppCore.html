@@ -47,6 +47,7 @@ var App = (function () {
   // ------------------------------------------------------------- icons
   // Simple line drawings, built as SVG elements (no HTML strings).
   var ICONS = {
+    save: ['M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M7 3v5h8V3', 'M7 21v-7h10v7'],
     home: ['M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
     sales: ['M3 11h18a9 9 0 0 1-18 0z', 'M9 3.5c-.9 1 .9 2 0 3.5', 'M14.5 3.5c-.9 1 .9 2 0 3.5'],
     wallet: ['M3 7v11a2 2 0 0 0 2 2h15V8H5a2 2 0 0 1-2-2 2 2 0 0 1 2-2h12v4', 'M16 14h1'],
@@ -831,10 +832,64 @@ var App = (function () {
       def.back || def.tab ? h('button', { class: 'back', type: 'button', 'aria-label': 'Back', onclick: back }, icon('left')) : null,
       def.head ? def.head(r.params || {}) : h('h1', { text: title || '' }),
       h('span', { id: 'saving', class: 'saving', role: 'status', 'aria-live': 'polite' }));
-    app.appendChild(h('div', { class: 'shell', 'data-tab': tab }, nav, h('div', { class: 'main-col' }, top, h('main', { class: 'view', id: 'view' }, content))));
+    app.appendChild(h('div', { class: 'shell', 'data-tab': tab }, nav, h('div', { class: 'main-col' }, top, h('main', { class: 'view', id: 'view' }, content)), floatSave()));
+    evenAll(); placeSave();
     updateSaving();
     document.title = 'PotLuck' + (title ? ': ' + title : '');
   }
+
+  // ------------------------------------------------------------ the floating Save, and even columns
+  /** The big Save on this screen, or null (nothing to save, or nothing typed yet). */
+  function bigSave() {
+    var all = document.querySelectorAll('#view .actions-bar .btn.primary');
+    for (var i = 0; i < all.length; i++) if (!all[i].disabled && all[i].offsetParent) return all[i];
+    return null;
+  }
+  /** A small Save in the corner that stays there while you scroll. It presses the big one, and goes away when that is on the screen. */
+  function floatSave() {
+    return h('button', { type: 'button', class: 'float-save', id: 'float-save', hidden: true, onclick: function () { var b = bigSave(); if (b) b.click(); } }, icon('save'), h('span'));
+  }
+  var saveFrame = 0;
+  function placeSave() {
+    if (saveFrame) return;
+    saveFrame = requestAnimationFrame(function () {
+      saveFrame = 0;
+      var f = $('#float-save'); if (!f) return;
+      var b = bigSave(), r = b && b.getBoundingClientRect(), nav = $('.nav'), low = window.innerHeight;
+      if (nav && nav.getBoundingClientRect().top > 0) low = nav.getBoundingClientRect().top; // the tab bar of a phone
+      var hide = !b || (r.top < low - 24 && r.bottom > 64), text = b ? b.textContent.trim() : '';
+      if (f.hidden !== hide) f.hidden = hide;
+      if (b && f.lastChild.textContent !== (/^save/i.test(text) ? 'Save' : text)) f.lastChild.textContent = /^save/i.test(text) ? 'Save' : text;
+    });
+  }
+  /**
+   * Cards in two columns that end at the same height on a laptop: PotLuck picks which card goes where.
+   * On a phone they are one column, in the order given.
+   */
+  function evenCols(cards) {
+    var el = h('div', { class: 'cols even' }, h('div'), h('div'));
+    el.cards = cards.filter(Boolean);
+    add(el.firstChild, el.cards);
+    return el;
+  }
+  function evenAll() {
+    Array.prototype.forEach.call(document.querySelectorAll('.cols.even'), function (el) {
+      var a = el.firstChild, b = el.lastChild, n = el.cards.length, pick = 0;
+      el.cards.forEach(function (c) { a.appendChild(c); });
+      if (n < 2 || getComputedStyle(el).gridTemplateColumns.split(' ').length < 2) return;
+      var size = el.cards.map(function (c) { return c.offsetHeight + 16; }), all = size.reduce(function (x, y) { return x + y; }, 0), best = Infinity;
+      for (var m = 2; m < 1 << Math.min(n, 12); m += 2) { // the first card always starts the left column
+        var right = 0;
+        for (var i = 1; i < n; i++) if (m >> i & 1) right += size[i];
+        if (Math.abs(all - 2 * right) < best) { best = Math.abs(all - 2 * right); pick = m; }
+      }
+      el.cards.forEach(function (c, k) { if (pick >> k & 1) b.appendChild(c); });
+    });
+  }
+  window.addEventListener('scroll', placeSave, { passive: true });
+  var lastWidth = window.innerWidth;
+  window.addEventListener('resize', function () { placeSave(); if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; evenAll(); } });
+  new MutationObserver(placeSave).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'class'] });
 
   // ------------------------------------------------------------ the logo
   // The logo is kept on this device (localStorage), so it shows straight away. The page only
@@ -1103,7 +1158,7 @@ var App = (function () {
       var app = clear($('#app'));
       S.businessName = d.businessName || '';
       syncLogo(d.logo);
-      var wrap = h('div', { class: 'auth' },
+      var wrap = h('div', { class: 'auth login' },
         wordmark('on-auth'),
         d.businessName ? h('div', { class: 'biz-head' }, logoMark({ cls: 'on-auth' }), h('div', { class: 'brand', text: d.businessName })) : null,
         msg ? h('div', { class: 'error-box mt', text: msg }) : null,
@@ -1144,7 +1199,7 @@ var App = (function () {
     pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
     pin.addEventListener('input', function () { pin.value = pin.value.replace(/\D/g, '').slice(0, 6); });
     btn.addEventListener('click', submit);
-    app.appendChild(h('div', { class: 'auth' },
+    app.appendChild(h('div', { class: 'auth login' },
       logoMark({ cls: 'on-auth' }),
       h('div', { class: 'brand', text: businessName || 'PotLuck' }),
       h('h2', { text: user ? 'Hello, ' + user.name : 'Log in with your name' }),
@@ -1808,7 +1863,7 @@ var App = (function () {
     activeUsers: activeUsers, partners: partners, shareModeText: shareModeText, userName: userName, channels: channels, menuItems: menuItems,
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
-    split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
+    split: split, evenCols: evenCols, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
     spentView: spentView, putEntries: putEntries, putRows: putRows, putTable: putTable, PUT_WORDS: PUT_WORDS, partnerAsk: partnerAsk, monthSelect: monthSelect, LIFE_WORDS: LIFE_WORDS, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,

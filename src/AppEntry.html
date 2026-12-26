@@ -168,17 +168,13 @@
       });
       return { by: by, all: all, now: now };
     }
-    function feesText(c) {
-      if (Calc.isPlatform(c)) return got[c.id] ? 'amount received this day' : 'no amount received this day';
-      return Number(c.commissionPct) ? 'after fees' : '';
-    }
     function bdRow(name, sub, s, cls) {
-      return h('div', { class: 'bd-row' + (cls ? ' ' + cls : '') },
-        h('div', { class: 'bd-name' }, h('b', { text: name }), h('span', { text: sub })),
-        h('div', { class: 'bd-nums' },
-          h('div', null, h('span', { text: 'Customers paid' }), h('span', { class: 'num', text: money(s.g / 100) })),
-          h('div', { class: 'bd-comm' + (s.c ? '' : ' none') }, h('span', { text: 'Taken off' }), h('span', { class: 'num', text: (s.c ? '−' : '') + money(s.c / 100) })),
-          h('div', { class: 'bd-net' }, h('span', { text: 'We get' }), h('span', { class: 'num', text: money((s.g - s.c) / 100) }))));
+      function n(v) { return money(v / 100).replace('₹', ''); }
+      return h('tr', { class: cls || null },
+        h('th', { scope: 'row' }, name, h('span', { class: 'sub', text: sub })),
+        h('td', { class: 'num', text: n(s.g) }),
+        h('td', { class: 'num' + (s.c ? ' bad' : ''), text: (s.c ? '−' : '') + n(s.c) }),
+        h('td', { class: 'num strong', text: n(s.g - s.c) }));
     }
 
     /** One box to type in. inSet: 0 for the normal box, or the pieces in a set for the single pieces box. */
@@ -331,12 +327,11 @@
       A.clear(breakdown);
       A.add(breakdown, [
         h('div', { class: 'card-head' }, h('h2', { text: 'By channel, this day' })),
-        chs.map(function (c) {
-          var ft = feesText(c);
-          return bdRow(c.name, A.sold(s.by[c.id].n) + (ft ? ', ' + ft : ''), s.by[c.id]);
-        }),
-        bdRow('All channels', A.sold(s.all.n), s.all, 'bd-total'),
-        h('p', { class: 'card-note', text: 'What is saved, with what is typed now. For apps like Swiggy and Zomato it is the amount received on this day.' })
+        h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
+          h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Channel' }), h('th', { scope: 'col', class: 'num', text: 'Customers paid' }), h('th', { scope: 'col', class: 'num', text: 'Taken off' }), h('th', { scope: 'col', class: 'num', text: 'We get' }))),
+          h('tbody', null, chs.map(function (c) { return bdRow(c.name, A.sold(s.by[c.id].n), s.by[c.id]); })),
+          h('tfoot', null, bdRow('All', A.sold(s.all.n), s.all, 'st-total')))),
+        h('p', { class: 'card-note', text: 'In rupees. What is saved, with what is typed now. For apps like Swiggy and Zomato it is the amount received on this day.' })
       ]);
     }
 
@@ -842,7 +837,7 @@
         stray.length ? h('section', { class: 'card warn' },
           h('p', { text: stray.map(function (x) { return A.payerName(x.id) + ' (' + entries(x.count) + ')'; }).join(', ') + (stray.length > 1 ? ' are' : ' is') + ' shown as having paid, but ' + (stray.length > 1 ? 'they are not partners.' : 'is not a partner.') }),
           h('button', { class: 'btn', type: 'button', text: 'Change who paid', onclick: function () { go('fix.payer', { who: stray[0].id, from: A.here() }); } })) : null,
-        h('div', { class: 'cols exp-cols' }, h('div', null,
+        h('div', { class: 'exp-add' },
         h('h2', { text: 'Add an expense' }),
         h('div', { class: 'choice-cards' },
           card('basket', 'Everyday expense', 'Groceries, gas, vegetables, transport', function () { go('expense.everyday', {}); }),
@@ -852,8 +847,8 @@
           A.isAdmin() ? card('coins', 'Cash from a partner', 'Money a partner brings into the business', function () { go('invest.edit', { from: A.here() }); }) : null),
         h('div', { class: 'btn-row fill' }, A.iconBtn('btn', 'list', 'All expenses', function () { go('expenses.all', { month: month }); }),
           A.iconBtn('btn', 'pie', 'Partner investments', function () { go('invest', {}); }))),
-        h('div', null,
-        h('div', { class: 'mt exp-month' }, A.field('Show month', ms)),
+        h('div', { class: 'exp-month' }, A.field('Show month', ms)),
+        A.evenCols([
 
         block('Everyday expenses', sum(everyday, function (e) { return e.amount; }), everyday.length ? [
           groupRows('everyday', groupsOf('everyday', month), 'in ' + fmonth(month)),
@@ -875,7 +870,7 @@
             var s = A.byId('StockItems', x.stockItemId);
             return A.listItem((s ? s.name : 'Stock') + ' × ' + qty(x.qty), fdate(x.date) + ', paid by ' + A.paidText(x), money(x.totalCost),
               function () { openEntry('StockPurchases', x.id); });
-          }) : null]))));
+          }) : null])]));
     }
   });
 
@@ -1571,7 +1566,7 @@
         A.isAdmin() ? h('div', { class: 'btn-row fill' },
           A.iconBtn('btn primary big', 'plus', 'Add cash brought in', function () { go('invest.edit', { from: A.here() }); }),
           A.iconBtn('btn big', 'toolbox', 'Add something bought', function () { go('expense.onetime', { invest: '1', from: A.here() }); })) : null,
-        h('div', { class: 'cols mt' },
+        h('div', { class: 'cols match mt' },
           block('Cash brought in', cash, 'None yet. When a partner gives the business an amount of money, add it here.'),
           h('div', null, block('Things bought as an investment', things, 'None yet. Stools, decoration, a stove: things that stay in the business.'),
             A.isAdmin() ? h('button', { class: 'btn block', type: 'button', text: 'Mark older purchases as investments', onclick: function () { go('fix.payer', { from: A.here() }); } }) : null)));

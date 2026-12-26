@@ -22,7 +22,7 @@
       }
       function link(ico, text, route, sub) { return row(ico, text, sub, function () { go(route); }); }
       var me = A.userById(A.S.me.id) || A.S.me;
-      return h('div', { class: 'wide more-cols' },
+      return h('div', { class: 'wide' }, h('div', { class: 'more-cols' }, A.evenCols([
         h('button', { type: 'button', class: 'card me-card', onclick: function () { go('me'); } },
           A.avatar(me), h('div', { class: 'grow' }, h('b', { text: me.name }), h('span', { class: 'muted small', text: A.S.me.main ? 'My photo, and who can see me' : me.photo ? 'Change my photo' : 'Add my photo' })), A.icon('right')),
         h('section', { class: 'card' },
@@ -52,7 +52,7 @@
         h('section', { class: 'card' },
           row('refresh', 'Refresh data', 'Get the latest entries from everyone', function () { A.refreshData(false); }),
           row('logout', 'Log out', 'Logged in as ' + A.S.me.name + ' (' + A.S.me.role + ')', A.logout),
-          A.inApp ? row('link', 'Disconnect this device', 'Forget this business on this ' + (A.inApp.platform === 'windows' ? 'computer' : 'phone'), A.disconnect) : null),
+          A.inApp ? row('link', 'Disconnect this device', 'Forget this business on this ' + (A.inApp.platform === 'windows' ? 'computer' : 'phone'), A.disconnect) : null)])),
         h('p', { class: 'center muted small mt-lg', text: 'PotLuck ' + (A.S.appVersion || '') + '. Made with love, shared with family.' }),
         A.inApp ? h('p', { class: 'center muted small', text: (A.inApp.platform === 'windows' ? 'Windows' : A.inApp.platform === 'android' ? 'Android' : 'Preview') + ' app ' + A.inApp.version + '.' }) : null);
     }

@@ -218,7 +218,10 @@ clear it at the end.
 - [ ] Log in as someone else, also as a second Admin: the main admin's name is nowhere (login, People,
       entries, receipts, Activity log). Main admin: log in with **My name is not here**.
 - [ ] More › your name › **Show me to the others**: now they see you. Switch it off again.
-- [ ] Every form: Save is at the bottom, in the middle, on a phone and on a laptop.
+- [ ] Every form: a big Save at the end, in the middle. While it is off the screen, a small Save floats in
+      the corner; tapping it saves. On Day Sales it shows only after an item is chosen.
+- [ ] Reports, Expenses and More on a laptop: the left and right columns end on the same line.
+- [ ] The login screen: PotLuck logo, business logo, name and people, all in the middle.
 
 ## L. Updating an existing Sheet to 1.2
 
