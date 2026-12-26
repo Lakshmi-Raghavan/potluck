@@ -49,7 +49,9 @@ tailoring shop, classes, or anyone who sells things in a few places.
 
 ## A look inside
 
-Every screen works on a phone and on a laptop. The business and the people in these
+Every screen works on a phone and on a laptop, and each section has its own colour: blue for
+sales, orange for expenses, green for stock, purple for reports. On long forms a small **Save**
+floats in the corner, so it is always in reach. The business and the people in these
 pictures are made up.
 
 ### Day Sales
@@ -84,12 +86,12 @@ can download as a PDF.
 
 ### Reports
 
-Choose any dates. You see the profit or loss and each partner's share first, then
-where the money came from and where it went.
+Choose any dates. You see the profit or loss, each partner's share, where the
+money came from and where it went.
 
 <p align="center">
 <img src="docs/screenshots/reports-laptop.png" alt="The money report for a month on a laptop: profit, partner shares and all costs" width="76%">
-<img src="docs/screenshots/reports-phone.png" alt="The money report on a phone: profit and each partner's share" width="20.2%">
+<img src="docs/screenshots/reports-phone.png" alt="The money report on a phone: all costs, and each partner's share" width="20.2%">
 </p>
 
 ### What the customer gets, and the report as a PDF
@@ -101,16 +103,36 @@ where the money came from and where it went.
 
 ### Expenses, and big purchases
 
-Four big buttons for four kinds of expense. A big purchase, like a stove, is spread over
-the months it is useful, and can be split between the people who paid.
+One button for each kind of expense, and one for cash a partner brings in. A big purchase,
+like a stove, is spread over the months it is useful, can be split between the people who
+paid, and can count as their investment.
 
 <p align="center">
-<img src="docs/screenshots/expenses-laptop.png" alt="Expenses on a laptop: four kinds of expense, and this month's entries" width="76%">
+<img src="docs/screenshots/expenses-laptop.png" alt="Expenses on a laptop: a button for each kind, and this month's entries" width="76%">
 <img src="docs/screenshots/expenses-phone.png" alt="Expenses on a phone" width="20.2%">
 </p>
 <p align="center">
 <img src="docs/screenshots/purchase-laptop.png" alt="A one-time purchase on a laptop: a gas stove for 18,000 rupees, 500 a month for 3 years, paid by two people" width="76%">
 <img src="docs/screenshots/purchase-phone.png" alt="A one-time purchase on a phone, split between two people" width="20.2%">
+</p>
+
+### What each partner has put in
+
+See the cash each partner brought, the things they bought for the business, and every other
+expense they paid from their own pocket.
+
+<p align="center">
+<img src="docs/screenshots/investments-laptop.png" alt="Partner investments on a laptop" width="76%">
+<img src="docs/screenshots/investments-phone.png" alt="Partner investments on a phone" width="20.2%">
+</p>
+
+### All expenses
+
+Every payment in one list. Filter it by who really paid, by kind and by month, with the sum of each kind.
+
+<p align="center">
+<img src="docs/screenshots/all-expenses-laptop.png" alt="All expenses on a laptop" width="76%">
+<img src="docs/screenshots/all-expenses-phone.png" alt="All expenses on a phone" width="20.2%">
 </p>
 
 ### Invite the family
@@ -121,7 +143,7 @@ the months it is useful, and can be split between the people who paid.
 </p>
 
 <details>
-<summary><b>More screens</b>: money from apps, the sales table, stock, partners</summary>
+<summary><b>More screens</b>: money from apps, the sales table, stock, partners, login</summary>
 
 <br>
 
@@ -151,6 +173,13 @@ the months it is useful, and can be split between the people who paid.
 <p align="center">
 <img src="docs/screenshots/partners-laptop.png" alt="Partners on a laptop: equal, custom percent or by investment" width="76%">
 <img src="docs/screenshots/partners-phone.png" alt="Partners on a phone" width="20.2%">
+</p>
+
+**Login**: tap your name, then type your PIN
+
+<p align="center">
+<img src="docs/screenshots/login-laptop.png" alt="The login screen on a laptop" width="76%">
+<img src="docs/screenshots/login-phone.png" alt="The login screen on a phone" width="20.2%">
 </p>
 
 </details>
@@ -191,12 +220,16 @@ the months it is useful, and can be split between the people who paid.
 
 - **Everyday expenses** count on that day. **Monthly bills** like rent are added every month
   by themselves.
+- **Cash from a partner** is their investment. It is never counted as income or profit.
 - **Packing stock** (boxes, covers) becomes an expense only as it is used.
 - **One-time purchases** are spread by how long they last: 3 years for a machine, 2 for vessels,
   1 for a licence. PotLuck suggests it from the name, and you can change it. A deposit
   that comes back is never a cost.
+- **Investment or expense?** Something that stays in the business, like a stove or stools, can count
+  as the investment of whoever paid. PotLuck suggests that too.
 - **Who paid?** One person, business cash, or **split** between several. Partners without a login
   are in the list too.
+- **All expenses** shows who really paid, by person, kind and month, with the sums.
 - **History first.** Tap an expense, bill or stock item to see every entry, and who
   entered it.
 
@@ -209,6 +242,7 @@ the months it is useful, and can be split between the people who paid.
   dates you choose. Download it as a PDF.
 - **Taken home.** Food you made and did not sell has its own report. It never touches sales or profit.
 - **Partners and profit share**: equal, your own percentages, or by amount invested. A loss is shared the same way.
+- **Partner investments**: what each partner has put into the business till now. It is in the report and its PDF too.
 
 ### Looking after your data
 
@@ -231,6 +265,7 @@ the months it is useful, and can be split between the people who paid.
 | When you buy something | Whoever paid | **Expenses**: tap the kind, type the amount and who paid |
 | When Swiggy or Zomato pays | Anyone | **Sales › App money**: type the amount |
 | Evening | Anyone | **Reports › Today** |
+| When a partner brings in cash | An Admin | **Expenses › Cash from a partner** |
 | End of the month | The partners | **Reports › This month**: the profit and each share |
 
 ---
@@ -334,6 +369,9 @@ Good to know:
   everywhere or switch them off. Their old entries stay.
 - **Partners are not logins.** Someone can share the profit without a login, or have a login without
   being a partner. PotLuck asks the owner about each login that is not in the partners list.
+- **The main admin** (whoever set PotLuck up) is hidden from everyone else, unless they are a partner or switch on
+  **Show me to the others** in **More ›** their own name. If your name is not on the login screen, tap **My name
+  is not here** and type it.
 - After 10 wrong codes in 15 minutes, joining pauses for 15 minutes.
 
 ## How updates reach people
@@ -368,7 +406,7 @@ Sheet will bring them with the next release. The apps you installed stay the sam
   floats in the corner while you scroll. Columns end on the same line, and the login screen is centred.
 - **One amount from apps.** Type only what Swiggy or Zomato paid, on the day it came. The old
   statement with commission, tax and fees is gone. Old statements still count, as what reached the bank.
-- **One money report for any dates**, with the partner shares at the top and a PDF.
+- **One money report for any dates**, with the partner shares and a PDF.
 - **Purchases spread by how long they last**, and deposits that come back are never a cost.
 - **Split who paid** between several people, and choose partners who have no login. **More › Correct old
   entries** changes who paid on many entries at once.
@@ -700,7 +738,8 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   themselves. Nothing is estimated. Statements typed before 2.9 count as the amount that
   reached the bank, on the payout date.
 - **Partner shares**: equal by default, custom percentages that must add up
-  to 100%, or by amount invested (each partner's investment ÷ all partners' investment). Only partners share; a login is not a partner unless it is on the
+  to 100%, or by amount invested (each partner's investment ÷ all partners'
+  investment). Only partners share; a login is not a partner unless it is on the
   partners list. The Admin is asked about each login that is not on it (on Home and
   in Reports). Any paisa left over goes to the last partner, so shares add up
   exactly. A loss is shared the same way.
@@ -818,7 +857,7 @@ The smaller decisions behind PotLuck, and why. Each can be changed.
     of 5 or 6 digits keep working.
 38. **The Admin is not a partner by default.** A business set up before 2.0
     keeps whoever was in the shares, Admin included.
-39. **By amount invested** works out each % from the amounts (₹50,000 and
+39. **By amount invested** works out each % from each partner's investment (₹50,000 and
     ₹30,000 and ₹20,000 → 50%, 30%, 20%). If nobody has an amount yet, shares
     are equal. Removed partners are switched off, not erased.
 40. **Cash change is worked out in paise**, so ₹100 for ₹48.99 is exactly
@@ -944,7 +983,7 @@ http://localhost:8787/receipt shows the latest receipt's layout.
 | `src/AppEntry.html` | Sales, Expenses, Monthly bills, Stock screens. |
 | `src/AppReports.html` | The money report for any dates, receipts. |
 | `src/AppMore.html` | More tab and the Admin settings. |
-| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (money from apps, reports, spreads), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change), `brand.test.js` (logo), `release.test.js` (releases and the guide). |
+| `tests/` | `calc.test.js` (money rules), `payouts.test.js` (money from apps, reports, spreads), `investments.test.js` (partner investments, the hidden main admin), `backend.test.js` (server flows), `v13.test.js` (logo, Home picture, offers, channels), `join.test.js` (joining, approval, PIN reset), `partners.test.js` (profit share), `qr.test.js` (QR codes), `receipt-doc.test.js` (receipts, cash change), `brand.test.js` (logo), `release.test.js` (releases and the guide). |
 | `dev/` | Local preview server and Google stand-ins (never deployed). |
 | `docs/TESTING.md` | Manual test checklist for phones and laptops. |
 | `docs/SETUP-GUIDE.md`, `docs/FAMILY-CARD.md`, `docs/guide/` | The step-by-step setup guide, the one-page family card, and their pictures. |

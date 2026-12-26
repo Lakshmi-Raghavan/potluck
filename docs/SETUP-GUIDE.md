@@ -228,9 +228,13 @@ Log in instead:
 4. Tap **Open**, then **Open** again.
 5. Tap **your name**. Type **your PIN**.
 
-   <img src="guide/login.png" alt="Login: Who is this? with each person's name" width="260">
+   <img src="guide/login.png" alt="Login: Who is this? with the names, and My name is not here" width="260">
 
 In a browser, just open the PotLuck link and tap your name.
+
+**Owner, is your name missing?** The person who set PotLuck up is hidden from the others,
+unless they are also a partner. Tap **My name is not here**, type your name, then your PIN. To be
+shown in the list, open **More ›** your name and switch on **Show me to the others**.
 
 ### C2. Everyone sees the same data
 
