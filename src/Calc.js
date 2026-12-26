@@ -386,6 +386,29 @@ function CalcFactory() {
       return o;
     });
   }
+  /**
+   * 2.11: what the business's own money paid for, by kind: { dates, all, list, received, brought, left }.
+   * dates = from..to, all = from the start up to `to`: { assets, spread, everyday, bills, packing, total }. list = the
+   * entries in the dates, newest first: [{ table, r, kind, date, amount }]. left = received + brought in − used.
+   */
+  function businessCash(data, partners, users, from, to) {
+    var kinds = PUT_KINDS.slice(1), a = { total: 0 }, b = { total: 0 }, list = [], brought = 0;
+    kinds.forEach(function (k) { a[k] = b[k] = 0; });
+    moneyOut(data).forEach(function (x) {
+      if (!x.date || x.date > to) return;
+      if (x.kind === 'cash') { brought += toPaise(x.total); return; }
+      var paise = putParts(x).reduce(function (n, q) { var k = payerKey(q.id, partners, users); return n + (!k || k === 'cash' ? toPaise(q.amount) : 0); }, 0);
+      if (!paise) return;
+      b[x.kind] += paise; b.total += paise;
+      if (x.date < from) return;
+      a[x.kind] += paise; a.total += paise;
+      list.push({ table: x.table, r: x.r, kind: x.kind, date: x.date, amount: fromPaise(paise) });
+    });
+    var got = toPaise(salesMoney(data, '0000-01-01', to).money) + live(data.otherIncome).reduce(function (n, o) { return n + (o.date <= to ? toPaise(o.amount) : 0); }, 0);
+    function rs(o) { var out = {}; Object.keys(o).forEach(function (k) { out[k] = fromPaise(o[k]); }); return out; }
+    list.sort(function (p, q) { return p.date < q.date ? 1 : p.date > q.date ? -1 : 0; });
+    return { dates: rs(a), all: rs(b), list: list, received: fromPaise(got), brought: fromPaise(brought), left: fromPaise(got + brought - b.total) };
+  }
   /** The partners with `invested` worked out, for sharing profit by investment. */
   function withInvested(data, partners) {
     var by = {};
@@ -945,7 +968,7 @@ function CalcFactory() {
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,
-    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, isInvestment: isInvestment, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
+    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, businessCash: businessCash, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, isInvestment: isInvestment, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
     salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
     partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
     isPlatform: isPlatform, receiptTotals: receiptTotals, cashChange: cashChange, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords

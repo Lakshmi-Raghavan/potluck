@@ -399,6 +399,8 @@ Sheet will bring them with the next release. The apps you installed stay the sam
 - **What each partner put in.** Cash a partner brings (**Expenses › Cash from a partner**) and things
   bought that stay in the business (choose **Investment** on a one-time purchase) are that partner's
   investment. Reports and **More › Partner investments** show it for each partner, with the expenses they paid.
+- **Paid from the business cash.** The report also shows what the business's own money paid for, by kind, in
+  the chosen dates and till now, next to all that came in.
 - **Entries by who really paid**, and by kind, with the sums: everyday, monthly bills, packing,
   one-time spread over months, one-time investment and cash brought in.
 - **The main admin stays out of sight.** Whoever set PotLuck up is not shown to anyone else unless they
@@ -708,6 +710,9 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   income, and something bought as an investment is never a cost: the full amount is added to the
   partner's investment once, and no month's profit changes. **Put into the business till now** = investment +
   every other expense the partner paid from their own pocket. What the business cash paid is nobody's.
+- **Paid from the business cash** = the full amounts of every expense, bill, packing and purchase (or the part
+  of a split) paid with the business's own money. **Came in, less used** = money received + cash partners
+  brought in − that. The real cash can be less if a partner took money out: PotLuck does not record that.
 - **Packing stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,
   then use from sales, then adjustments. Running balances are never stored, so

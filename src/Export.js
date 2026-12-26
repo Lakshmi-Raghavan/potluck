@@ -160,7 +160,18 @@ function reportLayout_(p) {
     all += Calc.toPaise(x.total);
     putRows.push([who.name + ': cash brought in', rs(x.cash), ''], [who.name + ': things bought as an investment', rs(x.assets), ''], [who.name + ': other expenses paid', rs(x.expenses), ''], [who.name + ', total', rs(x.total), 'total']);
   });
-  if (all) add('Put into the business by each partner, up to ' + Calc.formatDate(to), putRows.concat([['All together', rs(all / 100), 'total']]), 'What the business cash paid for is not in this list.');
+  if (all) add('Put into the business by each partner, up to ' + Calc.formatDate(to), putRows.concat([['All together', rs(all / 100), 'total']]), 'What the business cash paid for is in the next list.');
+
+  // 2.11: what the business's own money paid for
+  var bc = Calc.businessCash(data, partners, users, from, to), used = [];
+  [['everyday', 'Everyday expenses'], ['bills', 'Monthly bills'], ['packing', 'Packing bought'], ['spread', 'One-time purchases'], ['assets', 'Investments']].forEach(function (k) {
+    if (bc.dates[k[0]]) used.push([k[1], rs(bc.dates[k[0]]), '']);
+  });
+  if (bc.all.total) {
+    add('Paid from the business cash', used.concat([['Total in these dates', rs(bc.dates.total), 'total'], ['Total up to ' + Calc.formatDate(to), rs(bc.all.total), 'total']]), 'The full amounts paid with the business\'s own money, not by a partner.');
+    add('Business cash up to ' + Calc.formatDate(to), [['Money received', rs(bc.received), '']].concat(bc.brought ? [['Cash partners brought in', rs(bc.brought), '']] : [])
+      .concat([['Used from the business cash', '-' + rs(bc.all.total), ''], [bc.left < 0 ? 'Used more than came in' : 'Came in, less used', rs(Math.abs(bc.left)), 'total']]), 'The real cash can be less if a partner took money out, because PotLuck does not record that.');
+  }
 
   var inv = r.invested;
   if (inv.put || inv.deposits || inv.assets) {

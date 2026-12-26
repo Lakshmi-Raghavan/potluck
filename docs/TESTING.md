@@ -216,6 +216,9 @@ clear it at the end.
 - [ ] Expenses › **All expenses**: choose a partner. Only what they paid shows, with their part of a
       split. Tap a kind: the total under the table equals the sum on that kind.
 - [ ] Reports: **Put into the business till now** equals the same table in Partner investments. It is in the PDF too.
+- [ ] Reports: **Paid from the business cash** lists what the business's own money paid for, in these dates and till
+      now. Split a purchase between a partner and Business cash: only the business's part is here. **Came in, less
+      used** = money received + cash partners brought in − used. The same numbers are in the PDF.
 - [ ] Log in as someone else, also as a second Admin: the main admin's name is nowhere (login, People,
       entries, receipts, Activity log). Main admin: log in with **My name is not here**.
 - [ ] More › your name › **Show me to the others**: now they see you. Switch it off again.

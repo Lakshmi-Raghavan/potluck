@@ -79,6 +79,7 @@
       h('details', { class: 'cost-group', open: isQuick ? null : 'open' }, h('summary', null, h('span', { text: 'Other dates, or a whole month' })),
         h('div', { class: 'pick-dates' }, A.field('From', f), A.field('To', e), A.field('A whole month', ms))));
   }
+  var CASH_WORDS = { everyday: 'Everyday expenses', bills: 'Monthly bills', packing: 'Packing bought', spread: 'One-time purchases', assets: 'Investments' };
   function periodName(from, to) { return from === to ? fdate(from) : fdate(from) + ' to ' + fdate(to); }
 
   /** The money report for any dates: the result and each partner's share first, then where every rupee came from and went. */
@@ -167,6 +168,28 @@
       })
     ]) : null;
 
+    // 2.11: what the business's own money paid for
+    var bc = Calc.businessCash(A.calcData(), A.S.tables.Partners, A.S.users, from, to), KINDS = ['everyday', 'bills', 'packing', 'spread', 'assets'];
+    var fromCash = bc.all.total ? section('Paid from the business cash', [
+      h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
+        h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Used for' }), h('th', { scope: 'col', class: 'num', text: one ? 'This day' : 'These dates' }), h('th', { scope: 'col', class: 'num', text: 'Till now' }))),
+        h('tbody', null, KINDS.filter(function (k) { return bc.all[k]; }).map(function (k) {
+          return h('tr', null, h('th', { scope: 'row', text: CASH_WORDS[k] }), h('td', { class: 'num', text: plain(bc.dates[k]) }), h('td', { class: 'num strong', text: plain(bc.all[k]) }));
+        })),
+        h('tfoot', null, h('tr', { class: 'st-total' }, h('th', { scope: 'row', text: 'Total used' }), h('td', { class: 'num', text: plain(bc.dates.total) }), h('td', { class: 'num', text: plain(bc.all.total) }))))),
+      h('p', { class: 'card-note', text: 'In rupees. The full amounts paid with the business\'s own money, not by a partner. Till now is from the start up to ' + fdate(to) + '.' }),
+      bc.list.length ? h('details', { class: 'cost-group' }, h('summary', null, h('span', { text: one ? 'Used on this day' : 'Used in these dates' }), h('span', { class: 'num strong', text: money(bc.dates.total) })),
+        bc.list.slice(0, 100).map(function (x) {
+          var s = x.table === 'StockPurchases' ? A.byId('StockItems', x.r.stockItemId) : null;
+          return A.listItem(x.table === 'Bills' ? x.r.name : s ? s.name + ' × ' + qty(x.r.qty) : x.r.description || 'Stock', (x.table === 'Bills' ? fmonth(x.r.month) : fdate(x.date)) + ', ' + CASH_WORDS[x.kind].toLowerCase(), money(x.amount),
+            function () { go('entry.view', { table: x.table, id: x.r.id, from: A.here() }); });
+        })) : null,
+      h('details', { class: 'cost-group' }, h('summary', null, h('span', { text: bc.left < 0 ? 'Used more than came in' : 'Came in, less used' }), h('span', { class: 'num strong ' + amountClass(bc.left), text: money(Math.abs(bc.left)) })),
+        kv('Money received', money(bc.received), 'sub'), bc.brought ? kv('Cash partners brought in', money(bc.brought), 'sub') : null, kv('Used from the business cash', '−' + money(bc.all.total), 'sub'),
+        h('p', { class: 'card-note', text: 'From the start up to ' + fdate(to) + '. The real cash can be less if a partner took money out, because PotLuck does not record that.' })),
+      h('button', { class: 'btn block mt', type: 'button', text: 'See every entry', onclick: function () { go('entries', { person: 'cash', from: A.here() }); } })
+    ]) : null;
+
     var parts = r.parts.filter(function (x) { return x.income || x.spent; }).reverse();
     var each = parts.length ? section(r.byMonth ? 'Month by month' : 'Day by day', [
       h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
@@ -191,7 +214,7 @@
       stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub'); }));
 
     return h('div', null, periodPicker('all', from, to),
-      A.evenCols([answer, costs, shares, A.partnerAsk(), received, paid, putting, sold, invest]),
+      A.evenCols([answer, costs, shares, A.partnerAsk(), received, paid, putting, fromCash, sold, invest]),
       each, more, pdfButton({ view: 'range', from: from, to: to }));
   }
 

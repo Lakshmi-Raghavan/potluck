@@ -39,6 +39,17 @@ test('investments: bulk cash and things bought count for whoever paid, and never
   assert.equal(rows.length, 2, 'the business cash belongs to nobody');
   assert.equal(Calc.partnerMoney(data, snap.tables.Partners, snap.users, '2026-12-04').reduce((a, x) => a + x.total, 0), 0, 'only up to the date');
 
+  // what the business's own money paid for: only its part, by kind, in the dates and from the start
+  save(s, token, 'Expenses', { kind: 'onetime', description: 'Bench', amount: 1000, months: 1, invest: true, date: '2026-11-20', paidBy: 'split',
+    paidSplit: [{ id: 'cash', amount: 700 }, { id: id('Asha'), amount: 300 }] });
+  save(s, token, 'OtherIncome', { date: day, description: 'Catering', amount: 5000 });
+  const t2 = ok(s.call(token, 'snapshot', {})).tables;
+  const bc = Calc.businessCash(Object.assign({}, data, { expenses: t2.Expenses, otherIncome: t2.OtherIncome }), t2.Partners, snap.users, '2026-12-01', '2026-12-31');
+  assert.equal(j([bc.dates.everyday, bc.dates.assets, bc.dates.total]), j([900, 0, 900]));
+  assert.equal(j([bc.all.everyday, bc.all.assets, bc.all.total]), j([900, 700, 1600]));
+  assert.equal(j(bc.list.map((x) => x.amount)), j([900]));
+  assert.equal(j([bc.received, bc.brought, bc.left]), j([5000, 25000, 28400]));
+
   // cash brought in changes neither income nor cost; and neither do the stools: an investment is never a cost, only the licence is spread
   const r = Calc.rangeReport(data, '2026-12-01', '2026-12-31', snap.tables.Partners, 'invested');
   assert.equal(r.totals.income, 0);
