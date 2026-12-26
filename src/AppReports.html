@@ -130,12 +130,12 @@
         })),
         group('Packing used', t.packing, packingRows(r.packing)),
         group('Monthly bills', t.bills, r.bills.map(function (b) { return kv(b.name, money(b.amount), 'sub'); })),
-        group('Investments, this period\'s part', t.oneTime, r.oneTime.filter(function (c) { return c.amount; }).map(function (c) {
+        group('One-time purchases, this period\'s part', t.oneTime, r.oneTime.filter(function (c) { return c.amount; }).map(function (c) {
           return A.listItem(c.expense.description, money(c.expense.amount) + ', ' + (c.from === c.to ? fmonth(c.from) : fmonth(c.from) + ' to ' + fmonth(c.to)), money(c.amount),
             function () { go('entry.view', { table: 'Expenses', id: c.expense.id, from: A.here() }); });
         })),
         kv('Total costs', money(t.spent), 'total big'),
-        h('p', { class: 'card-note', text: 'Tap a line to see what is in it. Bills and investments are shared by days, so one day carries only its own part of the rent.' })
+        h('p', { class: 'card-note', text: 'Tap a line to see what is in it. Bills and one-time purchases are shared by days, so one day carries only its own part of the rent.' })
       ] : h('p', { class: 'muted', text: 'No costs.' })
     ], money(t.spent));
 
@@ -147,13 +147,23 @@
     var paid = section('Who paid', people.length ? [
       people.map(function (x) { return kv(A.payerName(x.id), money(x.amount)); }),
       kv('Total paid out', money(people.reduce(function (a, x) { return a + Calc.toPaise(x.amount); }, 0) / 100), 'total'),
-      h('p', { class: 'card-note', text: 'The full amounts paid in these dates: expenses, bills (on the 1st of the month), investments and packing bought. This is not the same as costs, where an investment counts a little each month.' })
+      h('p', { class: 'card-note', text: 'The full amounts paid in these dates: expenses, bills (on the 1st of the month), one-time purchases and packing bought. This is not the same as costs, where a one-time purchase counts a little each month.' })
     ] : h('p', { class: 'muted', text: 'Nothing was paid in these dates.' }));
 
-    var invest = inv.put || inv.deposits ? section('Investments so far', [
+    var invest = inv.put || inv.deposits ? section('One-time purchases so far', [
       kv('Put in, up to ' + fdate(to), money(inv.put)), kv('Counted as cost so far', money(inv.used)), kv('Still to be counted', money(inv.left), 'total'),
       inv.deposits ? kv('Deposits that come back', money(inv.deposits)) : null,
       A.isAdmin() ? h('button', { class: 'btn block mt', type: 'button', text: 'See how each one is spread', onclick: function () { go('fix.payer', { from: A.here() }); } }) : null
+    ]) : null;
+
+    // 2.10: all that each partner has put in up to the last day of the report
+    var putIn = A.putRows(to), putting = putIn.some(function (x) { return x.total; }) ? section('Put into the business till now', [
+      A.putTable(putIn),
+      h('p', { class: 'card-note', text: 'From the start up to ' + fdate(to) + ', in rupees. Investment is cash brought in and things bought that stay. Expenses are everything else they paid for. Tap a name to see the entries.' }),
+      putIn.filter(function (x) { return x.total; }).map(function (x) {
+        return h('details', { class: 'cost-group' }, h('summary', null, h('span', { text: A.payerName(x.key) }), h('span', { class: 'num strong', text: money(x.total) })),
+          ['cash', 'assets', 'spread', 'everyday', 'bills', 'packing'].filter(function (k) { return x[k]; }).map(function (k) { return kv(A.PUT_WORDS[k], money(x[k]), 'sub'); }));
+      })
     ]) : null;
 
     var parts = r.parts.filter(function (x) { return x.income || x.spent; }).reverse();
@@ -174,14 +184,14 @@
       h('ol', null,
         h('li', { text: 'Money received: direct sales, what the apps paid on these dates, and other income: ' + money(t.income) + '.' }),
         h('li', { text: 'Take away everyday expenses ' + money(t.everyday) + ' and packing used ' + money(t.packing) + '. That leaves ' + result(r.beforeMonthly) + '.' }),
-        h('li', { text: 'Take away these days\' part of the monthly bills ' + money(t.bills) + ' and of the investments ' + money(t.oneTime) + '.' }),
+        h('li', { text: 'Take away these days\' part of the monthly bills ' + money(t.bills) + ' and of the one-time purchases ' + money(t.oneTime) + '.' }),
         h('li', { text: 'What is left is the ' + (loss ? 'loss' : 'profit') + ': ' + money(Math.abs(t.profit)) + '.' })),
       h('p', { text: 'Packing on the shelf on ' + fdate(to) + ' is worth ' + money(r.closingValue) + '. It is not a cost until it is used.' }),
       stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + (s.item.unit || '') + ')', money(s.value), 'sub'); }));
 
     return h('div', null, periodPicker('all', from, to),
       h('div', { class: 'cols' },
-        h('div', null, answer, shares, A.partnerAsk(), received, one ? sold : null),
+        h('div', null, answer, shares, A.partnerAsk(), putting, received, one ? sold : null),
         h('div', null, costs, one ? null : sold, paid, invest)),
       each, more, pdfButton({ view: 'range', from: from, to: to }));
   }

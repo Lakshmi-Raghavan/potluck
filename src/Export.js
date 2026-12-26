@@ -110,7 +110,8 @@ function reportLayout_(p) {
   if (p.view === 'month' && Calc.isMonth(p.month)) { from = p.month + '-01'; to = p.month + '-' + ('0' + Calc.daysInMonth(p.month)).slice(-2); }
   if (!Calc.isISODate(from) || !Calc.isISODate(to) || from > to) throw userError_('Please choose the dates.');
   if (Calc.daysBetween(from, to) > 3700) throw userError_('Please choose at most 10 years.');
-  var data = calcData_(), users = Db.rows('Users'), t;
+  var data = calcData_(), users = Db.rows('Users').map(function (u) { return isOwner_(u.id) && ownerHidden_() ? { id: u.id, name: 'Admin' } : u; }), t;
+  data.users = users;
   var partners = data.partners.filter(function (x) { return x.active; }).sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
   var r = Calc.rangeReport(data, from, to, partners, getSetting_('shareMode', 'equal'));
   t = r.totals;
@@ -135,8 +136,8 @@ function reportLayout_(p) {
 
   add('Costs', r.everydayGroups.map(function (g) { return [g.name + (g.count > 1 ? ' (' + g.count + ' times)' : ''), rs(g.amount), '']; })
     .concat(t.packing ? [['Packing used', rs(t.packing), '']] : [], r.bills.map(function (b) { return [b.name + ' (monthly bill)', rs(b.amount), '']; }),
-      r.oneTime.map(function (c) { return [c.expense.description + ' (investment)', rs(c.amount), '']; }), [['Total', rs(t.spent), 'total']]),
-    whole ? '' : 'Monthly bills and investments are shared by days.');
+      r.oneTime.map(function (c) { return [c.expense.description + ' (one-time)', rs(c.amount), '']; }), [['Total', rs(t.spent), 'total']]),
+    whole ? '' : 'Monthly bills and one-time purchases are shared by days.');
 
   add('What sold', r.items.map(function (i) {
     var n = [i.sets ? Calc.formatQty(i.sets) : '', i.pieces ? Calc.formatQty(i.pieces) + (i.pieces === 1 ? ' piece' : ' pieces') : ''].filter(String).join(' + ');
@@ -150,11 +151,20 @@ function reportLayout_(p) {
   add('Who paid', Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) {
     var who = data.partners.concat(users).filter(function (x) { return x.id === k || x.userId === k; })[0];
     return [k === 'cash' ? 'Business cash' : who ? who.name : 'Someone', rs(by[k] / 100), ''];
-  }), 'Full amounts paid out in these dates: expenses, bills (on the 1st), investments and packing bought.');
+  }), 'Full amounts paid out in these dates: expenses, bills (on the 1st), one-time purchases and packing bought.');
+
+  // 2.10: how much each partner has put into the business so far
+  var put = Calc.partnerMoney(data, partners, users, to).filter(function (x) { return x.partner || x.total; }), all = 0, putRows = [];
+  put.forEach(function (x) {
+    var who = x.partner || users.filter(function (u) { return u.id === x.key; })[0] || { name: 'Someone' };
+    all += Calc.toPaise(x.total);
+    putRows.push([who.name + ': cash brought in', rs(x.cash), ''], [who.name + ': things bought as an investment', rs(x.assets), ''], [who.name + ': other expenses paid', rs(x.expenses), ''], [who.name + ', total', rs(x.total), 'total']);
+  });
+  if (all) add('Put into the business by each partner, up to ' + Calc.formatDate(to), putRows.concat([['All together', rs(all / 100), 'total']]), 'What the business cash paid for is not in this list.');
 
   var inv = r.invested;
   if (inv.put || inv.deposits) {
-    add('Investments up to ' + Calc.formatDate(to), [['Put in so far', rs(inv.put), ''], ['Counted as cost so far', rs(inv.used), ''], ['Still to be counted', rs(inv.left), 'total']]
+    add('One-time purchases up to ' + Calc.formatDate(to), [['Put in so far', rs(inv.put), ''], ['Counted as cost so far', rs(inv.used), ''], ['Still to be counted', rs(inv.left), 'total']]
       .concat(inv.deposits ? [['Deposits that come back', rs(inv.deposits), '']] : []));
   }
   add(r.byMonth ? 'Month by month' : 'Day by day', r.parts.filter(function (x) { return x.income || x.spent; }).map(function (x) {

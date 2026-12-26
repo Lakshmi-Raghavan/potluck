@@ -112,6 +112,25 @@ function ensureSchema_() {
     });
     setSetting_('spreadsFitted', true);
   }
+  // 2.10: things that stay in the business become the investment of whoever paid, once; and the amount typed for a
+  // partner before becomes a dated entry in the Capital tab.
+  if (!getSetting_('investMarked', false)) {
+    fitSpreads_(null, function (r, start) { // words PotLuck knows only now, where the spread was its own
+      var y = Calc.yearSpread(r.date, start);
+      return /\bstools?\b|\bbench|decor|curtain|partition|flooring|fitting|\bsofa|\bmirror|\bclock/i.test(r.description) && r.spreadFrom === y.from && r.months === y.months;
+    });
+    var things = liveRows_('Expenses').filter(function (r) { return r.kind === 'onetime' && !r.invest && Calc.fitSpread(r, '').asset; });
+    things.forEach(function (r) { r.invest = true; });
+    Db.update('Expenses', things);
+    var gave = liveRows_('Partners').filter(function (x) { return x.invested > 0; }), now = Auth.stamp();
+    Db.insert('Capital', gave.map(function (x) {
+      return { id: Auth.randomId(), date: Calc.isISODate(x.joinedOn) ? x.joinedOn : String(x.createdAt || '').slice(0, 10) || Calc.todayISO(), partnerId: x.id, amount: x.invested,
+        note: 'Typed earlier under Partners', createdBy: 'auto', createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: !!x.isSample };
+    }));
+    gave.forEach(function (x) { x.invested = 0; });
+    Db.update('Partners', gave);
+    setSetting_('investMarked', true);
+  }
   setSetting_('schemaVersion', SCHEMA_VERSION);
 }
 

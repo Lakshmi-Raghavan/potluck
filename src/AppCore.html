@@ -17,7 +17,7 @@ var App = (function () {
   var TABLE_KEYS = {
     Channels: 'channels', MenuItems: 'menuItems', Sales: 'sales', OtherIncome: 'otherIncome', Expenses: 'expenses',
     BillTemplates: 'billTemplates', Bills: 'bills', StockItems: 'stockItems', StockPurchases: 'stockPurchases',
-    StockAdjust: 'stockAdjust', UsageRules: 'usageRules', Receipts: 'receipts', Payouts: 'payouts', DayCounts: 'dayCounts', DayMoney: 'dayMoney'
+    StockAdjust: 'stockAdjust', UsageRules: 'usageRules', Receipts: 'receipts', Payouts: 'payouts', DayCounts: 'dayCounts', DayMoney: 'dayMoney', Capital: 'capital'
   };
   var TOKEN_KEY = 'potluck.token';
 
@@ -217,6 +217,7 @@ var App = (function () {
   function calcData() {
     var d = {};
     Object.keys(TABLE_KEYS).forEach(function (t) { d[TABLE_KEYS[t]] = rows(t); });
+    d.users = S.users;
     return d;
   }
   function ledger() {
@@ -235,6 +236,7 @@ var App = (function () {
     var on = partners(), no = S.settings.notPartners || [];
     if (!isAdmin() || !on.length) return [];
     return activeUsers().filter(function (u) {
+      if (S.me.main && u.id === S.me.id) return false; // the main admin only manages the app, unless they add themselves
       return no.indexOf(u.id) < 0 && !on.some(function (p) { return p.userId === u.id || (!p.userId && p.name.toLowerCase() === u.name.toLowerCase()); });
     });
   }
@@ -267,13 +269,13 @@ var App = (function () {
     if (id === 'cash') return 'Business cash';
     if (id === 'auto') return 'Automatic';
     var u = S.users.filter(function (x) { return x.id === id; })[0];
-    return u ? u.name : '—';
+    return u ? u.name : id ? 'Admin' : '—'; // the main admin is not in the list others get
   }
   /** Why a one-time purchase is spread as it is (see Calc.fitSpread). */
   var LIFE_WORDS = {
     deposit: 'A deposit or advance: it comes back, so it is not a cost.', used: 'It gets used up, so it counts in this financial year.',
     yearly: 'It is good for a year, so it counts over 12 months.', tools: 'Vessels and tools last about 2 years, so it runs into the next financial years.',
-    machine: 'Machines and furniture last about 3 years, so it runs into the next financial years.', small: 'A small amount, so it counts in this financial year.',
+    machine: 'Machines and furniture last about 3 years, so it runs into the next financial years.', small: 'A small amount, so it counts in this financial year.', asset: 'It stays in the business, so it counts over 3 years.',
     other: 'It counts in this financial year. If it lasts longer, choose 1, 2 or 3 years.'
   };
   // ---- 2.8: who paid. The partners (with or without a login) and the business cash; before any partner is set, everyone with a login.
@@ -730,8 +732,10 @@ var App = (function () {
    */
   function split(main, side, opts) {
     opts = opts || {};
+    var aside = h('aside', { class: 'split-side', 'aria-label': opts.label || 'Summary' }, side);
+    // Save always goes to the bottom of the whole form, never into the side panel.
     return h('div', { class: 'wide split' + (opts.even ? ' even' : '') + (opts.cls ? ' ' + opts.cls : '') },
-      h('div', { class: 'split-main' }, main), h('aside', { class: 'split-side', 'aria-label': opts.label || 'Summary' }, side));
+      h('div', { class: 'split-main' }, main), aside, Array.prototype.slice.call(aside.querySelectorAll('.actions-bar')));
   }
   /** Column names over a list that reads as a table on wider screens. */
   function listHead(a, b, c) { return h('div', { class: 'list-head', 'aria-hidden': 'true' }, h('span', { text: a }), h('span', { text: b }), h('span', { text: c })); }
@@ -818,7 +822,7 @@ var App = (function () {
     var nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
       h('div', { class: 'brand-side' }, logoMark({ home: true, cls: 'on-rail' })),
       TABS.map(function (t) {
-        return h('button', { type: 'button', class: 'nav-btn' + (t.name === tab ? ' on' : ''), onclick: function () { go(t.name); }, 'aria-current': t.name === tab ? 'page' : null },
+        return h('button', { type: 'button', class: 'nav-btn' + (t.name === tab ? ' on' : ''), 'data-sec': t.name, onclick: function () { go(t.name); }, 'aria-current': t.name === tab ? 'page' : null },
           icon(t.ico), h('span', { text: t.label }));
       }),
       h('div', { class: 'nav-foot', text: 'Made with love, shared with family.' }));
@@ -827,7 +831,7 @@ var App = (function () {
       def.back || def.tab ? h('button', { class: 'back', type: 'button', 'aria-label': 'Back', onclick: back }, icon('left')) : null,
       def.head ? def.head(r.params || {}) : h('h1', { text: title || '' }),
       h('span', { id: 'saving', class: 'saving', role: 'status', 'aria-live': 'polite' }));
-    app.appendChild(h('div', { class: 'shell' }, nav, h('div', { class: 'main-col' }, top, h('main', { class: 'view', id: 'view' }, content))));
+    app.appendChild(h('div', { class: 'shell', 'data-tab': tab }, nav, h('div', { class: 'main-col' }, top, h('main', { class: 'view', id: 'view' }, content))));
     updateSaving();
     document.title = 'PotLuck' + (title ? ': ' + title : '');
   }
@@ -1107,13 +1111,16 @@ var App = (function () {
         h('div', { class: 'people' }, d.users.map(function (u) {
           return h('button', { class: 'person', type: 'button', onclick: function () { showPin(u, d.businessName); } }, avatar(u), h('span', { text: u.name }));
         })),
-        d.joining ? h('button', { class: 'btn block mt-lg', type: 'button', text: 'New here? Join with a code', onclick: function () { Join.show(''); } }) : null,
+        d.byName ? h('button', { class: 'btn ghost block mt', type: 'button', text: 'My name is not here', onclick: function () { showPin(null, d.businessName); } }) : null,
+        d.joining ? h('button', { class: 'btn block mt', type: 'button', text: 'New here? Join with a code', onclick: function () { Join.show(''); } }) : null,
         h('p', { class: 'muted small center mt', text: 'Forgot your PIN? Ask the owner for a PIN reset link.' }));
       app.appendChild(wrap);
     }).catch(showFatal);
   }
 
+  /** user: the chosen person, or null for someone who is not in the list and types their name. */
   function showPin(user, businessName) {
+    var who = user ? null : textInput('', { maxlength: 60, autocomplete: 'username', 'aria-label': 'Your name' });
     var app = clear($('#app'));
     var err = h('div', { class: 'error-box hidden' });
     var pin = h('input', { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: 6, autocomplete: 'current-password', class: 'pin-input', 'aria-label': 'PIN' });
@@ -1121,8 +1128,9 @@ var App = (function () {
     function submit() {
       var v = pin.value.trim();
       if (!/^\d{4,6}$/.test(v)) { err.textContent = 'Your PIN is 4 to 6 digits.'; err.classList.remove('hidden'); return; }
+      if (who && !who.value.trim()) { err.textContent = 'Please type your name.'; err.classList.remove('hidden'); return; }
       busy(btn, true, 'Checking…');
-      call('login', { userId: user.id, pin: v }).then(function (d) {
+      call('login', user ? { userId: user.id, pin: v } : { name: who.value.trim(), pin: v }).then(function (d) {
         S.token = d.token; store(TOKEN_KEY, d.token);
         showLoading();
         return loadSnapshot(true);
@@ -1139,11 +1147,11 @@ var App = (function () {
     app.appendChild(h('div', { class: 'auth' },
       logoMark({ cls: 'on-auth' }),
       h('div', { class: 'brand', text: businessName || 'PotLuck' }),
-      h('h2', { text: 'Hello, ' + user.name }),
-      h('p', { class: 'muted', text: 'Enter your PIN.' }),
-      err, field('', pin), btn,
-      h('button', { class: 'btn ghost block mt', text: 'Not ' + user.name + '? Go back', onclick: function () { showLogin(); } })));
-    setTimeout(function () { pin.focus(); }, 50);
+      h('h2', { text: user ? 'Hello, ' + user.name : 'Log in with your name' }),
+      h('p', { class: 'muted', text: user ? 'Enter your PIN.' : 'Type your name as it is in PotLuck, and your PIN.' }),
+      err, who ? field('Your name', who) : null, field(who ? 'PIN' : '', pin), btn,
+      h('button', { class: 'btn ghost block mt', text: user ? 'Not ' + user.name + '? Go back' : 'Go back', onclick: function () { showLogin(); } })));
+    setTimeout(function () { (who || pin).focus(); }, 50);
   }
 
   function logout() {
@@ -1182,12 +1190,13 @@ var App = (function () {
       out.push({ kind: 'sales', tone: 'blue', ico: 'sales', at: g.at, by: g.by, date: g.date, title: 'Day sales for ' + fdate(g.date), right: sold(g.qty), go: g.go });
     });
     rows('Expenses').forEach(function (e) {
-      out.push({ kind: 'expense', tone: 'peach', ico: 'wallet', at: e.createdAt, by: e.createdBy, date: e.date, title: e.description, right: money(e.amount), go: ['entry.view', { table: 'Expenses', id: e.id }] });
+      out.push({ kind: 'expense', tone: 'peach', ico: 'wallet', at: e.createdAt, by: e.createdBy, paid: e, date: e.date, title: e.description, right: money(e.amount), go: ['entry.view', { table: 'Expenses', id: e.id }] });
     });
+    rows('Capital').forEach(function (c) { out.push({ kind: 'capital', tone: 'yellow', ico: 'coins', at: c.createdAt, by: c.createdBy, who: payerName(c.partnerId), title: 'Cash brought in', right: money(c.amount), go: ['entry.view', { table: 'Capital', id: c.id }] }); });
     rows('OtherIncome').forEach(function (o) { out.push({ kind: 'income', tone: 'lilac', ico: 'coins', at: o.createdAt, by: o.createdBy, title: 'Income: ' + o.description, right: money(o.amount), go: ['entry.view', { table: 'OtherIncome', id: o.id }] }); });
     rows('StockPurchases').forEach(function (p) {
       var s = byId('StockItems', p.stockItemId);
-      out.push({ kind: 'stock', tone: 'green', ico: 'box', at: p.createdAt, by: p.createdBy, title: 'Bought ' + qty(p.qty) + ' ' + (s ? s.name : ''), right: money(p.totalCost), go: ['entry.view', { table: 'StockPurchases', id: p.id }] });
+      out.push({ kind: 'stock', tone: 'green', ico: 'box', at: p.createdAt, by: p.createdBy, paid: p, title: 'Bought ' + qty(p.qty) + ' ' + (s ? s.name : ''), right: money(p.totalCost), go: ['entry.view', { table: 'StockPurchases', id: p.id }] });
     });
     rows('Payouts').forEach(function (p) {
       var c = byId('Channels', p.channelId);
@@ -1573,7 +1582,7 @@ var App = (function () {
           function (v) { HOME.period = v; render(); }, 'Show the overview for')),
       h('div', { class: 'tiles' },
         tile('blue', 'sales', 'Sales', money(o.sales), sold(o.plates)),
-        tile('peach', 'wallet', 'Expenses', money(o.spent), 'With bills and investments, shared by days'),
+        tile('peach', 'wallet', 'Expenses', money(o.spent), 'With bills, shared by days'),
         tile('yellow', 'chart', loss ? 'Loss' : 'Profit', money(Math.abs(o.profit)), (o.other ? 'With ' + money(o.other) + ' other income. ' : '') + 'After all costs', loss ? 'bad' : '')),
       h('p', { class: 'card-note', text: o.kind === 'today' ? 'Today, ' + fdate(o.from) + '.' : fdate(o.from) + ' to ' + fdate(o.to) + '.' }));
   }
@@ -1616,13 +1625,13 @@ var App = (function () {
     return h('section', { class: 'card dash-card recent' },
       cardHead('Recent entries', viewAll('View all', function () { go('entries'); })),
       list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dash-table' },
-        h('thead', null, h('tr', null, h('th', { text: 'What' }), h('th', { class: 'num', text: 'Amount' }), h('th', { text: 'Who' }), h('th', { text: 'When' }))),
+        h('thead', null, h('tr', null, h('th', { text: 'What' }), h('th', { class: 'num', text: 'Amount' }), h('th', { text: 'Paid by' }), h('th', { text: 'When' }))),
         h('tbody', null, list.map(function (e) {
           var openIt = function () { go(e.go[0], Object.assign({ from: here() }, e.go[1])); };
           return h('tr', null,
             h('td', null, h('button', { type: 'button', class: 'row-link', onclick: openIt }, h('span', { class: 'kind-dot tone-' + e.tone }, icon(e.ico)), h('span', { text: e.title }))),
             h('td', { class: 'num strong', text: e.right }),
-            h('td', null, h('span', { class: 'who-cell' }, avatar(userById(e.by) || { id: e.by, name: userName(e.by) }, 'sm'), h('span', { text: userName(e.by) }))),
+            h('td', { text: e.who || (!e.paid ? '' : e.paid.paidBy === 'split' ? Calc.paidParts(e.paid).map(function (x) { return payerName(x.id); }).join(', ') : payerName(e.paid.paidBy)) }),
             h('td', { class: 'muted', text: timeAgo(e.at) }));
         })))) : empty('note', 'Nothing entered yet. Tap Add Sales to start.'));
   }
@@ -1700,25 +1709,93 @@ var App = (function () {
   function dayName(iso) { return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekdayIdx(iso)]; }
 
   // ------------------------------------------------------------- every entry
-  var KIND_LABELS = { sales: 'Sales', payout: 'App money', expense: 'Expenses', stock: 'Stock', receipt: 'Receipts', income: 'Income' };
+  // ------------------------------------------- every entry: money spent, or money received (2.10)
+  var PUT_WORDS = { cash: 'Cash brought in', assets: 'One-time, investment', spread: 'One-time, spread over months', everyday: 'Everyday', bills: 'Monthly bill', packing: 'Packing bought' };
+  var PUT_ORDER = ['everyday', 'bills', 'packing', 'spread', 'assets', 'cash'];
+  /** Everything paid or brought in, with a title and how to open it. */
+  function putEntries() {
+    return Calc.moneyOut(calcData()).map(function (x) {
+      var r = x.r, s = x.table === 'StockPurchases' ? byId('StockItems', r.stockItemId) : null;
+      x.title = x.table === 'Capital' ? 'Cash from ' + payerName(partnerPayer(r.partnerId)) : x.table === 'Bills' ? r.name : s ? s.name + ' × ' + qty(r.qty) : r.description || 'Stock';
+      x.when = x.table === 'Bills' ? fmonth(r.month) : fdate(x.date);
+      x.what = x.kind === 'spread' && Calc.isDeposit(r) ? 'One-time, deposit that comes back' : PUT_WORDS[x.kind];
+      return x;
+    });
+  }
+  function partnerPayer(id) { return payerKey(id); }
+  function partOf(x, who) { return who ? Calc.putParts(x).reduce(function (a, q) { return a + (payerKey(q.id) === who ? Calc.toPaise(q.amount) : 0); }, 0) : Calc.toPaise(x.total); }
+  /** Up to a date (or now), what each partner has put into the business. */
+  function putRows(to) { return Calc.partnerMoney(calcData(), S.tables.Partners, S.users, to).filter(function (x) { return (x.partner && x.partner.active !== false) || x.total; }); }
+  /** A table of it: invested, expenses paid, total. Tap a name to see the entries. */
+  function putTable(list) {
+    var sum = { invested: 0, expenses: 0, total: 0 };
+    function n(v) { return Calc.formatINR(v).replace('₹', ''); }
+    list.forEach(function (x) { Object.keys(sum).forEach(function (k) { sum[k] += Calc.toPaise(x[k]); }); });
+    return h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days put-table' },
+      h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Partner' }), h('th', { scope: 'col', class: 'num', text: 'Investment' }), h('th', { scope: 'col', class: 'num', text: 'Expenses' }), h('th', { scope: 'col', class: 'num', text: 'Total' }))),
+      h('tbody', null, list.map(function (x) {
+        return h('tr', null, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'row-link', text: payerName(x.key), onclick: function () { go('entries', { person: x.key, from: here() }); } })),
+          h('td', { class: 'num', text: n(x.invested) }), h('td', { class: 'num', text: n(x.expenses) }), h('td', { class: 'num strong', text: n(x.total) }));
+      })),
+      h('tfoot', null, h('tr', { class: 'st-total' }, h('th', { scope: 'row', text: 'Total' }), h('td', { class: 'num', text: n(sum.invested / 100) }), h('td', { class: 'num', text: n(sum.expenses / 100) }), h('td', { class: 'num', text: n(sum.total / 100) })))));
+  }
+  /** Money spent, by who really paid and by kind, with the sums. name: the route showing it. */
+  function spentView(name, p) {
+    var person = p.person ? payerKey(p.person) : '', kind = p.kind || '', month = p.month || '';
+    function open(x) { go(name, Object.assign({}, p, { person: person, kind: kind, month: month }, x), { replace: true }); }
+    var people = [{ value: '', label: 'Everyone' }].concat(payers(strayPayers().map(function (x) { return x.id; })).map(function (o) { return { value: payerKey(o.value), label: o.value === 'cash' ? 'Business cash' : o.label }; }));
+    var kinds = [{ value: '', label: 'All kinds' }, { value: 'everyday', label: 'Everyday' }, { value: 'onetime', label: 'One-time, all' }, { value: 'spread', label: 'One-time, spread over months' }, { value: 'assets', label: 'One-time, investment' },
+      { value: 'cash', label: 'Cash brought in' }, { value: 'bills', label: 'Monthly bills' }, { value: 'packing', label: 'Packing bought' }];
+    var ps = select(people, person), ks = select(kinds, kind), ms = monthSelect(month, { back: 36, empty: 'All months' });
+    ps.addEventListener('change', function () { open({ person: ps.value }); });
+    ks.addEventListener('change', function () { open({ kind: ks.value }); });
+    ms.addEventListener('change', function () { open({ month: ms.value }); });
+    var all = putEntries().filter(function (x) { x.paise = partOf(x, person); return x.paise && (!month || Calc.monthOf(x.date) === month); });
+    var by = {}, total = 0;
+    PUT_ORDER.forEach(function (k) { by[k] = { n: 0, paise: 0 }; });
+    all.forEach(function (x) { by[x.kind].n++; by[x.kind].paise += x.paise; total += x.paise; });
+    var list = all.filter(function (x) { return !kind || x.kind === kind || (kind === 'onetime' && (x.kind === 'spread' || x.kind === 'assets')); })
+      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.r.createdAt || '') < (b.r.createdAt || '') ? 1 : -1; });
+    var sum = list.reduce(function (a, x) { return a + x.paise; }, 0), shown = list.slice(0, 300);
+    var who = person ? payerName(person) : '';
+    var used = PUT_ORDER.filter(function (k) { return by[k].n; });
+    return [
+      h('div', { class: 'filters three' }, field('Paid by', ps), field('Kind', ks), field('Month', ms)),
+      used.length ? h('section', { class: 'card kind-sums' }, h('div', { class: 'card-head' }, h('h2', { text: who ? 'Paid by ' + who : 'Paid by everyone' }), h('span', { class: 'num', text: money(total / 100) })),
+        h('div', { class: 'chips sums' }, used.map(function (k) {
+          var on = kind === k;
+          return h('button', { type: 'button', class: 'sum-tile' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', onclick: function () { open({ kind: on ? '' : k }); } },
+            h('span', { text: PUT_WORDS[k] }), h('b', { class: 'num', text: money(by[k].paise / 100) }));
+        }))) : null,
+      h('section', { class: 'card as-table' }, list.length ? [
+        listHead('What', 'Details', person ? 'Paid by ' + who : 'Amount'),
+        shown.map(function (x) {
+          var part = person && x.paise !== Calc.toPaise(x.total);
+          return listItem(x.title, x.when + '. ' + x.what + (x.table === 'Capital' ? '' : part ? '. Part of ' + money(x.total) : person ? '' : '. Paid by ' + paidText(x.r)), money(x.paise / 100),
+            function () { go('entry.view', { table: x.table, id: x.r.id, from: here() }); });
+        }),
+        kv('Total (' + list.length + (list.length === 1 ? ' entry)' : ' entries)'), money(sum / 100), 'total'),
+        list.length > shown.length ? h('p', { class: 'card-note', text: 'Showing the newest 300. Choose a month to see the rest. The total counts all of them.' }) : null
+      ] : empty('list', 'Nothing here. Try another person, kind or month.'))];
+  }
+
+  var KIND_LABELS = { sales: 'Sales', payout: 'App money', receipt: 'Receipts', income: 'Income' };
   route('entries', {
-    title: 'Every entry', back: 'home', live: true,
+    title: 'Every entry', tab: function (p) { return p.view === 'got' ? 'sales' : 'expenses'; }, back: 'home', live: true,
     render: function (p) {
-      var kind = p.kind || '', person = p.person || '';
-      var kinds = [{ value: '', label: 'Everything' }].concat(Object.keys(KIND_LABELS).map(function (k) { return { value: k, label: KIND_LABELS[k] }; }));
-      var people = [{ value: '', label: 'Everyone' }].concat(activeUsers().map(function (u) { return { value: u.id, label: u.name }; }));
-      var ks = select(kinds, kind), ps = select(people, person);
-      function refilter() { go('entries', { kind: ks.value, person: ps.value }, { replace: true }); }
-      ks.addEventListener('change', refilter); ps.addEventListener('change', refilter);
-      var list = recentEntries(100000).filter(function (e) { return (!kind || e.kind === kind) && (!person || e.by === person); });
-      var shown = list.slice(0, 200);
-      return h('div', { class: 'wide mid' },
-        h('p', { class: 'muted', text: 'Everything typed in, newest first, with who entered it.' }),
-        h('div', { class: 'filters' }, field('What', ks), field('Who entered it', ps)),
-        h('section', { class: 'card as-table' }, shown.length ? [listHead('What', 'Who and when', 'Amount')].concat(shown.map(function (e) {
-          return listItem(e.title, KIND_LABELS[e.kind] + '. ' + userName(e.by) + ', ' + (e.at ? whenText(e.at) : ''), e.right,
+      var got = p.view === 'got';
+      var top = seg([{ value: 'spent', label: 'Money spent' }, { value: 'got', label: 'Money received' }], got ? 'got' : 'spent', function (v) { go('entries', { view: v, from: p.from }, { replace: true }); });
+      if (!got) return h('div', { class: 'wide mid' }, top, spentView('entries', p));
+      var kind = p.kind || '';
+      var ks = select([{ value: '', label: 'Everything received' }].concat(Object.keys(KIND_LABELS).map(function (k) { return { value: k, label: KIND_LABELS[k] }; })), kind);
+      ks.addEventListener('change', function () { go('entries', { view: 'got', kind: ks.value, from: p.from }, { replace: true }); });
+      var list = recentEntries(100000).filter(function (e) { return KIND_LABELS[e.kind] && (!kind || e.kind === kind); }), shown = list.slice(0, 200);
+      return h('div', { class: 'wide mid' }, top,
+        h('div', { class: 'filters' }, field('Kind', ks)),
+        h('section', { class: 'card as-table' }, shown.length ? [listHead('What', 'Kind and when', 'Amount')].concat(shown.map(function (e) {
+          return listItem(e.title, KIND_LABELS[e.kind] + (e.at ? ', ' + whenText(e.at) : ''), e.right,
             function () { go(e.go[0], Object.assign({ from: here() }, e.go[1])); });
-        })) : empty('note', 'Nothing matches. Try Everything or Everyone.'),
+        })) : empty('note', 'Nothing here yet.'),
           list.length > shown.length ? h('p', { class: 'card-note', text: 'Showing the newest 200.' }) : null));
     }
   });
@@ -1732,7 +1809,7 @@ var App = (function () {
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,
     split: split, listHead: listHead, moneyInput: moneyInput, qtyInput: qtyInput, textInput: textInput, dateInput: dateInput, select: select,
-    partnerAsk: partnerAsk, monthSelect: monthSelect, LIFE_WORDS: LIFE_WORDS, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
+    spentView: spentView, putEntries: putEntries, putRows: putRows, putTable: putTable, PUT_WORDS: PUT_WORDS, partnerAsk: partnerAsk, monthSelect: monthSelect, LIFE_WORDS: LIFE_WORDS, paidBySelect: paidBySelect, payField: payField, paidText: paidText, payers: payers, payerKey: payerKey, payerName: payerName, paidEntries: paidEntries, paidPart: paidPart, strayPayers: strayPayers, chips: chips, seg: seg, empty: empty, kv: kv, listItem: listItem,
     avatar: avatar, userById: userById, svg: svg, cardHead: cardHead, viewAll: viewAll, miniSeg: miniSeg, tile: tile, QUICK_EXTRA: QUICK_EXTRA,
     busy: busy, route: route, go: go, back: back, leave: leave, here: here, render: render, start: start, logout: logout, refreshData: refreshData,
     applySnapshot: applySnapshot, lowStock: lowStock, showLoading: showLoading, store: store, load: load, TOKEN_KEY: TOKEN_KEY,

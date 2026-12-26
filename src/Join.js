@@ -250,7 +250,7 @@ function defineJoinHandlers_() {
       Db.update('Users', [u]);
       auditLater_(ctx.user, 'join.approve', 'Users', u.id, old, userForAudit_(u));
       flushAudit_();
-      return { users: usersPayload_(true) };
+      return { users: usersPayload_(true, ctx.user) };
     });
   });
 
@@ -262,14 +262,15 @@ function defineJoinHandlers_() {
       Db.update('Users', [u]);
       auditLater_(ctx.user, 'join.reject', 'Users', u.id, old, userForAudit_(u));
       flushAudit_();
-      return { users: usersPayload_(true) };
+      return { users: usersPayload_(true, ctx.user) };
     });
   });
 
   handler_('people.resetPin', { admin: true }, function (p, ctx) {
     return withLock_(function () {
-      var u = byId_('Users', p.id);
+      var u = person_(p.id, ctx.user);
       if (!u || u.status === 'pending' || u.status === 'rejected') throw userError_('Person not found.');
+      notOwner_(u, ctx.user);
       var code = newCode_();
       u.resetHash = resetHash_(code);
       u.resetUntil = Date.now() + RESET_HOURS_ * 3600000;
@@ -285,13 +286,14 @@ function defineJoinHandlers_() {
 
   handler_('people.signOut', { admin: true }, function (p, ctx) {
     return withLock_(function () {
-      var u = byId_('Users', p.id);
+      var u = person_(p.id, ctx.user);
       if (!u) throw userError_('Person not found.');
       if (u.id === ctx.user.id) throw userError_('To sign yourself out, use Log out.');
+      notOwner_(u, ctx.user);
       Auth.revokeUser(u.id);
       auditLater_(ctx.user, 'signOut', 'Users', u.id, null, { devices: '(all signed out)' });
       flushAudit_();
-      return { users: usersPayload_(true) };
+      return { users: usersPayload_(true, ctx.user) };
     });
   });
 }

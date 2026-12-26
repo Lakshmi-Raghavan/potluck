@@ -30,10 +30,10 @@ test('setup, login, wrong PIN lockout, logout', () => {
 
   const opts = ok(s.call(null, 'loginOptions', {}));
   assert.equal(opts.businessName, 'Test Kitchen');
-  assert.deepEqual(opts.users.map((u) => u.name), ['Admin', 'Kiran', 'Meera', 'Nila']);
+  assert.deepEqual(opts.users.map((u) => u.name), ['Kiran', 'Meera', 'Nila'], 'the main admin is not in the list others see');
   assert.ok(!('pinHash' in opts.users[0]), 'no PIN hashes before login');
 
-  const kiran = opts.users[1].id;
+  const kiran = opts.users[0].id;
   for (let i = 1; i <= 4; i++) {
     const r = s.call(null, 'login', { userId: kiran, pin: '9999' });
     assert.equal(r.code, 'badpin');

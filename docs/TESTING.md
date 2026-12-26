@@ -206,6 +206,20 @@ clear it at the end.
 - [ ] Download the PDF: the same numbers.
 - [ ] Download the Excel file: it has a **Payouts** tab.
 
+## K2. Partner investments, the hidden main admin and the new look (2.10)
+
+- [ ] Expenses › **Cash from a partner**: add ₹25,000. Profit does not change. More › Partner
+      investments shows it under that partner.
+- [ ] One-time purchase: type *stools*. **Investment** is chosen by itself. Split the payment: each
+      partner gets their own part.
+- [ ] Expenses › **All expenses**: choose a partner. Only what they paid shows, with their part of a
+      split. Tap a kind: the total under the table equals the sum on that kind.
+- [ ] Reports: **Put into the business till now** equals the same table in Partner investments. It is in the PDF too.
+- [ ] Log in as someone else, also as a second Admin: the main admin's name is nowhere (login, People,
+      entries, receipts, Activity log). Main admin: log in with **My name is not here**.
+- [ ] More › your name › **Show me to the others**: now they see you. Switch it off again.
+- [ ] Every form: Save is at the bottom, in the middle, on a phone and on a laptop.
+
 ## L. Updating an existing Sheet to 1.2
 
 - [ ] Back up first (More › Backup › Back up now).

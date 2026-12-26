@@ -74,7 +74,7 @@ function receiptLogo_(r, size) {
 /** "Asha": who made the receipt (blank if not found). */
 function receiptMaker_(r) {
   var u = r.createdBy ? byId_('Users', r.createdBy) : null;
-  return u ? u.name : '';
+  return u && !(isOwner_(u.id) && ownerHidden_()) ? u.name : '';
 }
 
 /**

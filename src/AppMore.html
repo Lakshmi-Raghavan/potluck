@@ -22,9 +22,9 @@
       }
       function link(ico, text, route, sub) { return row(ico, text, sub, function () { go(route); }); }
       var me = A.userById(A.S.me.id) || A.S.me;
-      return h('div', null,
+      return h('div', { class: 'wide more-cols' },
         h('button', { type: 'button', class: 'card me-card', onclick: function () { go('me'); } },
-          A.avatar(me), h('div', { class: 'grow' }, h('b', { text: me.name }), h('span', { class: 'muted small', text: me.photo ? 'Change my photo' : 'Add my photo' })), A.icon('right')),
+          A.avatar(me), h('div', { class: 'grow' }, h('b', { text: me.name }), h('span', { class: 'muted small', text: A.S.me.main ? 'My photo, and who can see me' : me.photo ? 'Change my photo' : 'Add my photo' })), A.icon('right')),
         h('section', { class: 'card' },
           link('receipt', 'Make receipt', 'receipt.new'),
           link('note', 'Receipts history', 'receipts'),
@@ -32,6 +32,7 @@
           link('list', 'Today\'s count', 'count', 'What you made, and what is left to sell'),
           link('calendar', 'Monthly bills', 'bills'),
           link('link', 'Stock usage rules', 'stock.rules'),
+          link('pie', 'Partner investments', 'invest', 'What each partner has put in'),
           link('download', 'Download everything (Excel)', 'download')),
         admin ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Settings (Admin)' })),
           link('store', 'Business details', 'settings.business'),
@@ -41,7 +42,7 @@
             return n ? n + ' waiting for approval' : 'Names, roles, PIN resets';
           })()),
           link('pie', 'Partners & profit share', 'partners'),
-          link('edit', 'Correct old entries', 'fix.payer', 'Change who paid, or how investments are spread'),
+          link('edit', 'Correct old entries', 'fix.payer', 'Who paid, what is an investment, how it is spread'),
           link('store', 'Sales channels and commission', 'channels'),
           link('page', 'Receipt settings', 'settings.receipt'),
           link('cloud', 'Backup', 'backup'),
@@ -395,11 +396,21 @@
   }
 
   A.route('me', {
-    title: 'My photo', tab: 'more', back: 'more', live: true,
+    title: 'My photo and settings', tab: 'more', back: 'more', live: true,
     render: function () {
       var me = A.userById(A.S.me.id) || A.S.me;
       return h('div', null,
         photoBox(me),
+        A.S.me.main ? (function () {
+          var on = h('input', { type: 'checkbox', checked: !!A.S.me.shown });
+          on.addEventListener('change', function () {
+            A.track(A.call('owner.show', { show: on.checked })).then(function (d) { A.S.me.shown = d.shown; A.S.me.hidden = d.hidden; A.toast(d.shown ? 'The others can see you now' : 'The others cannot see you'); A.render(); })
+              .catch(function (e) { on.checked = !on.checked; A.toastError(e); });
+          });
+          return h('section', { class: 'card flat' }, h('label', { class: 'check' }, on, h('span', null, h('b', { text: 'Show me to the others' }), h('br'),
+            h('span', { class: 'muted small', text: A.S.me.hidden ? 'You are the main admin. Now nobody else sees your name: not at login, not in People, not in entries. To log in on a new device, tap "My name is not here" and type your name.'
+              : 'You are the main admin. The others can see your name now' + (A.S.me.shown ? '.' : ', because you are a partner or the only person here.') }))));
+        })() : null,
         h('section', { class: 'card flat' },
           h('h3', { text: 'Where your photo is kept' }),
           h('p', { class: 'small', text: 'It is made small on this phone (128 × 128), then kept in the business Sheet in the owner\'s Google Drive, like everything else in PotLuck. Only people who log in to PotLuck see it. It is not on the login screen and not in the Excel download.' }),
@@ -529,9 +540,9 @@
     title: 'Correct old entries', tab: 'more', back: 'more',
     render: function (p) {
       if (!A.isAdmin()) return adminOnly();
-      function pickList(list, sub) {
+      function pickList(list, sub, off) {
         var all = list.map(function (x) {
-          var box = h('input', { type: 'checkbox', checked: true });
+          var box = h('input', { type: 'checkbox', checked: !off });
           return { x: x, box: box, row: h('label', { class: 'pick-row' }, box, h('span', { class: 'grow' }, h('b', { text: x.title }), h('br'), h('span', { class: 'muted small', text: sub(x) })), h('span', { class: 'num', text: money(x.total) })) };
         });
         return { rows: all.map(function (a) { return a.row; }), chosen: function () { return all.filter(function (a) { return a.box.checked; }).map(function (a) { return a.x; }); } };
@@ -604,14 +615,29 @@
         });
       });
       var set = ones.filter(function (r) { return !fits[r.id]; });
-      var yearCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How investments are spread' })),
-        h('p', { class: 'muted', text: 'Each investment counts as a cost over the months it is useful.' + (start ? ' The business started in ' + A.fmonth(start) + ', so nothing counts before that. If that is wrong, change it in More › Business details.' : '') }),
+      var yearCard = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'How one-time purchases are spread' })),
+        h('p', { class: 'muted', text: 'Each purchase counts as a cost over the months it is useful.' + (start ? ' The business started in ' + A.fmonth(start) + ', so nothing counts before that. If that is wrong, change it in More › Business details.' : '') }),
         !ones.length ? h('p', { class: 'muted', text: 'No one-time purchases yet.' }) : null,
         picks.rows.length ? [h('p', { text: 'These were set by hand, and PotLuck would suggest something else. Leave them if they are right.' }), picks.rows, go2] : null,
         set.length ? [picks.rows.length ? h('h3', { class: 'mt', text: 'The others' }) : null, set.map(function (r) {
           return A.listItem(r.description, span(r) + '. ' + A.LIFE_WORDS[Calc.fitSpread(r, start).group], money(r.amount), function () { go('expense.onetime', { id: r.id, from: A.here() }); });
         }), h('p', { class: 'card-note', text: 'Tap one to change its months.' })] : null);
-      return h('div', null, whoCard, yearCard, h('p', { class: 'muted small', text: 'Every change is written in the Activity log.' }));
+      // ---- 2.10: which purchases are investments
+      var olds = pickList(ones.filter(function (r) { return !r.invest; }).map(function (r) { return { r: r, total: r.amount, title: r.description }; }), function (x) { return A.fdate(x.r.date) + '. Paid by ' + A.paidText(x.r); }, true);
+      var mark = h('button', { class: 'btn primary block big mt', type: 'button', text: 'Count the ticked ones as investments' });
+      mark.addEventListener('click', function () {
+        var sel = olds.chosen();
+        if (!sel.length) return fail('Please tick at least one purchase.');
+        A.busy(mark, true, 'Changing…');
+        A.track(A.call('onetime.invest', { ids: sel.map(function (x) { return x.r.id; }), invest: true })).then(function (d) {
+          A.applyChanges(d.changes); A.toast(many(sel.length) + ' now an investment'); go('fix.payer', { from: p.from }, { replace: true });
+        }).catch(function (e) { A.busy(mark, false); A.toastError(e); });
+      });
+      var already = ones.length - olds.rows.length;
+      var investCard = ones.length ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'What is an investment' })),
+        h('p', { class: 'muted', text: 'Things that stay in the business, like stools, decoration or renovation, count as the investment of whoever paid. ' + many(already) + (already === 1 ? ' is' : ' are') + ' marked already. To undo one, open it and choose Expense.' }),
+        olds.rows.length ? [olds.rows, mark] : null) : null;
+      return h('div', null, whoCard, investCard, yearCard, h('p', { class: 'muted small', text: 'Every change is written in the Activity log.' }));
     }
   });
 
@@ -623,11 +649,12 @@
       var D = {
         mode: A.S.settings.shareMode || 'equal',
         list: A.partners().map(function (p) {
-          return { id: p.id, name: p.name, userId: p.userId || '', invested: p.invested || '', joinedOn: p.joinedOn || '', sharePct: p.sharePct || '' };
+          return { id: p.id, name: p.name, userId: p.userId || '', invested: '', joinedOn: p.joinedOn || '', sharePct: p.sharePct || '' };
         })
       };
       var root = h('div');
-      var month = A.today().slice(0, 7);
+      var month = A.today().slice(0, 7), putBy = {};
+      A.putRows().forEach(function (x) { putBy[x.key] = x.invested; });
 
       function adminIsPartner() { return D.list.some(function (x) { return x.userId === A.S.me.id; }); }
       function draw() {
@@ -651,7 +678,7 @@
         function drawPreview() {
           A.clear(preview);
           var draft = D.list.filter(function (x) { return x.name.trim(); }).map(function (x, i) {
-            return { id: x.id || 'new' + i, name: x.name.trim(), userId: x.userId, invested: A.parseNum(x.invested) || 0, sharePct: A.parseNum(x.sharePct) || 0, active: true };
+            return { id: x.id || 'new' + i, name: x.name.trim(), userId: x.userId, brought: x.id ? 0 : A.parseNum(x.invested) || 0, sharePct: A.parseNum(x.sharePct) || 0, active: true };
           });
           var r = Calc.rangeReport(A.calcData(), month + '-01', A.today(), draft, D.mode, A.ledger());
           A.add(preview, [
@@ -666,10 +693,10 @@
         A.add(root, [
           A.partnerAsk(),
           h('p', { class: 'muted', text: 'Partners share the profit. They are separate from logins: a partner may have no login, and a login does not have to be a partner.' }),
-          h('label', { class: 'check' }, adminBox, h('span', null, h('b', { text: 'Admin is also a partner' }), h('br'), h('span', { class: 'muted small', text: 'You (' + A.S.me.name + ') get a share of the profit too.' }))),
+          h('label', { class: 'check' }, adminBox, h('span', null, h('b', { text: 'I am also a partner' }), h('br'), h('span', { class: 'muted small', text: 'You (' + A.S.me.name + ') get a share of the profit too.' }))),
           h('h2', { class: 'mt', text: 'How is the profit shared?' }),
           A.seg([{ value: 'equal', label: 'Equal' }, { value: 'custom', label: 'Custom %' }, { value: 'invested', label: 'By investment' }], D.mode, function (v) { D.mode = v; draw(); }),
-          h('p', { class: 'muted small mt', text: D.mode === 'equal' ? 'Everyone gets the same part.' : D.mode === 'custom' ? 'Type each partner\'s %. They must add up to 100%.' : 'Each partner\'s % comes from how much they put in.' }),
+          h('p', { class: 'muted small mt', text: D.mode === 'equal' ? 'Everyone gets the same part.' : D.mode === 'custom' ? 'Type each partner\'s %. They must add up to 100%.' : 'Each partner\'s % comes from what they invested: cash brought in and things bought that stay.' }),
           D.list.map(function (x, i) {
             var name = A.textInput(x.name, { maxlength: 60, class: 'partner-name', 'aria-label': 'Partner ' + (i + 1) + ' name' });
             name.addEventListener('input', function () { x.name = name.value; drawPreview(); });
@@ -686,15 +713,13 @@
             joined.addEventListener('change', function () { x.joinedOn = joined.value; });
             var pct = A.moneyInput(x.sharePct, { placeholder: '%' });
             pct.addEventListener('input', function () { x.sharePct = pct.value; refresh(); });
-            var invested = A.parseNum(x.invested) || 0;
-            var totalInv = D.list.reduce(function (a, y) { return a + (A.parseNum(y.invested) || 0); }, 0);
             return h('div', { class: 'partner-box' },
               h('div', { class: 'between' }, h('b', { text: 'Partner ' + (i + 1) }),
                 h('button', { class: 'btn ghost', type: 'button', text: 'Remove', onclick: function () { D.list.splice(i, 1); draw(); } })),
               A.field('Name', name),
               A.field('Linked login (optional)', login),
               h('div', { class: 'inline-fields wrap' },
-                A.field('Amount invested ₹', inv, D.mode === 'invested' && totalInv > 0 ? 'That is ' + Calc.round2(100 * invested / totalInv) + '% of all money put in.' : null),
+                x.id ? h('div', { class: 'field' }, h('div', { class: 'label', text: 'Invested so far' }), h('button', { class: 'btn', type: 'button', text: money(putBy[A.payerKey(x.id)] || 0), onclick: function () { go('invest', { from: A.here() }); } })) : A.field('Cash brought in ₹', inv),
                 A.field('Date joined', joined)),
               D.mode === 'custom' ? A.field('Share %', pct) : null);
           }),
@@ -713,7 +738,7 @@
             if (list.some(function (x) { return isNaN(x.invested) || (D.mode === 'custom' && isNaN(x.sharePct)); })) return fail('Please check the numbers.');
             if (D.mode === 'custom' && list.length && !Calc.sharesValid(list)) return fail('The shares must add up to exactly 100%.');
             A.track(A.call('partners.save', { mode: D.mode, partners: list })).then(function (d) {
-              A.S.tables.Partners = d.partners; A.S.settings = d.settings; A.S.version++;
+              A.S.tables.Partners = d.partners; A.S.settings = d.settings; A.applyChanges(d.changes);
               var gs = A.S.settings.gettingStarted || {};
               if (!gs.shares) A.call('settings.save', { gettingStarted: { shares: true } }).catch(function () { /* only a tick */ });
               A.S.settings.gettingStarted = Object.assign({}, gs, { shares: true });
@@ -884,11 +909,12 @@
   var TABLE_NAMES = {
     Sales: 'Sale', OtherIncome: 'Other income', Expenses: 'Expense', BillTemplates: 'Monthly bill', Bills: 'Bill (one month)',
     StockItems: 'Stock item', StockPurchases: 'Stock purchase', StockAdjust: 'Stock adjustment', UsageRules: 'Usage rule',
-    MenuItems: 'Menu item', Channels: 'Channel', Receipts: 'Receipt'
+    MenuItems: 'Menu item', Channels: 'Channel', Receipts: 'Receipt', Capital: 'Cash brought in', Partners: 'Partner', Users: 'Person'
   };
   function describe(t, r) {
     if (t === 'Sales') return (r.itemName || '') + ' × ' + A.qty(r.qty) + ' on ' + fdate(r.date);
     if (t === 'Expenses' || t === 'OtherIncome') return (r.description || '') + ', ' + money(r.amount) + ' on ' + fdate(r.date);
+    if (t === 'Capital') return A.payerName(r.partnerId) + ', ' + money(r.amount) + ' on ' + fdate(r.date);
     if (t === 'StockPurchases') return A.qty(r.qty) + ' for ' + money(r.totalCost) + ' on ' + fdate(r.date);
     if (t === 'StockAdjust') return A.qty(r.qty) + ' (' + (r.reason || '') + ') on ' + fdate(r.date);
     if (t === 'Bills') return (r.name || '') + ' for ' + A.fmonth(r.month) + ', ' + money(r.amount);

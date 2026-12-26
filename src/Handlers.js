@@ -77,6 +77,26 @@ function fitSpreads_(user, pick) {
 }
 function payerKey_(id) { return Calc.payerKey(id, Db.rows('Partners'), Db.rows('Users')); }
 
+/**
+ * 2.10: the main admin: the login made when PotLuck was set up. They manage the app and may have no part in the
+ * business, so nobody else sees them: not in the login list, People, entries or the activity log. They show once they
+ * are a partner, or when they allow it (More › My photo and settings).
+ */
+function owner_() { var u = Db.rows('Users')[0]; return u && u.role === 'Admin' && u.active ? u : null; }
+function isOwner_(id) { var o = owner_(); return !!o && o.id === id; }
+function ownerHidden_() {
+  var o = owner_();
+  if (!o || getSetting_('ownerShown', false)) return false;
+  if (!Db.rows('Users').some(function (u) { return u.active && u.id !== o.id; })) return false; // nobody to hide from
+  return !Db.rows('Partners').some(function (p) { return !p.deleted && p.active && p.userId === o.id; });
+}
+/** May this person know about that login? */
+function canSee_(viewer, id) { return !isOwner_(id) || !ownerHidden_() || !!(viewer && viewer.id === id); }
+function person_(id, viewer) { var u = byId_('Users', id); return u && canSee_(viewer, u.id) ? u : null; }
+
+/** The main admin's own login is changed only by themselves. */
+function notOwner_(u, viewer) { if (isOwner_(u.id) && viewer.id !== u.id) throw userError_('Only ' + u.name + ' can change this login.', 'forbidden'); }
+
 /** Audit lines are collected and written in one go when the lock is released. */
 var AUDIT_BUFFER_ = [];
 function auditLater_(user, action, table, id, oldVal, newVal) {
@@ -199,7 +219,7 @@ var EDIT_RULES_ = {
     }
   },
   Expenses: {
-    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy', 'paidSplit', 'spreadFrom'],
+    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy', 'paidSplit', 'spreadFrom', 'invest'],
     check: function (r) {
       if (r.kind !== 'everyday' && r.kind !== 'onetime') throw userError_('Unknown expense type.');
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
@@ -210,9 +230,19 @@ var EDIT_RULES_ = {
       if (r.kind === 'everyday') m = 1;
       if (m < 0 || m > 120) throw userError_('Spread over 1 to 120 months.');
       r.months = m;
+      r.invest = r.kind === 'onetime' && r.invest === true;
       if (r.kind === 'everyday' || !m || !r.spreadFrom) r.spreadFrom = '';
       else if (!Calc.isMonth(r.spreadFrom)) throw userError_('Please choose the first month again.');
       checkPaid_(r, r.amount);
+    }
+  },
+  Capital: {
+    admin: true, fields: ['date', 'partnerId', 'amount', 'note'],
+    check: function (r) {
+      var x = byId_('Partners', r.partnerId);
+      if (!x || x.deleted) throw userError_('Please choose the partner.');
+      if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
+      r.amount = money_(r.amount, 'the amount');
     }
   },
   BillTemplates: {
@@ -428,8 +458,8 @@ function snapshot_(user) {
   DATA_TABLES.forEach(function (t) { tables[t] = liveRows_(t).map(clean_); });
   var isAdmin = user.role === 'Admin';
   return {
-    me: publicUser_(user, false),
-    users: usersPayload_(isAdmin),
+    me: Object.assign(publicUser_(user, false), isOwner_(user.id) ? { main: true, shown: !!getSetting_('ownerShown', false), hidden: ownerHidden_() } : {}),
+    users: usersPayload_(isAdmin, user),
     settings: appSettings_(),
     tables: tables,
     today: Calc.todayISO(),
@@ -438,13 +468,13 @@ function snapshot_(user) {
 }
 
 /** People for the app. Rejected join requests are left out; waiting ones are shown to the Admin only. */
-function usersPayload_(isAdmin) {
+function usersPayload_(isAdmin, viewer) {
   var devices = {};
   if (isAdmin) {
     var t = Date.now();
     Db.rows('Sessions').forEach(function (x) { if (x.expiresAt > t) devices[x.userId] = (devices[x.userId] || 0) + 1; });
   }
-  return Db.rows('Users').filter(function (u) { return u.status !== 'rejected' && (isAdmin || u.status !== 'pending'); })
+  return Db.rows('Users').filter(function (u) { return canSee_(viewer, u.id) && u.status !== 'rejected' && (isAdmin || u.status !== 'pending'); })
     .map(function (u) { return publicUser_(u, isAdmin, devices); });
 }
 
@@ -558,20 +588,33 @@ function defineCoreHandlers_() {
     var b = getSetting_('business', {});
     return {
       businessName: b.name || '', logo: imageInfo_(logoMeta_()), joining: joiningOn_(),
-      users: Db.rows('Users').filter(function (u) { return u.active; }).map(function (u) { return { id: u.id, name: u.name }; })
+      users: Db.rows('Users').filter(function (u) { return u.active && canSee_(null, u.id); }).map(function (u) { return { id: u.id, name: u.name }; }),
+      byName: ownerHidden_() // someone is not in the list: they type their name
     };
   });
 
   handler_('login', { open: true }, function (p) {
     return withLock_(function () {
-      var token = Auth.login(String(p.userId || ''), String(p.pin || ''));
-      return { token: token };
+      if (!p.name) return { token: Auth.login(String(p.userId || ''), String(p.pin || '')) };
+      var name = cleanText_(p.name, 60).toLowerCase();
+      var u = Db.rows('Users').filter(function (x) { return x.active && x.name.toLowerCase() === name; })[0];
+      try { return { token: Auth.login(u ? u.id : '', String(p.pin || '')) }; }
+      catch (e) { if (e.code === 'locked' || !e.userMessage) throw e; throw userError_('That name and PIN do not match. Please try again.', 'badpin'); }
     });
   });
 
   handler_('logout', {}, function (p, ctx) {
     withLock_(function () { Auth.logout(ctx.token); });
     return true;
+  });
+
+  // The main admin decides whether the others see them.
+  handler_('owner.show', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      if (!isOwner_(ctx.user.id)) throw userError_('Only the main admin can change this.', 'forbidden');
+      setSetting_('ownerShown', p.show === true);
+      return { shown: p.show === true, hidden: ownerHidden_() };
+    });
   });
 
   handler_('snapshot', {}, function (p, ctx) { return snapshot_(ctx.user); });
@@ -849,11 +892,12 @@ function defineCoreHandlers_() {
       if (clash.length) throw userError_('Someone already has that name.');
       var role = p.role === 'Admin' ? 'Admin' : 'Member';
       var now = Auth.stamp();
-      var u = p.id ? byId_('Users', p.id) : null;
+      var u = p.id ? person_(p.id, ctx.user) : null;
       var old = u ? clean_(u) : null;
       var revoke = false;
       // 2.0: people join with the join code and choose their own PIN. The Admin never sets one.
       if (!u || u.status === 'pending' || u.status === 'rejected') throw userError_('New people join with the join code (More › Invite people).');
+      notOwner_(u, ctx.user);
       u.name = name; u.role = role;
       if (u.active && p.active === false) revoke = true;
       u.active = p.active !== false;
@@ -865,7 +909,7 @@ function defineCoreHandlers_() {
       if (revoke && u.id !== ctx.user.id) Auth.revokeUser(u.id);
       auditLater_(ctx.user, old ? 'edit' : 'create', 'Users', u.id, userForAudit_(old), userForAudit_(u));
       flushAudit_();
-      return { users: usersPayload_(true) };
+      return { users: usersPayload_(true, ctx.user) };
     });
   });
 
@@ -875,7 +919,7 @@ function defineCoreHandlers_() {
       var id = validId_(p.userId);
       if (!id) throw userError_('Person not found.');
       if (id !== ctx.user.id && ctx.user.role !== 'Admin') throw userError_('Only the Admin can change someone else\'s photo.');
-      var u = byId_('Users', id);
+      var u = person_(id, ctx.user);
       if (!u) throw userError_('Person not found.');
       var photo = String(p.photo || '');
       if (photo && (photo.length > PHOTO_MAX_ || !PHOTO_RE_.test(photo))) throw userError_('That photo could not be used. Please try another one.');
@@ -884,19 +928,19 @@ function defineCoreHandlers_() {
       Db.update('Users', [u]);
       auditLater_(ctx.user, photo ? (had ? 'edit' : 'create') : 'delete', 'Users', u.id, { photo: had ? '(photo)' : '' }, { photo: photo ? '(photo)' : '' });
       flushAudit_();
-      return { users: usersPayload_(ctx.user.role === 'Admin') };
+      return { users: usersPayload_(ctx.user.role === 'Admin', ctx.user) };
     });
   });
 
   handler_('users.unlock', { admin: true }, function (p, ctx) {
     return withLock_(function () {
-      var u = byId_('Users', p.id);
+      var u = person_(p.id, ctx.user);
       if (!u) throw userError_('Person not found.');
       u.failedCount = 0; u.lockedUntil = 0;
       Db.update('Users', [u]);
       auditLater_(ctx.user, 'unlock', 'Users', u.id, null, null);
       flushAudit_();
-      return { users: usersPayload_(true) };
+      return { users: usersPayload_(true, ctx.user) };
     });
   });
 
@@ -906,7 +950,7 @@ function defineCoreHandlers_() {
    */
   handler_('partners.login', { admin: true }, function (p, ctx) {
     return withLock_(function () {
-      var u = byId_('Users', p.userId), all = liveRows_('Partners'), on = all.filter(function (r) { return r.active; });
+      var u = person_(p.userId, ctx.user), all = liveRows_('Partners'), on = all.filter(function (r) { return r.active; });
       if (!u || !u.active) throw userError_('This person was not found.');
       if (on.some(function (r) { return r.userId === u.id; })) throw userError_(u.name + ' is already a partner.');
       if (p.partner !== true) {
@@ -955,11 +999,12 @@ function defineCoreHandlers_() {
         var pct = x.sharePct === '' || x.sharePct === null || x.sharePct === undefined ? 0 : num_(x.sharePct);
         if (mode === 'custom' && (isNaN(pct) || pct < 0 || pct > 100)) throw userError_('Please check the % for ' + name + '.');
         var joinedOn = /^\d{4}-\d{2}-\d{2}$/.test(String(x.joinedOn || '')) ? x.joinedOn : '';
-        return { id: validId_(x.id) || '', name: name, userId: userId || '', invested: Calc.round2(invested), joinedOn: joinedOn,
+        return { id: validId_(x.id) || '', name: name, userId: userId || '', invested: 0, brought: validId_(x.id) ? 0 : Calc.round2(invested), joinedOn: joinedOn,
           sharePct: isNaN(pct) ? 0 : Math.round(pct * 100) / 100, sortOrder: i, active: true };
       });
       if (mode === 'custom' && clean.length && !Calc.sharesValid(clean)) throw userError_('The shares must add up to exactly 100%.');
-      if (mode === 'invested' && clean.length && !clean.some(function (x) { return x.invested > 0; })) throw userError_('Please enter how much each partner invested.');
+      if (mode === 'invested' && clean.length && !clean.some(function (x) { return x.brought > 0; }) &&
+          !Calc.withInvested(Object.assign(calcData_(), { users: users }), clean).some(function (x) { return x.invested > 0; })) throw userError_('Nobody has invested yet. Add it in More › Partner investments first.');
       var old = liveRows_('Partners').filter(function (r) { return r.active; }).map(clean_);
       var now = Auth.stamp(), changedOld = [], added = [];
       var existing = Db.rows('Partners');
@@ -980,11 +1025,16 @@ function defineCoreHandlers_() {
       });
       if (changedOld.length) Db.update('Partners', changedOld);
       if (added.length) Db.insert('Partners', added);
+      // 2.10: cash a new partner brings in is an entry of its own
+      var cash = added.filter(function (x) { return x.brought > 0; }).map(function (x) {
+        return { id: Auth.randomId(), date: x.joinedOn || Calc.todayISO(), partnerId: x.id, amount: x.brought, note: '', createdBy: ctx.user.id, createdAt: now, updatedBy: '', updatedAt: '', deleted: false, isSample: false };
+      });
+      if (cash.length) { Db.insert('Capital', cash); cash.forEach(function (c) { auditLater_(ctx.user, 'create', 'Capital', c.id, null, clean_(c)); }); }
       var oldMode = getSetting_('shareMode', 'equal');
       setSetting_('shareMode', mode);
       auditLater_(ctx.user, 'edit', 'Partners', 'shares', { mode: oldMode, partners: old }, { mode: mode, partners: clean });
       flushAudit_();
-      return { partners: liveRows_('Partners').map(clean_), settings: appSettings_() };
+      return { partners: liveRows_('Partners').map(clean_), settings: appSettings_(), changes: { Capital: cash.map(clean_) } };
     });
   });
 
@@ -1017,6 +1067,26 @@ function defineCoreHandlers_() {
       });
       flushAudit_();
       return { changes: changes, count: n };
+    });
+  });
+
+  /** 2.10: count one-time purchases as an investment, or not: { ids, invest }. */
+  handler_('onetime.invest', { admin: true }, function (p, ctx) {
+    return withLock_(function () {
+      var want = {}, now = Auth.stamp(), on = p.invest === true, start = Calc.businessStart(getSetting_('business', {}), Db.rows('Sales'));
+      (p.ids || []).forEach(function (id) { want[id] = true; });
+      var upd = liveRows_('Expenses').filter(function (r) { return want[r.id] && r.kind === 'onetime' && !!r.invest !== on; });
+      upd.forEach(function (r) {
+        var old = clean_(r);
+        var before = Calc.fitSpread(r, start), own = r.months === before.months && (r.spreadFrom || '') === before.from;
+        r.invest = on;
+        if (own) { var f = Calc.fitSpread(r, start); r.months = f.months; r.spreadFrom = f.from; } // it had PotLuck's own spread, so it keeps following it
+        r.updatedBy = ctx.user.id; r.updatedAt = now;
+        auditLater_(ctx.user, 'edit', 'Expenses', r.id, old, clean_(r));
+      });
+      Db.update('Expenses', upd);
+      flushAudit_();
+      return { changes: { Expenses: upd.map(clean_) } };
     });
   });
 
@@ -1080,14 +1150,16 @@ function defineCoreHandlers_() {
       setSetting_('shareMode', mode);
       auditLater_(ctx.user, 'edit', 'Settings', 'shares', { mode: old }, { mode: mode, shares: p.shares || null });
       flushAudit_();
-      return { users: usersPayload_(true), settings: appSettings_() };
+      return { users: usersPayload_(true, ctx.user), settings: appSettings_() };
     });
   });
 
-  handler_('audit.list', { admin: true }, function (p) {
+  handler_('audit.list', { admin: true }, function (p, ctx) {
     var rows = Db.rows('Audit');
     var limit = Math.min(Math.max(Number(p.limit) || 100, 1), 500);
-    return rows.slice(-limit).reverse().map(clean_);
+    var hide = !canSee_(ctx.user, (owner_() || {}).id);
+    if (hide) rows = rows.filter(function (r) { return !(r.table === 'Users' && isOwner_(r.recordId)); });
+    return rows.slice(-limit).reverse().map(function (r) { return Object.assign(clean_(r), hide && isOwner_(r.userId) ? { userName: 'Admin' } : {}); });
   });
 
   handler_('deleted.list', { admin: true }, function () {

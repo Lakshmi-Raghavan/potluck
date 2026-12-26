@@ -357,6 +357,14 @@ A business set up earlier gets them by
 [updating by hand](#3-updating-to-a-new-version) for now; **PotLuck › Update PotLuck** in the
 Sheet will bring them with the next release. The apps you installed stay the same.
 
+- **What each partner put in.** Cash a partner brings (**Expenses › Cash from a partner**) and things
+  bought that stay in the business (choose **Investment** on a one-time purchase) are that partner's
+  investment. Reports and **More › Partner investments** show it for each partner, with the expenses they paid.
+- **Entries by who really paid**, and by kind, with the sums: everyday, monthly bills, packing,
+  one-time spread over months, one-time investment and cash brought in.
+- **The main admin stays out of sight.** Whoever set PotLuck up is not shown to anyone else unless they
+  are a partner or switch it on in **More**, on their own name.
+- **More colour, and one place for Save**: bottom middle on every form, on a phone and a laptop.
 - **One amount from apps.** Type only what Swiggy or Zomato paid, on the day it came. The old
   statement with commission, tax and fees is gone. Old statements still count, as what reached the bank.
 - **One money report for any dates**, with the partner shares at the top and a PDF.
@@ -641,11 +649,11 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   example 2% for a card machine). Each line keeps the price and fee it was
   saved with, so changing a price later never changes old sales.
 - **Profit or loss**, for any dates = direct sales + money from apps + other income
-  − everyday expenses − packing used − monthly bills − investments. The Home page and
+  − everyday expenses − packing used − monthly bills − one-time purchases. The Home page and
   the reports use the same sum.
-- **Bills and investments are shared by days.** They belong to a month, and each day of
+- **Bills and one-time purchases are shared by days.** They belong to a month, and each day of
   that month carries an equal part. Days always add up exactly to weeks and months.
-- **Investments (one-time purchases)** count over the months they are useful. PotLuck
+- **One-time purchases** count over the months they are useful. PotLuck
   suggests this from the name, and you can always choose something else:
   - machines, furniture, fittings: 36 months; vessels and tools: 24 months; licences and
     insurance: 12 months. These run on into the next financial years.
@@ -655,6 +663,11 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   - They start in the purchase month, or the month the business started if that is later
     (More › Business details, or the month of the first sale). The last month takes any
     paisa left over from rounding.
+- **A partner's investment (capital)** = cash they brought in + one-time purchases marked
+  *Investment* that they paid for (their own part, if it was split). Cash brought in is never
+  income. Something bought as an investment is still an asset that wears out, so its cost is
+  spread over its months like any other purchase. **Put into the business till now** = investment +
+  every other expense the partner paid from their own pocket. What the business cash paid is nobody's.
 - **Packing stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,
   then use from sales, then adjustments. Running balances are never stored, so
@@ -686,8 +699,7 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   themselves. Nothing is estimated. Statements typed before 2.9 count as the amount that
   reached the bank, on the payout date.
 - **Partner shares**: equal by default, custom percentages that must add up
-  to 100%, or by amount invested (each partner's money put in ÷ all money put
-  in). Only partners share; a login is not a partner unless it is on the
+  to 100%, or by amount invested (each partner's investment ÷ all partners' investment). Only partners share; a login is not a partner unless it is on the
   partners list. The Admin is asked about each login that is not on it (on Home and
   in Reports). Any paisa left over goes to the last partner, so shares add up
   exactly. A loss is shared the same way.
@@ -845,6 +857,11 @@ The smaller decisions behind PotLuck, and why. Each can be changed.
     The copy belongs to that login and is wiped on logging out or when the login ends.
 50. **Food taken home is never a sale.** It has its own report, so it cannot change the
     profit or anyone's share.
+51. **The first login is the main admin**, and only they can change that login. Other Admins can do
+    everything else. If hidden, they log in with **My name is not here** and type their name.
+52. **An update marks investments once**: older one-time purchases whose name says they stay
+    (stove, stools, vessels, decoration, deposits) count as the investment of whoever paid. Change any of them
+    by opening it, or in More › Correct old entries.
 
 </details>
 

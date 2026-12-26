@@ -305,23 +305,24 @@ function CalcFactory() {
     ['deposit', /deposit|refundable|caution money|\b(rent|shop|house|room|building|lease)\b.*\badvance|advance\b.*\b(rent|shop|house|room|building|lease)\b/],
     ['used', /\b(cover|bag|sticker|label)s?$|\bpaper\b|disposable|recharge|refill|repair|servic|\bleaf|\bleaves/],
     ['yearly', /fssai|licen[cs]e|registration|permit|certificate|insurance|subscription|domain|website|hosting|software|membership/],
-    ['machine', /stove|burner|grinder|mixer|mixie|blender|fridge|refrigerat|freezer|oven|microwave|induction|steamer|boiler|cooker|chimney|exhaust|\bfans?\b|\blights?\b|machine|motor|\bpump|purifier|heater|\bscales?\b|weighing|printer|\bphone|\bmobile|laptop|computer|\btablet|camera|cctv|\btv\b|inverter|battery|generator|furniture|\btables?\b|\bchairs?\b|\bracks?\b|\bshel(f|ves)\b|cupboard|trolley|\bcart\b|board\b|vehicle|scooter|\bbike|\bcycle|electrical|wiring|plumbing|carpent|interior|painting|\btiles\b|renovat|gas connection/],
+    ['machine', /stove|burner|grinder|mixer|mixie|blender|fridge|refrigerat|freezer|oven|microwave|induction|steamer|boiler|cooker|chimney|exhaust|\bfans?\b|\blights?\b|machine|motor|\bpump|purifier|heater|\bscales?\b|weighing|printer|\bphone|\bmobile|laptop|computer|\btablet|camera|cctv|\btv\b|inverter|battery|generator|furniture|\btables?\b|\bchairs?\b|\bracks?\b|\bshel(f|ves)\b|cupboard|trolley|\bcart\b|board\b|vehicle|scooter|\bbike|\bcycle|electrical|wiring|plumbing|carpent|interior|painting|\btiles\b|renovat|gas connection|\bstools?\b|\bbench|decorat|\bdecor\b|curtain|partition|flooring|fittings?\b|\bsofa|\bmirror|\bclock/],
     ['tools', /utensil|vessel|\bplates?\b|spoon|ladle|\bkni(fe|ves)\b|cutter|\bpans?\b|kadh?ai|\bta[wv]a|\bpots?\b|bowl|\btrays?\b|bucket|\bdrums?\b|\btins?\b|steel|stainless|alumini?um|brass|tiffin|casserole|hot ?box|flask|\bmou?lds?\b|strainer|peeler|\bcrates?\b|basket|chopp|lighter/]
   ];
-  var LIFE_MONTHS = { yearly: 12, tools: 24, machine: 36 }, SMALL_PURCHASE = 2000;
+  var LIFE_MONTHS = { yearly: 12, tools: 24, machine: 36, asset: 36 }, SMALL_PURCHASE = 2000;
   /**
    * 2.9: the fitting spread for a one-time purchase: { from, months, group }. Things that last are counted from the
    * month they were bought (or the business started, if later) and run on into the next financial years.
    */
   function fitSpread(e, start) {
     var name = String(e.description || '').trim().toLowerCase(), hit = LIFE.filter(function (l) { return l[1].test(name); })[0];
-    var group = hit ? hit[0] : 'other';
-    if (group === 'deposit') return { from: '', months: 0, group: group };
-    if ((group === 'tools' || group === 'machine') && num(e.amount) < SMALL_PURCHASE) group = 'small';
+    var group = hit ? hit[0] : 'other', asset = group === 'deposit' || group === 'tools' || group === 'machine'; // 2.10: it stays in the business
+    if (group === 'deposit') return { from: '', months: 0, group: group, asset: asset };
+    if (e.invest && group === 'other') group = 'asset'; // 2.10: marked as an investment: it stays, so 3 years
+    if ((group === 'tools' || group === 'machine' || group === 'asset') && num(e.amount) < SMALL_PURCHASE) group = 'small';
     var y = yearSpread(e.date, start), m = LIFE_MONTHS[group];
-    if (!m) return { from: y.from, months: y.months, group: group };
+    if (!m) return { from: y.from, months: y.months, group: group, asset: asset };
     var bought = monthOf(e.date);
-    return { from: isMonth(start) && start > bought ? start : bought, months: m, group: group };
+    return { from: isMonth(start) && start > bought ? start : bought, months: m, group: group, asset: asset };
   }
   /** 2.8: who paid an entry, and how much each: [{ id, amount }]. */
   function paidParts(r, total) {
@@ -340,6 +341,55 @@ function CalcFactory() {
     var u = (users || []).filter(function (x) { return x.id === id; })[0];
     var same = u && list.filter(function (x) { return x.active !== false && !x.userId && String(x.name).trim().toLowerCase() === String(u.name).trim().toLowerCase(); })[0];
     return same ? same.id : id;
+  }
+  /*
+   * 2.10: money each partner has put into the business (their capital), in five parts:
+   *   cash    money brought in as one amount (the Capital table)
+   *   assets  one-time purchases marked as an investment, paid from their own pocket
+   *   spread, everyday, bills, packing   other things they paid for
+   * invested = cash + assets. expenses = the rest. What the business cash paid is nobody's.
+   * This never changes profit: an asset's wear is a cost month by month (see spreadOf), cash brought in is not income.
+   */
+  var PUT_KINDS = ['cash', 'assets', 'spread', 'everyday', 'bills', 'packing'];
+  /** Every payment and every amount brought in: [{ table, r, kind, date, total }]. */
+  function moneyOut(data) {
+    var out = [];
+    live(data.capital).forEach(function (r) { out.push({ table: 'Capital', r: r, kind: 'cash', date: r.date, total: num(r.amount) }); });
+    live(data.expenses).forEach(function (r) { out.push({ table: 'Expenses', r: r, kind: r.kind !== 'onetime' ? 'everyday' : r.invest ? 'assets' : 'spread', date: r.date, total: num(r.amount) }); });
+    live(data.bills).forEach(function (r) { out.push({ table: 'Bills', r: r, kind: 'bills', date: r.month + '-01', total: num(r.amount) }); });
+    live(data.stockPurchases).forEach(function (r) { out.push({ table: 'StockPurchases', r: r, kind: 'packing', date: r.date, total: num(r.totalCost) }); });
+    return out;
+  }
+  /** Who put it in, and how much each. */
+  function putParts(x) { return x.table === 'Capital' ? [{ id: x.r.partnerId, amount: x.total }] : paidParts(x.r, x.total); }
+  /** Up to a date: one row for each partner, then anyone else who paid. Row: { key, partner, cash … packing, invested, expenses, total }. */
+  function partnerMoney(data, partners, users, to) {
+    var by = {}, order = [];
+    function row(k, p) {
+      if (!by[k]) { by[k] = { key: k, partner: p || null, paise: {} }; PUT_KINDS.forEach(function (x) { by[k].paise[x] = 0; }); order.push(k); }
+      return by[k];
+    }
+    live(partners).filter(function (p) { return p.active !== false; }).forEach(function (p) { row(p.userId || p.id, p); });
+    moneyOut(data).forEach(function (x) {
+      if (to && x.date > to) return;
+      putParts(x).forEach(function (q) {
+        var k = payerKey(q.id, partners, users);
+        if (!k || k === 'cash') return;
+        row(k, live(partners).filter(function (p) { return p.id === k || p.userId === k; })[0]).paise[x.kind] += toPaise(q.amount);
+      });
+    });
+    return order.map(function (k) {
+      var b = by[k], o = { key: k, partner: b.partner }, ex = 0;
+      PUT_KINDS.forEach(function (x) { o[x] = fromPaise(b.paise[x]); if (x !== 'cash' && x !== 'assets') ex += b.paise[x]; });
+      o.invested = fromPaise(b.paise.cash + b.paise.assets); o.expenses = fromPaise(ex); o.total = fromPaise(b.paise.cash + b.paise.assets + ex);
+      return o;
+    });
+  }
+  /** The partners with `invested` worked out, for sharing profit by investment. */
+  function withInvested(data, partners) {
+    var by = {};
+    partnerMoney(data, partners, data.users).forEach(function (x) { by[x.key] = x.invested; });
+    return (partners || []).map(function (p) { return Object.assign({}, p, { invested: round2((by[p.userId || p.id] || 0) + num(p.brought)) }); });
   }
   /** One-time purchase charges that fall in a month. */
   function oneTimeCharges(expenses, month) {
@@ -723,7 +773,7 @@ function CalcFactory() {
       everydayGroups: Object.keys(by).map(function (k) { return { name: by[k].name, count: by[k].count, amount: fromPaise(by[k].paise) }; }).sort(function (p, q) { return q.amount - p.amount; }),
       packing: packingUsed(ledger, from, to), bills: mc.bills, oneTime: mc.oneTime, profit: t.profit,
       beforeMonthly: fromPaise(toPaise(t.profit) + toPaise(t.bills) + toPaise(t.oneTime)),
-      shares: partnerShares(t.profit, partners || [], shareMode), parts: parts, byMonth: byMonth,
+      shares: partnerShares(t.profit, shareMode === 'invested' ? withInvested(data, partners) : partners || [], shareMode), parts: parts, byMonth: byMonth,
       invested: investedSoFar(data, to), closingStock: closing, closingValue: fromPaise(closing.reduce(function (n, s) { return n + toPaise(s.value); }, 0))
     };
   }
@@ -892,7 +942,7 @@ function CalcFactory() {
     missingBills: missingBills, orphanBills: orphanBills, live: live,
     stockLedger: stockLedger, stockAt: stockAt, packingUsed: packingUsed,
     salesSummary: salesSummary, dayReport: dayReport,
-    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, isDeposit: isDeposit, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
+    appAmount: appAmount, appDate: appDate, appMoney: appMoney, moneyLines: moneyLines, moneyOut: moneyOut, putParts: putParts, partnerMoney: partnerMoney, withInvested: withInvested, PUT_KINDS: PUT_KINDS, isDeposit: isDeposit, fitSpread: fitSpread, rangeReport: rangeReport, rangeTotals: rangeTotals,
     salesMoney: salesMoney, daysBetween: daysBetween, monthReport: monthReport,
     partnerShares: partnerShares, sharesValid: sharesValid, sharesLeft: sharesLeft,
     isPlatform: isPlatform, receiptTotals: receiptTotals, cashChange: cashChange, offerText: offerText, receiptNumber: receiptNumber, amountInWords: amountInWords
