@@ -224,7 +224,7 @@ var EDIT_RULES_ = {
     }
   },
   Expenses: {
-    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy', 'paidSplit', 'spreadFrom', 'invest'],
+    fields: ['date', 'kind', 'description', 'amount', 'months', 'paidBy', 'paidSplit', 'spreadFrom', 'invest', 'note'],
     check: function (r) {
       if (r.kind !== 'everyday' && r.kind !== 'onetime') throw userError_('Unknown expense type.');
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');

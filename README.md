@@ -239,6 +239,8 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 
 ### Spending
 
+- **Notes.** Every expense has a Notes box, for what was in "Vegetables" or "Grocery" that day. The notes show in the
+  lists, and Search finds them.
 - **Everyday expenses** count on that day. **Monthly bills** like rent are added every month
   by themselves.
 - **Wallet.** The top of the app always shows the business's own money: sales, app money and the cash partners
@@ -421,6 +423,7 @@ A business set up earlier gets them by
 [updating by hand](#3-updating-to-a-new-version) for now; **PotLuck › Update PotLuck** in the
 Sheet will bring them with the next release. The apps you installed stay the same.
 
+- **Notes on expenses**: what you bought that day, the shop, a bill number. They show in every list, and Search finds them.
 - **Wallet at the top.** All that comes in (direct sales, app money, other income, cash from partners) less all that is
   paid from the business's own money. Its page lists every movement, and the report shows the wallet at the
   start and the end of the dates you choose.

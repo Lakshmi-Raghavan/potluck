@@ -117,3 +117,17 @@ test('units', () => {
   assert.equal(j(Calc.stockQty({ stockItemId: 'a', qty: 3 }, item, [])), j({ qty: 3, est: false }));
   assert.equal(Calc.countUnit(item), 'rolls');
 });
+
+test('notes on an expense are kept, changed and emptied, and change no money', () => {
+  const { s, token, save, T, data } = start();
+  const e = save('Expenses', { kind: 'everyday', description: 'Vegetables', amount: 120, date: '2026-12-02', paidBy: 'cash', note: ' Tomato 2 kg\r\nOnion ' }).Expenses[0];
+  assert.equal(e.note, 'Tomato 2 kg\nOnion');
+  const before = s.ctx.Calc.rangeTotals(data(), '2026-12-01', '2026-12-31', s.ctx.Calc.stockLedger(data())).everyday;
+  assert.equal(save('Expenses', { id: e.id, amount: 120 }).Expenses[0].note, 'Tomato 2 kg\nOnion', 'a save without the note keeps it');
+  save('Expenses', { id: e.id, note: '=1+1' });
+  assert.equal(T().Expenses[0].note, '=1+1', 'text, never a formula');
+  save('Expenses', { id: e.id, note: '' });
+  assert.equal(T().Expenses[0].note, '');
+  assert.equal(s.ctx.Calc.rangeTotals(data(), '2026-12-01', '2026-12-31', s.ctx.Calc.stockLedger(data())).everyday, before);
+  assert.equal(save('Expenses', { kind: 'onetime', description: 'Stove', amount: 900, months: 1, invest: true, date: '2026-12-02', paidBy: 'cash', note: 'Bill 42' }).Expenses[0].note, 'Bill 42');
+});

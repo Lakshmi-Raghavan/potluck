@@ -245,6 +245,9 @@ clear it at the end.
 - [ ] More › People › a member: switch on **Can enter partners' investments**. That person now sees **Cash from a partner** and can add,
       change and delete it. Switch it off: it is gone, and they can only read.
 
+- [ ] Everyday expense: *Vegetables*, amount, and **Notes** *Tomato 2 kg, onion*. The note shows under Vegetables, in All expenses
+      and on the entry. Edit it, empty it, save: it is gone. Search *tomato* on Home: the entry is found. Same on a one-time purchase.
+
 ## L. Updating an existing Sheet to 1.2
 
 - [ ] Back up first (More › Backup › Back up now).

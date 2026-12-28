@@ -68,7 +68,8 @@ var SCHEMA = {
     // 2.8: paidBy is a login, a partner (who may have no login), 'cash', or 'split': then paidSplit = [{ id, amount }].
     // months 0 = a deposit that comes back, never a cost (2.9). spreadFrom = the first month a one-time purchase is counted in ('' = the month it was bought).
     // 2.10: invest = something that stays in the business, so it counts as the investment of whoever paid for it.
-    paidSplit: 'json', spreadFrom: 'month', invest: 'bool'
+    paidSplit: 'json', spreadFrom: 'month', invest: 'bool',
+    note: 'text' // 2.12: anything worth remembering, e.g. what was in "Vegetables" that day
   } },
   // 2.10: money a partner brought in as one amount. Not income: it is their investment.
   Capital: { cols: { id: 'text', date: 'date', partnerId: 'text', amount: 'num', note: 'text' } },
@@ -115,7 +116,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.11';
+var SCHEMA_VERSION = '2.12';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

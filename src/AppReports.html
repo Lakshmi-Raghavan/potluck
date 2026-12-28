@@ -114,7 +114,7 @@
             if (x.kind === 'sales') go('sales', { view: 'day', date: x.date });
             else if (x.table === 'Receipts') go('receipt.view', { id: x.r.id, from: A.here() });
             else go('entry.view', { table: x.table, id: x.r.id, from: A.here() });
-          });
+          }, x.kind === 'sales' || x.table === 'Receipts' ? null : A.noteLine(x.r));
       }
       return h('div', { class: 'wide mid' }, h('div', { class: 'cols' },
         h('div', null,

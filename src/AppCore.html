@@ -764,6 +764,10 @@ var App = (function () {
       h('div', { class: 'grow' }, h('div', { class: 'title', text: title }), meta ? h('div', { class: 'meta', text: meta }) : null, extra || null),
       right !== null && right !== undefined ? (right instanceof Node ? right : h('div', { class: 'num right', text: right })) : null);
   }
+  /** What someone noted on an entry, as its own line in a list. */
+  function noteLine(r) { return r && r.note ? h('div', { class: 'entry-note', text: r.note }) : null; }
+  /** The Notes box of a form. */
+  function noteInput(r, placeholder) { return h('textarea', { class: 'notes', rows: 2, maxlength: 500, value: (r && r.note) || '', placeholder: placeholder }); }
   function busy(btn, on, text) {
     if (on) {
       if (!btn._kids) btn._kids = Array.prototype.slice.call(btn.childNodes);
@@ -1607,6 +1611,7 @@ var App = (function () {
     rows('Expenses').forEach(function (e) {
       var w = String(e.description || '').trim(), k = e.kind + '|' + w.toLowerCase();
       if (!groups[k]) { groups[k] = 1; push(hit(w), e.kind === 'onetime' ? 'One-time purchase' : 'Expense', w, 'See every entry', 'log.group', { kind: e.kind, what: w }); }
+      push(Math.min(hit(e.note), 1), 'Note', String(e.note || '').replace(/\s+/g, ' ').slice(0, 80), w + ', ' + fdate(e.date) + ', ' + money(e.amount), 'entry.view', { table: 'Expenses', id: e.id });
     });
     rows('OtherIncome').forEach(function (e) {
       var w = String(e.description || '').trim(), k = 'inc|' + w.toLowerCase();
@@ -1866,7 +1871,7 @@ var App = (function () {
         shown.map(function (x) {
           var part = person && x.paise !== Calc.toPaise(x.total);
           return listItem(x.title, x.when + '. ' + x.what + (x.table === 'Capital' ? '' : part ? '. Part of ' + money(x.total) : person ? '' : '. Paid by ' + paidText(x.r)), money(x.paise / 100),
-            function () { go('entry.view', { table: x.table, id: x.r.id, from: here() }); });
+            function () { go('entry.view', { table: x.table, id: x.r.id, from: here() }); }, noteLine(x.r));
         }),
         kv('Total (' + list.length + (list.length === 1 ? ' entry)' : ' entries)'), money(sum / 100), 'total'),
         list.length > shown.length ? h('p', { class: 'card-note', text: 'Showing the newest 300. Choose a month to see the rest. The total counts all of them.' }) : null
@@ -1898,7 +1903,7 @@ var App = (function () {
     piecesText: piecesText, extraText: extraText, madeOn: madeOn, perOn: perOn, soldOn: soldOn, countParent: countParent, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
-    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin, canInvest: canInvest, walletNow: walletNow, boughtText: boughtText,
+    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin, noteLine: noteLine, noteInput: noteInput, canInvest: canInvest, walletNow: walletNow, boughtText: boughtText,
     activeUsers: activeUsers, partners: partners, shareModeText: shareModeText, userName: userName, channels: channels, menuItems: menuItems,
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,

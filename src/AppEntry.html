@@ -866,7 +866,7 @@
         }) : A.empty('toolbox', 'No one-time purchases count in ' + fmonth(month) + '.')),
 
         assets.length ? block('Investments made', sum(assets, function (e) { return e.amount; }), [assets.map(function (e) {
-          return A.listItem(e.description, fdate(e.date) + ', paid by ' + A.paidText(e), money(e.amount), function () { openEntry('Expenses', e.id); });
+          return A.listItem(e.description, fdate(e.date) + ', paid by ' + A.paidText(e), money(e.amount), function () { openEntry('Expenses', e.id); }, A.noteLine(e));
         }), h('p', { class: 'card-note', text: 'Added to the investment of whoever paid. Not a cost.' })]) : null,
 
         block('Packing stock bought', sum(bought, function (x) { return x.totalCost; }), [
@@ -893,17 +893,19 @@
       var amt = A.moneyInput(r ? r.amount : '');
       var date = A.dateInput(r ? r.date : A.today());
       var paid = A.payField(r, amt);
+      var note = A.noteInput(r, 'e.g. Tomato 2 kg, onion, coriander');
       return h('div', null,
         h('p', { class: 'muted', text: 'Counts fully on this day.' }),
         A.field('What was it for?', desc),
         !r && quick.length ? A.chips(quick.map(function (q) { return { value: q, label: q }; }), null, function (v) { desc.value = v; amt.focus(); }) : null,
-        h('div', { class: 'inline-fields' }, A.field('Amount (₹)', amt), A.field('Date', date)), paid.el,
+        h('div', { class: 'inline-fields' }, A.field('Amount (₹)', amt), A.field('Date', date)),
+        A.field('Notes (optional)', note, 'What you bought, the shop, or anything to remember.'), paid.el,
         saveBar(function () {
           var a = A.parseNum(amt.value), who = paid.get();
           if (!desc.value.trim()) return fail('Please say what it was for.');
           if (!(a > 0)) return fail('Please enter the amount.');
           if (who.error) return fail(who.error);
-          A.saveRecord('Expenses', { id: r ? r.id : null, kind: 'everyday', description: desc.value, amount: a, date: date.value, paidBy: who.paidBy, paidSplit: who.paidSplit, months: 1 });
+          A.saveRecord('Expenses', { id: r ? r.id : null, kind: 'everyday', description: desc.value, amount: a, date: date.value, paidBy: who.paidBy, paidSplit: who.paidSplit, months: 1, note: note.value });
           A.leave('log.group', { kind: 'everyday', what: desc.value.trim() });
         }, r ? function () {
           confirmDelete('this expense').then(function (y) { if (y) { A.removeRecords('Expenses', [r.id]); A.leave('expenses', {}, { deleted: true }); } });
@@ -920,6 +922,7 @@
       var amt = A.moneyInput(r ? r.amount : '');
       var date = A.dateInput(r ? r.date : A.today());
       var paid = A.payField(r, amt);
+      var note = A.noteInput(r, 'e.g. Shop name, warranty, bill number');
       // 2.9: PotLuck suggests the months from what was bought; anyone can choose others.
       var bizStart = Calc.businessStart(A.S.settings.business, A.rows('Sales'));
       function fitNow() { return Calc.fitSpread({ description: desc.value, amount: A.parseNum(amt.value) || 0, date: date.value || A.today() }, bizStart); }
@@ -979,7 +982,7 @@
       A.add(spreadBox, [h('div', { class: 'field' }, h('div', { class: 'label', text: 'Spread the cost over' }), ch,
         h('div', { class: 'hint', text: 'A part of the price counts as a cost in each of these months. PotLuck picks them from the name.' })), customWrap]);
       return A.split([
-        A.field('What did you buy?', desc), h('div', { class: 'inline-fields' }, A.field('Amount (₹)', amt), A.field('Date', date)), paid.el], [
+        A.field('What did you buy?', desc), h('div', { class: 'inline-fields' }, A.field('Amount (₹)', amt), A.field('Date', date)), A.field('Notes (optional)', note), paid.el], [
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Count it as' }), kindBox),
         spreadBox,
         preview,
@@ -990,7 +993,7 @@
           if (!(n >= 0 && n <= 120) || (n === 0 && !invest && months !== 'fit' && months !== 'back')) return fail('Spread over 1 to 120 months.');
           if (who.error) return fail(who.error);
           if (!date.value) return fail('Please choose the date.');
-          A.saveRecord('Expenses', { id: r ? r.id : null, kind: 'onetime', description: desc.value, amount: a, date: date.value, months: n, spreadFrom: c.from, invest: invest, paidBy: who.paidBy, paidSplit: who.paidSplit });
+          A.saveRecord('Expenses', { id: r ? r.id : null, kind: 'onetime', description: desc.value, amount: a, date: date.value, months: n, spreadFrom: c.from, invest: invest, paidBy: who.paidBy, paidSplit: who.paidSplit, note: note.value });
           A.leave('expenses', { month: Calc.monthOf(date.value) });
         }, r ? function () {
           confirmDelete('this purchase').then(function (y) { if (y) { A.removeRecords('Expenses', [r.id]); A.leave('expenses', {}, { deleted: true }); } });
@@ -1541,7 +1544,7 @@
             if (p.kind === 'onetime' && r.invest) meta.push('Investment');
             else if (p.kind === 'onetime' && r.months > 1) meta.push('Spread over ' + r.months + ' months');
             meta.push(enteredBy(r));
-            return A.listItem(dateTime(r), meta.join('. ') + '.', money(r.amount), function () { openEntry(K.table, r.id); });
+            return A.listItem(dateTime(r), meta.join('. ') + '.', money(r.amount), function () { openEntry(K.table, r.id); }, A.noteLine(r));
           }) : A.empty('list', K.none),
           list.length ? h('p', { class: 'card-note', text: 'Tap an entry to see who added it, and to change it.' }) : null));
     }
@@ -1553,7 +1556,7 @@
       title: function (r) { return r.kind === 'onetime' ? 'One-time purchase' : 'Everyday expense'; },
       edit: function (r) { return 'expense.' + r.kind; }, tab: 'expenses',
       rows: function (r) {
-        var out = [kv('Date', fdate(r.date)), kv('Paid by', A.paidText(r))];
+        var out = [r.note ? h('div', { class: 'note-block' }, h('b', { text: 'Notes' }), h('p', { text: r.note })) : null, kv('Date', fdate(r.date)), kv('Paid by', A.paidText(r))];
         if (r.kind === 'onetime') {
           out.push(kv('Counted as', r.invest ? 'Investment of whoever paid' : 'Expense'));
           var s = Calc.spreadOf(r);
@@ -1661,7 +1664,7 @@
       function block(title, rows, none) {
         return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: title }), h('span', { class: 'num', text: money(sumOf(rows, function (x) { return x.total; })) })),
           rows.length ? rows.map(function (x) {
-            return A.listItem(x.title, fdate(x.date) + (x.kind === 'cash' ? (x.r.note ? '. ' + x.r.note : '') : '. Paid by ' + A.paidText(x.r)), money(x.total), function () { openEntry(x.table, x.r.id); });
+            return A.listItem(x.title, fdate(x.date) + (x.kind === 'cash' ? (x.r.note ? '. ' + x.r.note : '') : '. Paid by ' + A.paidText(x.r)), money(x.total), function () { openEntry(x.table, x.r.id); }, x.kind === 'cash' ? null : A.noteLine(x.r));
           }) : h('p', { class: 'muted', text: none }));
       }
       return h('div', { class: 'wide mid' },

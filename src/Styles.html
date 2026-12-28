@@ -413,8 +413,9 @@ button.logo-mark:focus-visible { outline: 3px solid var(--color-focus); outline-
   .as-table .item > .grow { display: contents; }
   .as-table .item > .grow > :nth-child(n+3) { grid-column: 2; }
   .as-table .item .meta { grid-column: 2; grid-row: 1; }
-  .as-table .item > .num, .as-table .item > .item-tags { grid-column: 3; text-align: right; justify-self: end; font-variant-numeric: tabular-nums; }
+  .as-table .item > .num, .as-table .item > .item-tags { grid-column: 3; grid-row: 1; text-align: right; justify-self: end; font-variant-numeric: tabular-nums; }
   .as-table .item > .item-tags { align-items: flex-end; }
+  .as-table .item:not(.static)::after { grid-column: 4; grid-row: 1; }
   .as-table .list-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(8.5rem, auto) 11px; column-gap: var(--space-md);
     padding: 0 0 var(--space-2xs); border-bottom: 1px solid var(--color-rule); color: var(--color-muted); font-size: var(--text-sm); font-weight: 650; }
   .as-table .list-head :nth-child(3) { text-align: right; }
@@ -532,6 +533,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 input:disabled, select:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; background: var(--color-paper-2); }
 input::placeholder, textarea::placeholder { color: var(--color-placeholder); }
 textarea { min-height: 96px; resize: vertical; }
+textarea.notes { min-height: 76px; }
+.entry-note { margin-top: var(--space-3xs); white-space: pre-line; overflow-wrap: anywhere; color: var(--color-ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.note-block { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); }
+.note-block p { margin: var(--space-3xs) 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .check { display: flex; gap: var(--space-sm); align-items: flex-start; min-height: var(--tap); padding: var(--space-xs) 0; cursor: pointer; }
 .check input { width: 26px; height: 26px; flex: 0 0 auto; margin: var(--space-3xs) 0 0; accent-color: var(--color-accent); }
 .check input:focus-visible { outline-offset: 2px; }
