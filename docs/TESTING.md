@@ -257,6 +257,8 @@ clear it at the end.
 - [ ] An older item you counted: Stock shows **Stop counting**. An item's own page can change it back.
 - [ ] Sales › **Past days**: every day of the month has its amount, and they add up to the month's total. Choose another month.
 - [ ] Expenses › an expense with several entries: type a word from the notes. Only those entries stay, with their sum.
+- [ ] The same page: the oldest date is on top. Add an expense with an earlier date: it goes to its place by date. Tap
+      **New to old**: the newest is on top, also after opening the app again.
 - [ ] Scroll down in All expenses, open an entry, change it, save: the list is at the same place. The same after a delete, and with Back.
 - [ ] Make receipt on a laptop with 1, 8 and 15 items: the preview never covers **Make receipt**, at any scroll position.
 

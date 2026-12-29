@@ -1633,7 +1633,7 @@
           h('p', { class: 'card-note', text: entries(inMonth.length) + ' this month, ' + entries(list.length) + ' in all.' })),
         A.iconBtn('btn primary block big', 'plus', K.label(name), function () { go(K.add, { desc: name, from: A.here() }); }),
         h('section', { class: 'card mt' },
-          h('div', { class: 'card-head' }, h('h2', { text: 'Every entry, newest first' })),
+          list.length > 1 ? null : h('div', { class: 'card-head' }, h('h2', { text: 'Every entry' })),
           list.length > 1 ? finder(p.kind + '|' + key, list, rowOf) : list.length ? list.map(rowOf) : A.empty('list', K.none),
           list.length ? h('p', { class: 'card-note', text: 'Tap an entry to see who added it, and to change it.' }) : null));
           function rowOf(r) {
@@ -1648,8 +1648,9 @@
     }
   });
 
+  var ORDER_KEY = 'potluck.entryOrder', order = A.load(ORDER_KEY) === 'new' ? 'new' : 'old'; // oldest first, unless changed on this phone
   var found = { key: '', q: '' }; // what was typed in a group's search, kept while its entries refresh
-  /** A search over the entries of one group: notes, date, amount and who paid. Shows the sum of what it finds. */
+  /** The entries of one group (given newest first) by date, with their order and a search over notes, date, amount and who paid. */
   function finder(key, list, rowOf) {
     if (found.key !== key) found = { key: key, q: '' };
     var input = h('input', { type: 'search', class: 'search-input', value: found.q, placeholder: 'Search the notes: tomato, rice…', 'aria-label': 'Search these entries by their notes, date or amount', autocomplete: 'off', enterkeyhint: 'search' });
@@ -1661,10 +1662,16 @@
       var hits = list.filter(function (r, i) { return words.every(function (w) { return texts[i].indexOf(w) >= 0; }); });
       A.clear(box);
       info.textContent = words.length ? (hits.length ? entries(hits.length) + ' found, ' + money(sumOf(hits, amountOf)) + ' in all' : 'Nothing found. Try one word from your notes.') : '';
-      A.add(box, hits.map(rowOf));
+      A.add(box, (order === 'old' ? hits.slice().reverse() : hits).map(rowOf));
     }
+    var orderBox = h('div');
+    function drawOrder() {
+      A.add(A.clear(orderBox), A.miniSeg([{ value: 'old', label: 'Old to new' }, { value: 'new', label: 'New to old' }], order,
+        function (v) { order = v; A.store(ORDER_KEY, v); drawOrder(); draw(); orderBox.querySelector('.on').focus(); }, 'Order of the dates'));
+    }
+    drawOrder();
     input.addEventListener('input', draw); draw();
-    return [h('div', { class: 'search find-box' }, A.icon('search'), input), info, box];
+    return [h('div', { class: 'card-head find-head' }, h('h2', { text: 'Every entry' }), orderBox), h('div', { class: 'search find-box' }, A.icon('search'), input), info, box];
   }
 
   // ------------------------------------------------------------ one entry

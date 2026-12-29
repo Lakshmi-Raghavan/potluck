@@ -428,6 +428,8 @@ Sheet will bring them with the next release. The apps you installed stay the sam
   Buying it again means the last purchase is used up: its full price becomes an expense on that day.
 - **Past days** shows every day of a month with what was sold that day, and the month's total.
 - **Search inside an expense**: open *Provision*, type *rice*, and see every entry with rice in its notes, and their sum.
+- **Old to new, or new to old.** The entries of an expense are in date order, oldest first. One tap turns them around, and
+  that phone remembers it.
 - **You come back to the same place.** After changing or deleting an entry, the list is where you left it.
 - **A long receipt** no longer covers the Make receipt button on a laptop.
 - **Notes on expenses**: what you bought that day, the shop, a bill number. They show in every list, and Search finds them.
