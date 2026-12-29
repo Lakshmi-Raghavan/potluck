@@ -131,3 +131,52 @@ test('notes on an expense are kept, changed and emptied, and change no money', (
   assert.equal(s.ctx.Calc.rangeTotals(data(), '2026-12-01', '2026-12-31', s.ctx.Calc.stockLedger(data())).everyday, before);
   assert.equal(save('Expenses', { kind: 'onetime', description: 'Stove', amount: 900, months: 1, invest: true, date: '2026-12-02', paidBy: 'cash', note: 'Bill 42' }).Expenses[0].note, 'Bill 42');
 });
+
+test('stock that is not counted: buying again finishes the last purchase', () => {
+  const { s, token, save, T, data, snap } = start();
+  const it = save('StockItems', { name: 'Cover', byBuy: true }).StockItems[0];
+  const buy = (x) => save('StockPurchases', Object.assign({ stockItemId: it.id, paidBy: 'cash' }, x)).StockPurchases[0];
+  const used = (from, to) => s.ctx.Calc.rangeTotals(data(), from, to, s.ctx.Calc.stockLedger(data())).packing;
+  const a = buy({ date: '2026-11-20', qty: 0.31, unit: 'kg', rate: 260, totalCost: 80.6 });
+  assert.equal(a.unit, 'kg');
+  assert.equal(used('2026-11-01', '2026-12-31'), 0, 'in use, not an expense yet');
+  assert.equal(s.ctx.Calc.rangeReport(data(), '2026-11-01', '2026-11-30', T().Partners, 'equal').closingValue, 80.6);
+  // bought by the piece next time: the first is finished on that day
+  const b = buy({ date: '2026-12-05', qty: 100, unit: 'pcs', rate: 1.5, totalCost: 150 });
+  assert.equal(b.unit, 'pcs');
+  assert.equal(j([used('2026-11-01', '2026-11-30'), used('2026-12-05', '2026-12-05'), used('2026-12-06', '2026-12-31')]), j([0, 80.6, 0]));
+  // sales, rules and extra packing leave it alone
+  const idli = snap.tables.MenuItems.find((m) => m.name === 'Idli'), shop = snap.tables.Channels[0];
+  save('UsageRules', { menuItemId: idli.id, stockItemId: it.id, qtyPerUnit: 2 });
+  ok(s.call(token, 'sales.add', { date: '2026-12-06', lines: [{ menuItemId: idli.id, channelId: shop.id, qty: 10 }] }));
+  save('StockAdjust', { stockItemId: it.id, date: '2026-12-06', qty: -3, kind: 'packing' });
+  assert.equal(used('2026-11-01', '2026-12-31'), 80.6);
+  assert.equal(s.ctx.Calc.itemMargin(idli, data()).packing, 3, 'bought by the piece, so the cost for one sale is known');
+  // twice on one day: each finishes the one before it
+  const c = buy({ date: '2026-12-10', qty: 1, unit: 'packets', totalCost: 40 });
+  buy({ date: '2026-12-10', qty: 2, unit: 'packets', totalCost: 90 });
+  const st = () => s.ctx.Calc.stockLedger(data()).items[it.id];
+  assert.equal(used('2026-12-10', '2026-12-10'), 190);
+  assert.equal(j([st().current.totalCost, st().ended[c.id], st().uncounted.length]), j([90, '2026-12-10', 0]));
+  // what was bought always equals what was used up plus what is in use
+  assert.equal(used('2026-01-01', '2026-12-31') + st().value, 80.6 + 150 + 40 + 90);
+  // deleting a purchase puts it right
+  ok(s.call(token, 'remove', { table: 'StockPurchases', ids: [b.id] }));
+  assert.equal(j([used('2026-12-05', '2026-12-05'), used('2026-12-10', '2026-12-10')]), j([0, 120.6]));
+  assert.equal(s.call(token, 'save', { table: 'StockPurchases', record: { stockItemId: it.id, date: '2026-12-11', qty: 1, unit: 'blah', totalCost: 5, paidBy: 'cash' } }).ok, false);
+  // back to counting in pieces is refused while it was bought by the kg
+  assert.equal(s.call(token, 'save', { table: 'StockItems', record: { id: it.id, byBuy: false } }).ok, false);
+});
+
+test('the update stops counting only for stock that nobody could count', () => {
+  const { s, token, save, T, snap } = start();
+  const mk = (name, x) => save('StockItems', Object.assign({ name, unit: 'pcs' }, x)).StockItems[0].id;
+  const idli = snap.tables.MenuItems[0].id, box = mk('Box'), bag = mk('Bag'), cover = mk('Cover', { unit: 'kg', useIn: 'pcs' });
+  [box, cover].forEach((id) => save('UsageRules', { menuItemId: idli, stockItemId: id, qtyPerUnit: 1 }));
+  save('StockPurchases', { stockItemId: box, date: '2026-12-01', qty: 100, totalCost: 200, paidBy: 'cash' });
+  save('StockPurchases', { stockItemId: cover, date: '2026-12-01', qty: 1, totalCost: 200, paidBy: 'cash' });
+  s.ctx.setSetting_('stockByBuy', false); s.ctx.setSetting_('schemaVersion', '2.12');
+  ok(s.call(token, 'snapshot', {}));
+  const by = Object.fromEntries(T().StockItems.map((x) => [x.name, !!x.byBuy]));
+  assert.equal(j(by), j({ Box: false, Bag: true, Cover: true }));
+});

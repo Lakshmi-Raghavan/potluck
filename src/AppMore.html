@@ -101,7 +101,7 @@
         h('section', { class: 'card mt' }, h('div', { class: 'table-wrap' }, h('table', { class: 'sheet days' },
           h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Item' }), ['You get', 'Packing', 'To make', 'Left'].map(function (t) { return h('th', { scope: 'col', class: 'num', text: t }); }))),
           h('tbody', null, body))),
-          h('p', { class: 'card-note', text: 'A minus is a loss on each one you sell. ' + (noFood ? 'A dash means the cost to make one is not typed yet, so what is left is only after packing. ' : '') + (miss ? '* Some packing has no price yet: add its purchase, and count the pieces. ' : '') + (Calc.isPlatform(ch) ? ch.name + ' also keeps its own part, which is not known here. ' : '') + 'Rent, salary and other expenses are not in this.' })));
+          h('p', { class: 'card-note', text: 'A minus is a loss on each one you sell. ' + (noFood ? 'A dash means the cost to make one is not typed yet, so what is left is only after packing. ' : '') + (miss ? '* Some packing has no price for one piece yet: buy it by the piece, or count the pieces. ' : '') + (Calc.isPlatform(ch) ? ch.name + ' also keeps its own part, which is not known here. ' : '') + 'Rent, salary and other expenses are not in this.' })));
     }
   });
 
@@ -174,7 +174,7 @@
             var o = x.on(c);
             return h('div', { class: 'kv' }, h('span', { text: c.name + ', at ' + money(o.price) + (o.fee ? ' less ' + money(o.fee) + ' fee' : '') }), h('span', { class: 'num strong ' + (o.left < 0 ? 'bad' : 'good'), text: (o.left < 0 ? 'Loss ' : x.food ? 'Profit ' : 'Leaves ') + money(Math.abs(o.left)) }));
           }),
-          h('p', { class: 'card-note', text: (x.missing ? 'Some packing has no price yet: add its purchase, and count the pieces. ' : '') + (x.food ? 'Price less packing and the cost to make one.' : 'Price less packing only. Type the cost to make one to see the real profit.') + ' Rent, salary and an app\'s own cut are not in this.' })]);
+          h('p', { class: 'card-note', text: (x.missing ? 'Some packing has no price for one piece yet: buy it by the piece, or count the pieces. ' : '') + (x.food ? 'Price less packing and the cost to make one.' : 'Price less packing only. Type the cost to make one to see the real profit.') + ' Rent, salary and an app\'s own cut are not in this.' })]);
       }
       [price, food].concat(Object.keys(cps).map(function (k) { return cps[k]; })).forEach(function (b) { b.addEventListener('input', drawMargin); });
       drawMargin();

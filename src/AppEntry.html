@@ -30,7 +30,7 @@
       if (view === 'table') return h('div', { class: 'wide mid' }, tabs, salesTable(p));
       if (view === 'payouts') return h('div', null, tabs, appMoneyView());
       if (view === 'income') return h('div', null, tabs, incomeList(p.month));
-      if (view === 'days') return h('div', null, tabs, pastDays());
+      if (view === 'days') return h('div', null, tabs, pastDays(p.month));
       return h('div', null, tabs, dayGrid(p.date || A.today()));
     }
   });
@@ -514,14 +514,14 @@
       }
       var used = {};
       list.forEach(function (p) { used[p.stockItemId] = true; });
-      var free = A.stockItems().filter(function (s) { return !used[s.id]; });
+      var free = A.countedItems().filter(function (s) { return !used[s.id]; });
       if (free.length) {
         box.appendChild(h('div', { class: 'label', text: list.length ? 'Add another' : 'Tap what you used' }));
         box.appendChild(h('div', { class: 'chips' }, free.map(function (s) {
           return h('button', { type: 'button', class: 'chip', onclick: function () { list.push({ stockItemId: s.id, qty: 1 }); draw(); onChange(list); } },
             A.icon('plus'), h('span', { text: s.name }));
         })));
-      } else if (!A.stockItems().length) {
+      } else if (!A.countedItems().length) {
         box.appendChild(h('p', { class: 'muted small', text: 'No stock items yet. Add boxes and covers under Stock.' }));
       }
     }
@@ -534,7 +534,8 @@
   function dayPacking(date) {
     var rows = A.rows('StockAdjust').filter(function (a) { return a.kind === 'packing' && a.date === date; })
       .sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1; });
-    var items = A.stockItems();
+    var items = A.countedItems();
+    if (!items.length && !rows.length) return null; // nothing is counted piece by piece
     return h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', { text: 'Packing used today' })),
       h('p', { class: 'muted small', text: 'Boxes and covers from the usage rules are counted from the sales above. Add anything extra used today here (for example a bigger box). It is saved straight away.' }),
@@ -756,16 +757,31 @@
     return [form, save];
   }
 
-  function pastDays() {
-    var by = {};
-    function day(d) { return by[d] = by[d] || { qty: 0, net: 0 }; }
-    Calc.moneyLines(A.calcData()).forEach(function (l) { var d = day(l.date); d.qty += Calc.soldQty(l); d.net += Calc.toPaise(Calc.saleLine(l).net); });
-    Calc.appMoney(A.calcData(), '0000-01-01', '9999-12-31').forEach(function (x) { day(x.date).net += Calc.toPaise(x.amount); });
-    var dates = Object.keys(by).sort().reverse().slice(0, 60);
-    if (!dates.length) return A.empty('calendar', 'No sales yet. Tap Day Sales to add today\'s sales.');
-    return h('div', { class: 'card' }, dates.map(function (d) {
-      return A.listItem(fdate(d), A.sold(by[d].qty), money(by[d].net / 100), function () { go('sales', { view: 'day', date: d }); });
-    }));
+  /** Every day of a month with what was sold that day, and the month's total. */
+  function pastDays(month) {
+    var by = {}, first = '9999-12-31', WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    function day(d) { if (d < first) first = d; return by[d] = by[d] || { qty: 0, direct: 0, apps: 0 }; }
+    Calc.moneyLines(A.calcData()).forEach(function (l) { var d = day(l.date); d.qty += Calc.soldQty(l); d.direct += Calc.toPaise(Calc.saleLine(l).net); });
+    Calc.appMoney(A.calcData(), '0000-01-01', '9999-12-31').forEach(function (x) { day(x.date).apps += Calc.toPaise(x.amount); });
+    if (!Object.keys(by).length) return A.empty('calendar', 'No sales yet. Tap Day Sales to add today\'s sales.');
+    month = month || Calc.monthOf(A.today());
+    var pick = A.monthSelect(month);
+    pick.addEventListener('change', function () { go('sales', { view: 'days', month: pick.value }, { replace: true }); });
+    var days = [], t = A.today(), last = month + '-' + String(Calc.daysInMonth(month)).padStart(2, '0'), sum = { qty: 0, direct: 0, apps: 0 }, sold = 0;
+    Object.keys(by).forEach(function (d) { if (Calc.monthOf(d) === month && d > t) last = d; }); // typed ahead
+    if (last > t && Calc.monthOf(t) === month && !by[last]) last = t;
+    for (var d = month + '-01'; d <= last; d = Calc.addDays(d, 1)) if (d >= first && (d <= t || by[d])) days.unshift(d);
+    days.forEach(function (d) { var x = by[d]; if (x) { sum.qty += x.qty; sum.direct += x.direct; sum.apps += x.apps; if (x.direct || x.apps) sold++; } });
+    return h('div', null, A.field('Month', pick),
+      h('section', { class: 'card accent' }, h('h2', { text: 'Sales in ' + fmonth(month) }),
+        kv('Direct sales', money(sum.direct / 100)), sum.apps ? kv('Received from apps', money(sum.apps / 100)) : null,
+        kv('Total', money((sum.direct + sum.apps) / 100), 'total big'),
+        h('p', { class: 'card-note', text: A.sold(sum.qty) + (sold ? '. On average ' + money(Calc.round2((sum.direct + sum.apps) / 100 / sold)) + ' on a day with sales.' : '.') })),
+      h('section', { class: 'card mt as-table' }, days.length ? [A.listHead('Day', 'What came in', 'Sales'), days.map(function (d) {
+        var x = by[d], wd = ', ' + WEEK[new Date(d + 'T00:00:00Z').getUTCDay()];
+        return A.listItem(fdate(d) + wd, x ? A.sold(x.qty) + (x.apps ? '. Direct ' + money(x.direct / 100) + ', from apps ' + money(x.apps / 100) : '') : 'Nothing typed for this day',
+          h('span', { class: 'num right' + (x ? ' strong' : ' muted'), text: money(x ? (x.direct + x.apps) / 100 : 0) }), function () { go('sales', { view: 'day', date: d }); });
+      }), h('p', { class: 'card-note', text: 'Tap a day to see or add its sales.' })] : h('p', { class: 'muted', text: 'No sales in ' + fmonth(month) + '.' })));
   }
 
   function incomeList(month) {
@@ -1092,6 +1108,7 @@
       var list = items.map(function (s) {
         var st = led.items[s.id] || { onHand: 0, avgCost: 0, value: 0 };
         totalValue += Calc.toPaise(st.value);
+        if (s.byBuy) return buyRow(s, st);
         var low = s.alertLevel > 0 && st.onHand <= s.alertLevel;
         var wait = waiting(st), blind = wait && !st.priced; // bought by weight, nothing counted yet
         if (blind) low = false;
@@ -1104,19 +1121,45 @@
       return h('div', { class: 'wide mid' },
         h('div', { class: 'grid2 top-actions' },
           A.iconBtn('btn primary big', 'plus', 'Add purchase', function () { go('stock.purchase', {}); }),
-          A.iconBtn('btn big', 'adjust', 'Adjust', function () { go('stock.adjust', {}); })),
+          A.iconBtn('btn big', 'plus', 'New stock item', function () { go('stock.edit', {}); })),
+        switchAll(items),
         h('section', { class: 'card mt as-table' }, items.length ? [
-          A.listHead('Item', 'Cost', 'On hand'),
+          A.listHead('Item', 'Details', 'In stock'),
           list,
           A.kv('Value of stock on hand', money(totalValue / 100), 'total'),
-          h('p', { class: 'card-note', text: 'Information only. Stock becomes an expense when it is used.' })
+          h('p', { class: 'card-note', text: items.some(function (s) { return s.byBuy; }) ? 'The last purchase of each item is in use. When you buy it again, that one is finished: its full price becomes an expense on that day.' : 'Information only. Stock becomes an expense when it is used.' })
         ] : A.empty('box', 'No stock items yet. Add things like parcel boxes and covers.')),
         h('div', { class: 'btn-row' },
           A.iconBtn('btn', 'link', 'Usage rules', function () { go('stock.rules'); }),
-          A.iconBtn('btn', 'plus', 'New stock item', function () { go('stock.edit', {}); })),
-        h('p', { class: 'muted small mt', text: 'Usage rules say what each ' + A.words().item + ' uses (for example 1 Idli plate uses 1 parcel box). Stock goes down automatically when you enter sales.' }));
+          A.countedItems().length ? A.iconBtn('btn', 'adjust', 'Adjust a count', function () { go('stock.adjust', {}); }) : null),
+        h('p', { class: 'muted small mt', text: 'Usage rules say what each ' + A.words().item + ' uses (for example 1 Idli plate uses 1 parcel box). ' + (A.countedItems().length ? 'Items you count go down automatically when you enter sales.' : 'They help to see the profit on each item.') }));
     }
   });
+
+  /** 2.13: an item that is not counted: what is in use now. */
+  function buyRow(s, st) {
+    var c = st.current;
+    return A.listItem(s.name, c ? 'Bought on ' + fdate(c.date) + ' for ' + money(c.totalCost) + (c.rate ? ', ' + rateText(c, s) : '') : 'Nothing bought yet.',
+      h('div', { class: 'item-tags' }, h('span', { class: 'num', text: c ? amountText(c, s) : '–' }), s.active === false ? h('span', { class: 'pill', text: 'Not used' }) : null),
+      function () { go('stock.item', { id: s.id }); });
+  }
+  /** "0.31 kg" or "500 pcs". */
+  function amountText(r, s) { return qty(r.qty) + ' ' + (r.unit || (s && s.unit) || 'pcs'); }
+  function rateText(r, s) { return money(r.rate) + ' per ' + Calc.unitInfo(r.unit || (s && s.unit)).one; }
+  /** Items still counted by hand: one tap changes them all to "used up when bought again". */
+  function switchAll(items) {
+    var old = items.filter(function (s) { return !s.byBuy && !s.isSample && s.active !== false; });
+    if (!old.length) return null;
+    return h('section', { class: 'card warn mt' }, h('h2', { text: 'Too much to count?' }),
+      h('p', { text: old.map(function (s) { return s.name; }).join(', ') + (old.length === 1 ? ' is' : ' are') + ' still counted by the piece. You can stop counting: then buying it again means the last purchase is finished.' }),
+      h('button', { class: 'btn primary block', type: 'button', text: 'Stop counting ' + (old.length === 1 ? 'it' : 'these'), onclick: function () {
+        A.confirmBox('Each purchase then becomes an expense, in full, on the day you buy the same item again. This also works out the older months again, so their profit can change. You can go back on each item.', 'Stop counting').then(function (y) {
+          if (!y) return;
+          old.forEach(function (s, i) { A.saveRecord('StockItems', { id: s.id, byBuy: true }, { toast: i === old.length - 1, undo: false, msg: 'Changed' }); });
+          A.render();
+        });
+      } }));
+  }
 
   A.route('stock.item', {
     title: function (p) { var s = A.byId('StockItems', p.id); return s ? s.name : 'Stock item'; }, tab: 'stock', back: 'stock', live: true,
@@ -1125,6 +1168,7 @@
       if (!s) return A.empty('search', 'This stock item was not found.');
       var st = A.ledger().items[s.id] || { onHand: 0, avgCost: 0, value: 0 };
       var low = s.alertLevel > 0 && st.onHand <= s.alertLevel;
+      if (s.byBuy) return buyPage(s, st);
       var hist = stockHistory(s), wait = waiting(st), blind = wait && !st.priced, one = Calc.unitInfo(Calc.countUnit(s)).one;
       return h('div', null,
         wait ? h('section', { class: 'card warn' }, h('div', { class: 'card-head' }, h('h2', { text: 'Count the pieces' })),
@@ -1147,6 +1191,24 @@
     }
   });
 
+  /** One item that is not counted: what is in use, and every purchase. */
+  function buyPage(s, st) {
+    var c = st.current, spent = sumOf(st.buys, function (x) { return x.totalCost; }), used = Calc.round2(spent - (c ? c.totalCost : 0));
+    return h('div', null,
+      h('section', { class: 'card accent' }, h('h2', { text: 'In use now' }),
+        c ? [kv(amountText(c, s), money(c.totalCost), 'strong'), kv('Bought on', fdate(c.date)), kv('Price per ' + Calc.unitInfo(c.unit || s.unit).one, eachMoney(c.totalCost / c.qty)),
+          h('p', { class: 'card-note', text: 'Not an expense yet. When you add the next purchase of ' + s.name + ', this one is finished and becomes an expense on that day.' })]
+          : h('p', { text: 'Nothing bought yet. Add the first purchase.' })),
+      A.iconBtn('btn primary block big', 'plus', 'Add purchase', function () { go('stock.purchase', { stockItemId: s.id, from: A.here() }); }),
+      h('section', { class: 'card mt' }, h('div', { class: 'card-head' }, h('h2', { text: 'Every purchase, newest first' })),
+        st.buys.length ? st.buys.slice().reverse().slice(0, 200).map(function (r) {
+          var end = st.ended[r.id];
+          return A.listItem(amountText(r, s) + (r.rate ? ' at ' + rateText(r, s) : ''), fdate(r.date) + '. Paid by ' + A.paidText(r) + '. ' + (end ? 'Used up, an expense on ' + fdate(end) + '.' : 'In use now.'), money(r.totalCost), function () { openEntry('StockPurchases', r.id); }, A.noteLine(r));
+        }) : A.empty('box', 'No purchases yet.'),
+        st.buys.length ? [kv('Used up so far, already an expense', money(used)), kv('Bought in all', money(spent), 'total')] : null),
+      A.iconBtn('btn block', 'edit', 'Change the name, or how it is counted', function () { go('stock.edit', { id: s.id, from: A.here() }); }));
+  }
+
   A.route('stock.edit', {
     title: function (p) { return p.id ? 'Change stock item' : 'New stock item'; }, tab: 'stock', back: 'stock',
     render: function (p) {
@@ -1158,7 +1220,7 @@
       var alert = A.qtyInput(s && s.alertLevel ? s.alertLevel : ''), alertLabel = h('label', { for: alert.id = 'stock-alert' });
       var active = h('input', { type: 'checkbox', checked: s ? s.active !== false : true });
       var by = s ? s.useIn || '' : null; // how it is used: 'pcs' or '' (in the unit itself). null = PotLuck's own choice
-      var useBox = h('div', { class: 'field' });
+      var useBox = h('div', { class: 'field' }), byBuy = s ? !!s.byBuy : true, modeBox = h('div', { class: 'field' }), countBox = h('div');
       function info() { return Calc.unitInfo(unit.value); }
       function use() {
         var u = info();
@@ -1179,19 +1241,28 @@
             : 'Stock and usage rules are in ' + u.unit + '.' })]);
       }
       unit.addEventListener('change', draw); draw();
-      return h('div', null,
-        A.field('Name', name), A.field('How is it sold on the bill?', unit, 'Grams are part of a kg: 310 grams is 0.310 kg. So choose kg if the shop charges by the kg.'),
+      function drawMode() {
+        A.clear(modeBox); countBox.classList.toggle('hidden', byBuy);
+        A.add(modeBox, [h('div', { class: 'label', text: 'When is it used up?' }),
+          A.chips([{ value: 'buy', label: 'When I buy it again' }, { value: 'count', label: 'I count the pieces' }], byBuy ? 'buy' : 'count', function (v) { byBuy = v === 'buy'; drawMode(); }),
+          h('div', { class: 'hint', text: byBuy ? 'Nothing to count. Each time you add a purchase, the one before it is finished and becomes an expense that day. You choose kg, pieces, packets and so on with each purchase.'
+            : 'The stock goes down with every sale, by the usage rules, and you can adjust it.' })]);
+      }
+      drawMode();
+      A.add(countBox, [A.field('How is it sold on the bill?', unit, 'Grams are part of a kg: 310 grams is 0.310 kg. So choose kg if the shop charges by the kg.'),
         h('div', { class: 'field' }, rateLabel, rate, h('div', { class: 'hint', text: 'What the shop charges now. It fills in by itself when you add a purchase, and you can change it there.' })),
         useBox,
-        h('div', { class: 'field' }, alertLabel, alert, h('div', { class: 'hint', text: 'Shows a low-stock alert on Home. Leave empty for no alert.' })),
+        h('div', { class: 'field' }, alertLabel, alert, h('div', { class: 'hint', text: 'Shows a low-stock alert on Home. Leave empty for no alert.' }))]);
+      return h('div', null, A.field('Name', name), modeBox, countBox,
         h('label', { class: 'check' }, active, h('span', { text: 'Still in use' })),
         saveBar(function () {
           if (!name.value.trim()) return fail('Please enter a name.');
           var a = alert.value.trim() === '' ? 0 : A.parseNum(alert.value), ra = rate.value.trim() === '' ? 0 : A.parseNum(rate.value);
           if (isNaN(a) || a < 0) return fail('Please check the alert level.');
           if (isNaN(ra) || ra < 0) return fail('Please check the rate.');
-          var rec = { id: s ? s.id : null, name: name.value, unit: unit.value, useIn: use(), rate: ra, alertLevel: a, active: active.checked };
-          if (s && !rec.useIn) {
+          var rec = byBuy ? { id: s ? s.id : null, name: name.value, byBuy: true, active: active.checked } : { id: s ? s.id : null, name: name.value, unit: unit.value, useIn: use(), rate: ra, alertLevel: a, active: active.checked, byBuy: false };
+          if (!s && byBuy) rec.unit = 'pcs';
+          if (s && !byBuy && !rec.useIn) {
             var odd = A.rows('StockPurchases').filter(function (x) { return x.stockItemId === s.id && !Calc.unitFactor(x.unit || s.unit, rec.unit); })[0];
             if (odd) return fail('This item was already bought in ' + (odd.unit || s.unit) + '. Choose "By the piece", or add a new stock item.');
           }
@@ -1223,8 +1294,8 @@
   function eachMoney(v) { return v > 0 && v < 1 ? '₹' + String(Math.round(v * 10000) / 10000) : money(Calc.round2(v)); }
   function waiting(st) { return st.uncounted && st.uncounted.length ? st.uncounted : null; }
 
-  function stockSelect(value) {
-    var items = A.stockItems();
+  function stockSelect(value, counted) {
+    var items = counted ? A.countedItems() : A.stockItems();
     if (value && !items.some(function (s) { return s.id === value; })) { var x = A.byId('StockItems', value); if (x) items.push(x); }
     return A.select([{ value: '', label: 'Choose…' }].concat(items.map(function (s) { return { value: s.id, label: s.name }; })), value || '');
   }
@@ -1239,7 +1310,11 @@
       }
       var item = stockSelect(r ? r.stockItemId : p.stockItemId);
       function it() { return A.byId('StockItems', item.value); }
-      function unitNow() { var s = it(); return r && r.stockItemId === item.value && r.unit ? r.unit : (s && s.unit) || 'pcs'; }
+      function byBuy() { var s = it(); return !!(s && s.byBuy); }
+      /** The other purchases of this item, oldest first. */
+      function others() { var st = A.ledger().items[item.value]; return ((st && st.buys) || []).filter(function (x) { return !r || x.id !== r.id; }); }
+      var unitSel = unitSelect(r ? r.unit || (it() || {}).unit : 'pcs'), unitBox = A.field('How did you buy it?', unitSel, 'It can be different each time: by the kg today, by the piece next time.');
+      function unitNow() { var s = it(); if (byBuy()) return unitSel.value || 'pcs'; return r && r.stockItemId === item.value && r.unit ? r.unit : (s && s.unit) || 'pcs'; }
       var q = A.qtyInput(r ? r.qty : ''), qLabel = h('label', { for: q.id = 'buy-qty' }), qHint = h('div', { class: 'hint' });
       var rate = A.moneyInput(r && r.rate ? r.rate : ''), rateLabel = h('label', { for: rate.id = 'buy-rate' });
       var total = A.moneyInput(r ? r.totalCost : '');
@@ -1262,31 +1337,53 @@
         rateLabel.textContent = 'Rate per ' + u.one + ' (₹)';
         qHint.textContent = smaller(a, u.unit) || (u.unit === 'kg' && !q.value ? 'For 310 grams type 0.310' : '');
         var byPiece = Calc.usesPieces(s);
-        piecesBox.classList.toggle('hidden', !byPiece || u.unit === 'pcs');
+        piecesBox.classList.toggle('hidden', byBuy() || !byPiece || u.unit === 'pcs');
+        unitBox.classList.toggle('hidden', !byBuy());
+        drawEnds();
         A.clear(each);
         if (!(a > 0) || !(t >= 0)) return A.add(each, h('span', { text: 'The cost of each one shows here.' }));
         var lines = [kv('Total price', money(t))];
         if (u.unit !== 'pcs') lines.push(kv('Cost per ' + u.one, eachMoney(t / a)));
         if (u.unit === 'pcs') lines.push(kv('Cost per piece', eachMoney(t / a), 'strong'));
-        else if (byPiece) {
+        else if (byPiece && !byBuy()) {
           var got = n > 0 ? { qty: n } : Calc.stockQty({ id: r && r.id, stockItemId: s.id, qty: a, unit: u.unit, date: date.value }, s, A.rows('StockPurchases').filter(function (x) { return !r || x.id !== r.id; }));
           lines.push(got ? kv('Cost per piece', eachMoney(t / got.qty), 'strong') : h('p', { class: 'card-note', text: 'Count the pieces to see the cost of one.' }));
           if (got && got.est) lines.push(h('p', { class: 'card-note', text: 'About ' + qty(Math.round(got.qty)) + ' pieces, going by an earlier purchase you counted.' }));
         }
         A.add(each, lines);
       }
-      function newItem() { var s = it(); if (!r || r.stockItemId !== item.value) rate.value = s && s.rate ? String(s.rate) : ''; work(); draw(); }
+      var ends = h('p', { class: 'card-note ends', role: 'status' });
+      /** What saving this does to the purchase before it. */
+      function drawEnds() {
+        ends.textContent = '';
+        if (!byBuy() || !date.value) return;
+        var s = it(), list = others(), prev = list.filter(function (x) { return x.date < date.value || (x.date === date.value && (!r || (x.createdAt || '') < (r.createdAt || ''))); }).pop();
+        var next = list.filter(function (x) { return x.date > date.value || (r && x.date === date.value && (x.createdAt || '') > (r.createdAt || '')); })[0];
+        ends.textContent = (prev ? 'The one before (' + amountText(prev, s) + ', bought on ' + fdate(prev.date) + ' for ' + money(prev.totalCost) + ') is finished, and is an expense on ' + fdate(date.value) + '. ' : '') +
+          (next ? 'This one was finished on ' + fdate(next.date) + ', when you bought it again.' : 'This one is in use until you buy it again.');
+      }
+      /** The rate paid last time for this unit, as a start. */
+      function lastRate() { var x = others().filter(function (y) { return y.rate && Calc.unitInfo(y.unit || 'pcs').unit === Calc.unitInfo(unitNow()).unit; }).pop(); return x ? String(x.rate) : ''; }
+      function newItem() {
+        var s = it();
+        if (byBuy()) {
+          var x = others().pop();
+          if (!r || r.stockItemId !== item.value) { if (x) unitSel.value = Calc.unitInfo(x.unit || s.unit).unit; if (!unitSel.value) unitSel.value = 'pcs'; rate.value = lastRate(); }
+        } else if (!r || r.stockItemId !== item.value) rate.value = s && s.rate ? String(s.rate) : '';
+        work(); draw();
+      }
       item.addEventListener('change', newItem);
+      unitSel.addEventListener('change', function () { rate.value = lastRate(); own = false; work(); draw(); });
       [q, rate].forEach(function (x) { x.addEventListener('input', function () { own = false; work(); draw(); }); });
       total.addEventListener('input', function (e) { if (e.isTrusted) own = total.value.trim() !== ''; draw(); });
       pieces.addEventListener('input', draw); date.addEventListener('change', draw);
       if (r) draw(); else newItem();
       return h('div', null,
-        h('p', { class: 'muted', text: 'Buying stock is not an expense yet. It is counted as "packing used" when it is used.' }),
-        A.field('Item', item),
+        h('p', { class: 'muted', text: 'Buying stock is not an expense yet. It becomes one when it is used up.' }),
+        h('div', { class: 'inline-fields' }, A.field('Item', item), A.field('Date', date)), unitBox,
         h('div', { class: 'inline-fields top' }, h('div', { class: 'field' }, qLabel, q, qHint), h('div', { class: 'field' }, rateLabel, rate)),
         A.field('Total price paid (₹)', total, 'Worked out from the rate. Change it if the bill was rounded.'),
-        piecesBox, each, paid.el, A.field('Date', date), A.field('Note', note),
+        piecesBox, each, ends, paid.el, A.field('Note', note),
         saveBar(function () {
           var a = A.parseNum(q.value), t = A.parseNum(total.value), ra = rate.value.trim() === '' ? 0 : A.parseNum(rate.value), n = pieces.value.trim() === '' ? 0 : A.parseNum(pieces.value);
           if (!item.value) return fail('Please choose the item.');
@@ -1298,7 +1395,7 @@
           var who = paid.get();
           if (who.error) return fail(who.error);
           A.saveRecord('StockPurchases', { id: r ? r.id : null, stockItemId: item.value, qty: a, unit: unitNow(), rate: ra, pieces: n, totalCost: t, date: date.value, paidBy: who.paidBy, paidSplit: who.paidSplit, note: note.value });
-          A.leave('stock');
+          A.leave(byBuy() && !r ? 'stock.item' : 'stock', byBuy() && !r ? { id: item.value } : {});
         }, r ? function () {
           confirmDelete('this purchase').then(function (y) { if (y) { A.removeRecords('StockPurchases', [r.id]); A.leave('stock', {}, { deleted: true }); } });
         } : null));
@@ -1311,7 +1408,7 @@
       var r = p.id ? A.byId('StockAdjust', p.id) : null;
       if (p.id && !r) return A.empty('search', 'This adjustment was not found.');
       if (r && r.kind === 'packing') return extraPackingForm(r);
-      var item = stockSelect(r ? r.stockItemId : p.stockItemId);
+      var item = stockSelect(r ? r.stockItemId : p.stockItemId, true);
       var dir = r ? (r.qty > 0 ? 'add' : 'remove') : 'remove';
       var dirChips = A.chips([{ value: 'remove', label: '− Remove' }, { value: 'add', label: '+ Add' }], dir, function (v) { dir = v; });
       var q = A.qtyInput(r ? Math.abs(r.qty) : ''), qLabel = h('label', { for: q.id = 'adjust-qty' });
@@ -1345,7 +1442,7 @@
 
   /** Edit one "Packing used today" entry from Day Sales. */
   function extraPackingForm(r) {
-    var item = stockSelect(r.stockItemId);
+    var item = stockSelect(r.stockItemId, true);
     var q = A.qtyInput(Math.abs(r.qty));
     var date = A.dateInput(r.date);
     return h('div', null,
@@ -1371,7 +1468,7 @@
         return A.empty('link', 'Add ' + A.words().items.toLowerCase() + ' and stock items first. Then say here what each ' + A.words().item + ' uses.');
       }
       return h('div', null,
-        h('p', { class: 'muted', text: 'For each ' + A.words().item + ', which stock items does ONE sale use? This applies to all channels. Stock goes down automatically when you enter sales.' }),
+        h('p', { class: 'muted', text: 'For each ' + A.words().item + ', which stock items does ONE sale use? This applies to all channels. ' + (stock.some(function (s) { return !s.byBuy; }) ? 'Items you count go down automatically when you enter sales. ' : '') + 'For the others, the rule only shows their cost in Profit on each item, once you bought them by the piece.' }),
         menu.map(function (m) {
           var rules = A.rows('UsageRules').filter(function (r) { return r.menuItemId === m.id; });
           var used = {};
@@ -1537,7 +1634,9 @@
         A.iconBtn('btn primary block big', 'plus', K.label(name), function () { go(K.add, { desc: name, from: A.here() }); }),
         h('section', { class: 'card mt' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Every entry, newest first' })),
-          list.length ? list.map(function (r) {
+          list.length > 1 ? finder(p.kind + '|' + key, list, rowOf) : list.length ? list.map(rowOf) : A.empty('list', K.none),
+          list.length ? h('p', { class: 'card-note', text: 'Tap an entry to see who added it, and to change it.' }) : null));
+          function rowOf(r) {
             var meta = [];
             if (p.kind !== 'income') meta.push('Paid by ' + A.paidText(r));
             if (Calc.isDeposit(r)) meta.push('A deposit that comes back');
@@ -1545,10 +1644,28 @@
             else if (p.kind === 'onetime' && r.months > 1) meta.push('Spread over ' + r.months + ' months');
             meta.push(enteredBy(r));
             return A.listItem(dateTime(r), meta.join('. ') + '.', money(r.amount), function () { openEntry(K.table, r.id); }, A.noteLine(r));
-          }) : A.empty('list', K.none),
-          list.length ? h('p', { class: 'card-note', text: 'Tap an entry to see who added it, and to change it.' }) : null));
+          }
     }
   });
+
+  var found = { key: '', q: '' }; // what was typed in a group's search, kept while its entries refresh
+  /** A search over the entries of one group: notes, date, amount and who paid. Shows the sum of what it finds. */
+  function finder(key, list, rowOf) {
+    if (found.key !== key) found = { key: key, q: '' };
+    var input = h('input', { type: 'search', class: 'search-input', value: found.q, placeholder: 'Search the notes: tomato, rice…', 'aria-label': 'Search these entries by their notes, date or amount', autocomplete: 'off', enterkeyhint: 'search' });
+    var info = h('p', { class: 'find-sum', role: 'status', 'aria-live': 'polite' }), box = h('div');
+    var texts = list.map(function (r) { return [r.note, r.description, fdate(r.date).replace(/\u2011/g, '-'), r.amount, money(r.amount), r.paidBy ? A.paidText(r) : ''].join(' ').toLowerCase(); });
+    function draw() {
+      var words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      found.q = input.value;
+      var hits = list.filter(function (r, i) { return words.every(function (w) { return texts[i].indexOf(w) >= 0; }); });
+      A.clear(box);
+      info.textContent = words.length ? (hits.length ? entries(hits.length) + ' found, ' + money(sumOf(hits, amountOf)) + ' in all' : 'Nothing found. Try one word from your notes.') : '';
+      A.add(box, hits.map(rowOf));
+    }
+    input.addEventListener('input', draw); draw();
+    return [h('div', { class: 'search find-box' }, A.icon('search'), input), info, box];
+  }
 
   // ------------------------------------------------------------ one entry
   var ENTRY = {
@@ -1588,9 +1705,11 @@
       title: function () { return 'Stock purchase'; }, edit: function () { return 'stock.purchase'; }, tab: 'stock',
       rows: function (r) {
         var s = A.byId('StockItems', r.stockItemId);
-        var u = Calc.unitInfo(r.unit || (s && s.unit)), n = s && Calc.usesPieces(s) ? Calc.stockQty(r, s, A.rows('StockPurchases')) : null;
+        var u = Calc.unitInfo(r.unit || (s && s.unit)), n = s && !s.byBuy && Calc.usesPieces(s) ? Calc.stockQty(r, s, A.rows('StockPurchases')) : null;
+        var st = s && s.byBuy ? A.ledger().items[s.id] : null, end = st && st.ended[r.id];
         return [kv(u.unit === 'pcs' ? 'How many' : 'How much', qty(r.qty) + ' ' + u.unit), r.rate ? kv('Rate per ' + u.one, money(r.rate)) : null, r.rate && Math.abs(r.rate * r.qty - r.totalCost) < 0.01 ? null : kv('Cost per ' + u.one, eachMoney(r.totalCost / (r.qty || 1))),
-          s && Calc.usesPieces(s) ? (n ? [kv('Pieces', (n.est ? 'About ' : '') + qty(Math.round(n.qty)) + (n.est ? ' (not counted)' : '')), kv('Cost per piece', eachMoney(r.totalCost / n.qty), 'strong')] : kv('Pieces', 'Not counted yet. Tap Edit to add them.')) : null,
+          st ? kv('Counted as an expense', end ? 'On ' + fdate(end) + ', when it was bought again' : 'Not yet. It is in use') : null,
+          s && !s.byBuy && Calc.usesPieces(s) ? (n ? [kv('Pieces', (n.est ? 'About ' : '') + qty(Math.round(n.qty)) + (n.est ? ' (not counted)' : '')), kv('Cost per piece', eachMoney(r.totalCost / n.qty), 'strong')] : kv('Pieces', 'Not counted yet. Tap Edit to add them.')) : null,
           kv('Date', fdate(r.date)), kv('Paid by', A.paidText(r)), r.note ? kv('Note', r.note) : null];
       },
       head: function (r) { var s = A.byId('StockItems', r.stockItemId); return [(s ? s.name : 'Stock'), money(r.totalCost)]; }

@@ -588,19 +588,24 @@ function CalcFactory() {
    *     counted twice. A void receipt uses no packing, so voiding puts it back.
    *   - "Packing used today" extras from Day Sales (StockAdjust with kind 'packing').
    *
+   * 2.13: an item with byBuy is not counted at all. Its newest purchase is in use; buying it again means the one before
+   * is finished, so the whole amount of that one is packing used on the date of the next purchase. Rules, receipts and
+   * adjustments do not touch it. state.current = the purchase in use, state.ended = { purchaseId: date it was used up }.
+   *
    * Returns { items: {id: state}, usageByDate: {date: {itemId: {qty, cost}}} }
    * where state = { onHand, avgCost, value, belowZero, history: [{date,onHand,value}] }.
    */
   function stockLedger(data) {
     var items = {};
     live(data.stockItems).forEach(function (s) {
-      items[s.id] = { item: s, onHand: 0, avgCost: 0, lastEach: 0, value: 0, belowZero: false, everBelowZero: false, priced: false, uncounted: [], history: [] };
+      items[s.id] = { item: s, onHand: 0, avgCost: 0, lastEach: 0, value: 0, belowZero: false, everBelowZero: false, priced: false, uncounted: [], history: [], buys: [], current: null, ended: {} };
     });
     var events = [];
     var seq = 0;
     live(data.stockPurchases).forEach(function (p) {
       var st = items[p.stockItemId];
       if (!st || !(num(p.qty) > 0)) return;
+      if (st.item.byBuy) { st.buys.push(p); return; }
       var got = stockQty(p, st.item, data.stockPurchases);
       if (!got) { st.uncounted.push(p); return; } // bought by weight, and the pieces are not counted yet
       st.priced = true;
@@ -643,8 +648,30 @@ function CalcFactory() {
     });
 
     var usageByDate = {};
+    Object.keys(items).forEach(function (id) {
+      var st = items[id];
+      st.buys.sort(function (a, b) {
+        var ca = a.createdAt || '', cb = b.createdAt || '';
+        return a.date !== b.date ? (a.date < b.date ? -1 : 1) : ca < cb ? -1 : ca > cb ? 1 : 0;
+      });
+      st.buys.forEach(function (p) {
+        var was = st.current, cost = num(p.totalCost), unit = p.unit || st.item.unit || 'pcs', f = unitFactor(unit, 'pcs');
+        if (was) {
+          st.ended[was.id] = p.date;
+          var d = usageByDate[p.date] = usageByDate[p.date] || {}, u = d[id] = d[id] || newUse();
+          u.cost += num(was.totalCost);
+          u.finished.push(was);
+        }
+        st.current = p; st.onHand = num(p.qty); st.value = cost; st.avgCost = cost / st.onHand;
+        if (f && cost > 0) { st.lastEach = cost / (st.onHand * f); st.priced = true; }
+        var last = st.history[st.history.length - 1];
+        if (last && last.date === p.date) st.history.pop();
+        st.history.push({ date: p.date, onHand: st.onHand, value: st.value, avgCost: st.avgCost, unit: unit });
+      });
+    });
     events.forEach(function (ev) {
       var st = items[ev.itemId];
+      if (st.item.byBuy) return;
       if (ev.type === 'purchase') {
         if (ev.cost > 0) st.lastEach = ev.cost / ev.qty; // what one costs on the newest bill
         var newQty = st.onHand + ev.qty;
@@ -682,7 +709,7 @@ function CalcFactory() {
     return { items: items, usageByDate: usageByDate, events: events };
   }
 
-  function newUse() { return { qty: 0, cost: 0, usedQty: 0, adjustQty: 0, salesQty: 0, receiptQty: 0, extraQty: 0, receipts: {} }; }
+  function newUse() { return { qty: 0, cost: 0, usedQty: 0, adjustQty: 0, salesQty: 0, receiptQty: 0, extraQty: 0, receipts: {}, finished: [] }; }
 
   /** Stock position of every item at the end of a date. */
   function stockAt(ledger, date) {
@@ -691,7 +718,7 @@ function CalcFactory() {
       var st = ledger.items[id];
       var h = null;
       for (var i = st.history.length - 1; i >= 0; i--) if (st.history[i].date <= date) { h = st.history[i]; break; }
-      out.push({ item: st.item, onHand: h ? h.onHand : 0, value: h ? h.value : 0, avgCost: h ? h.avgCost : 0 });
+      out.push({ item: st.item, onHand: h ? h.onHand : 0, value: h ? h.value : 0, avgCost: h ? h.avgCost : 0, unit: (h && h.unit) || countUnit(st.item) });
     });
     return out;
   }
@@ -707,6 +734,7 @@ function CalcFactory() {
         var u = day[id];
         p.qty += u.qty; p.cost += u.cost; p.usedQty += u.usedQty; p.adjustQty += u.adjustQty;
         p.salesQty += u.salesQty; p.receiptQty += u.receiptQty; p.extraQty += u.extraQty;
+        p.finished = p.finished.concat(u.finished);
         Object.keys(u.receipts).forEach(function (n) { p.receipts[n] = (p.receipts[n] || 0) + u.receipts[n]; });
       });
     });

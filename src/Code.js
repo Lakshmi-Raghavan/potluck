@@ -131,6 +131,15 @@ function ensureSchema_() {
     Db.update('Partners', gave);
     setSetting_('investMarked', true);
   }
+  // 2.13: stock nobody can count (no usage rule, or bought by weight and never counted) works by purchase from now on, once.
+  if (!getSetting_('stockByBuy', false)) {
+    var ruled = {}, led = Calc.stockLedger(calcData_());
+    liveRows_('UsageRules').forEach(function (r) { ruled[r.stockItemId] = true; });
+    var loose = liveRows_('StockItems').filter(function (s) { return !s.byBuy && !s.isSample && (!ruled[s.id] || (led.items[s.id] && led.items[s.id].uncounted.length)); });
+    loose.forEach(function (s) { s.byBuy = true; });
+    Db.update('StockItems', loose);
+    setSetting_('stockByBuy', true);
+  }
   setSetting_('schemaVersion', SCHEMA_VERSION);
 }
 

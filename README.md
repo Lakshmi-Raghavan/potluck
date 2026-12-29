@@ -149,10 +149,10 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 <img src="docs/screenshots/wallet-phone.png" alt="The wallet on a phone" width="20.2%">
 </p>
 
-### Stock by weight, and what one piece costs
+### Stock without counting: buy it again, and the last one is finished
 
 <p align="center">
-<img src="docs/screenshots/stock-purchase-laptop.png" alt="Adding a stock purchase by the kg on a laptop: total price, cost per kg and cost per piece" width="76%">
+<img src="docs/screenshots/stock-purchase-laptop.png" alt="Adding a stock purchase by the kg on a laptop: the total, and the last purchase that is now finished" width="76%">
 <img src="docs/screenshots/stock-purchase-phone.png" alt="Adding a stock purchase on a phone" width="20.2%">
 </p>
 
@@ -246,8 +246,9 @@ Every payment in one list. Filter it by who really paid, by kind and by month, w
 - **Wallet.** The top of the app always shows the business's own money: sales, app money and the cash partners
   bring in, less everything paid from it. Tap it to see every movement and the balance after each.
 - **Cash from a partner** is their investment. It goes into the wallet, and is never counted as income or profit.
-- **Packing stock** (boxes, covers) becomes an expense only as it is used. Buy it by the kg, metre, roll, packet
-  or piece: type the rate and how much you bought, count the pieces, and see what one costs.
+- **Packing stock** (boxes, covers) becomes an expense only when it is used up, and nobody has to count it. Buy it
+  by the kg today and by the piece next time: when you add the next purchase, the last one is finished and becomes an
+  expense that day. If you like to count, an item can still go down with every sale.
 - **Profit on each item.** The price less its packing, and what it costs to make if you type that, for the shop and each app.
 - **One-time purchases** are spread by how long they last: 3 years for a machine, 2 for vessels,
   1 for a licence. PotLuck suggests it from the name, and you can change it. A deposit
@@ -423,12 +424,18 @@ A business set up earlier gets them by
 [updating by hand](#3-updating-to-a-new-version) for now; **PotLuck › Update PotLuck** in the
 Sheet will bring them with the next release. The apps you installed stay the same.
 
+- **Stock without counting.** Add an item by its name, then its purchases, each by the kg, piece, packet or anything else.
+  Buying it again means the last purchase is used up: its full price becomes an expense on that day.
+- **Past days** shows every day of a month with what was sold that day, and the month's total.
+- **Search inside an expense**: open *Provision*, type *rice*, and see every entry with rice in its notes, and their sum.
+- **You come back to the same place.** After changing or deleting an entry, the list is where you left it.
+- **A long receipt** no longer covers the Make receipt button on a laptop.
 - **Notes on expenses**: what you bought that day, the shop, a bill number. They show in every list, and Search finds them.
 - **Wallet at the top.** All that comes in (direct sales, app money, other income, cash from partners) less all that is
   paid from the business's own money. Its page lists every movement, and the report shows the wallet at the
   start and the end of the dates you choose.
 - **Stock by weight, length or pack.** Choose from a full list of units (kg, metre, roll, packet, dozen and more), type the
-  rate, and the total works itself out: 0.310 kg at ₹260 is ₹80.60. Count the pieces, now or later, for the cost of one.
+  rate, and the total works itself out: 0.310 kg at ₹260 is ₹80.60. If you count an item, count the pieces, now or later, for the cost of one.
 - **Profit on each item**, for the shop and each app, so you see a loss before you sell it.
 - **Stock bought** in the report, with who paid.
 - **Let someone enter partners' investments.** An Admin switches it on in **More › People ›** the person.
@@ -751,13 +758,20 @@ All of these calculations are in one file, `src/Calc.js`, and covered by the tes
   a split) where **Who paid** says Wallet. It is not the profit: a stove goes out of the wallet in full, and a
   partner's cash comes in. What a partner pays from their own pocket never touches it. The real cash can be
   less if a partner took money out: PotLuck does not record that.
-- **Stock bought by weight or pack**: total = quantity × rate, and the total can be changed to match the bill.
+- **Stock that is not counted** (*When I buy it again*, the usual way for a new item): the newest purchase is in use and
+  is not a cost yet. On the date of the next purchase of that item, the whole price of the one before becomes *packing
+  used*. Sales, usage rules and receipts do not change it. A purchase typed late, changed or deleted is worked out again.
+  - Example: 0.5 kg of foil for ₹160 on 1 December and 2 rolls for ₹190 on 20 December. ₹160 is a cost on
+    20 December; ₹190 is not a cost until you buy foil again. What you never buy again stays in stock.
+  - The update to this version changes, once, the items without a usage rule and those with a purchase that was never
+    counted. For the others, **Stock** has a **Stop counting** button. Older reports are worked out the new way too.
+- **Counted stock bought by weight or pack**: total = quantity × rate, and the total can be changed to match the bill.
   Cost of one piece = total ÷ pieces counted. Until the pieces are counted, the purchase waits ("Count the pieces")
   and stock does not change. If an earlier purchase of the item was counted, its pieces per kg are used and
   marked "About". The wallet and the partners' shares use the amount paid from the first day.
 - **Profit on each item** = price − the place's fee − packing by the usage rules (at the price of one on the newest
   bill) − the cost to make one, if typed. It is an estimate to help set prices, and never changes a report.
-- **Packing stock, weighted average**: every purchase, use and adjustment is
+- **Counted stock, weighted average**: every purchase, use and adjustment is
   replayed in date order each time. On a single day the order is: purchases,
   then use from sales, then adjustments. Running balances are never stored, so
   correcting an old entry always gives the right answer.

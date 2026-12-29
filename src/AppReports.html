@@ -23,7 +23,7 @@
   function packingRows(packing) {
     if (!packing.items.length) return h('p', { class: 'muted small', text: 'No packing used.' });
     return packing.items.map(function (p) {
-      var bits = [];
+      var bits = p.finished.map(function (x) { return qty(x.qty) + ' ' + (x.unit || p.item.unit || 'pcs') + ' of ' + fdate(x.date) + ' finished'; });
       if (p.salesQty) bits.push(qty(p.salesQty) + ' used with sales');
       if (p.extraQty) bits.push(qty(p.extraQty) + ' extra packing used');
       (p.receiptList || []).forEach(function (r) { bits.push(qty(r.qty) + ' packing used (receipt ' + r.number + ')'); });
@@ -279,8 +279,8 @@
         h('li', { text: 'Take away everyday expenses ' + money(t.everyday) + ' and packing used ' + money(t.packing) + '. That leaves ' + result(r.beforeMonthly) + '.' }),
         h('li', { text: 'Take away these days\' part of the monthly bills ' + money(t.bills) + ' and of the one-time purchases ' + money(t.oneTime) + '.' }),
         h('li', { text: 'What is left is the ' + (loss ? 'loss' : 'profit') + ': ' + money(Math.abs(t.profit)) + '.' })),
-      h('p', { text: 'Packing on the shelf on ' + fdate(to) + ' is worth ' + money(r.closingValue) + '. It is not a cost until it is used.' }),
-      stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + Calc.countUnit(s.item) + ')', money(s.value), 'sub'); }));
+      h('p', { text: 'Packing on the shelf on ' + fdate(to) + ' is worth ' + money(r.closingValue) + '. It is not a cost until it is used up.' }),
+      stock.map(function (s) { return kv(s.item.name + ' (' + qty(s.onHand) + ' ' + s.unit + ')', money(s.value), 'sub'); }));
 
     return h('div', null, periodPicker('all', from, to),
       A.evenCols([answer, costs, shares, A.partnerAsk(), received, paid, wallet, putting, fromCash, stockIn, sold, invest]),
@@ -583,8 +583,12 @@
 
       // Packing used: only for us, never printed. Filled in from the usage rules until someone changes it.
       var packing = r && Array.isArray(r.packing) ? r.packing.map(function (x) { return { stockItemId: x.stockItemId, qty: x.qty }; }) : [];
+      /** The rules' packing for these lines, only for items that are counted. */
+      function countedPacking(l) {
+        return Calc.packingFromRules(packLines(l), A.rows('UsageRules')).filter(function (x) { var s = A.byId('StockItems', x.stockItemId); return !s || !s.byBuy; });
+      }
       // Changing a receipt: keep its packing as it was chosen, unless it is just what the rules give.
-      var packTouched = !!r && JSON.stringify(packing) !== JSON.stringify(Calc.packingFromRules(packLines(r.lines), A.rows('UsageRules')));
+      var packTouched = !!r && JSON.stringify(packing) !== JSON.stringify(countedPacking(r.lines));
       var oldPacking = !!r && !Array.isArray(r.packing); // made before packing could be chosen: leave that alone
       if (oldPacking) packTouched = true;
       var packNote = h('p', { class: 'muted small' });
@@ -598,8 +602,7 @@
       }
       function autoPack(force) {
         if (packTouched && !force) return;
-        var fromRules = Calc.packingFromRules(packLines(flat()), A.rows('UsageRules'))
-          .filter(function (p) { return A.byId('StockItems', p.stockItemId); });
+        var fromRules = countedPacking(flat()).filter(function (p) { return A.byId('StockItems', p.stockItemId); });
         packing.length = 0;
         fromRules.forEach(function (p) { packing.push(p); });
         if (force) { packTouched = false; oldPacking = false; }
@@ -793,7 +796,7 @@
             h('label', { class: 'field offer-label' }, h('span', { class: 'field-label', text: 'Label' }), offerLabel),
             h('label', { class: 'field offer-amount' }, h('span', { class: 'field-label', text: 'Amount' }), h('span', { class: 'offer-input' }, offerUnit, offerValue))),
           offerHint),
-        h('section', { class: 'card pack-card' },
+        !A.countedItems().length && !packing.length ? null : h('section', { class: 'card pack-card' },
           h('div', { class: 'card-head' }, h('h2', { text: 'Packing used' }), h('span', { class: 'pill', text: 'Only for us, not printed' })),
           packNote, packEditor, refill),
         h('div', { class: 'field' }, h('div', { class: 'label', text: 'Payment mode' }), modeChips, appNote),

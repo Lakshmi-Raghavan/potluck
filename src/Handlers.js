@@ -268,7 +268,7 @@ var EDIT_RULES_ = {
     check: function (r) { r.amount = money_(r.amount, 'the amount', true); checkPaid_(r, r.amount); }
   },
   StockItems: {
-    fields: ['name', 'unit', 'alertLevel', 'active', 'rate', 'useIn'],
+    fields: ['name', 'unit', 'alertLevel', 'active', 'rate', 'useIn', 'byBuy'],
     check: function (r, existing) {
       need_(r.name, 'the stock item name');
       var a = num_(r.alertLevel);
@@ -276,11 +276,12 @@ var EDIT_RULES_ = {
       r.unit = r.unit || 'pcs';
       r.useIn = r.useIn === 'pcs' && Calc.unitInfo(r.unit).unit !== 'pcs' ? 'pcs' : '';
       r.rate = r.rate ? money_(r.rate, 'the rate', true) : 0;
+      r.byBuy = r.byBuy === true;
       STAMPED_ = [];
-      if (existing && existing.unit !== r.unit) {
+      if (existing && (existing.unit !== r.unit || (existing.byBuy && !r.byBuy))) {
         // Older purchases stay in the unit they were bought in.
         var mine = liveRows_('StockPurchases').filter(function (p) { return p.stockItemId === existing.id; });
-        var odd = r.useIn ? null : mine.filter(function (p) { return !Calc.unitFactor(p.unit || existing.unit, r.unit); })[0];
+        var odd = r.useIn || r.byBuy ? null : mine.filter(function (p) { return !Calc.unitFactor(p.unit || existing.unit, r.unit); })[0];
         if (odd) throw userError_('This item was already bought in ' + (odd.unit || existing.unit) + '. Choose "By the piece", or add a new stock item.');
         var stamp = mine.filter(function (p) { return !p.unit; });
         stamp.forEach(function (p) { p.unit = existing.unit || 'pcs'; });
@@ -291,23 +292,27 @@ var EDIT_RULES_ = {
     after: function (rec, changes) { if (STAMPED_.length) changes.StockPurchases = STAMPED_.map(clean_); STAMPED_ = []; }
   },
   StockPurchases: {
-    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note', 'paidSplit', 'rate', 'pieces'],
+    fields: ['date', 'stockItemId', 'qty', 'totalCost', 'paidBy', 'note', 'paidSplit', 'rate', 'pieces', 'unit'],
     check: function (r, existing) {
       if (!Calc.isISODate(r.date)) throw userError_('Please choose a date.');
       var item = byId_('StockItems', r.stockItemId);
       if (!item) throw userError_('Please choose a stock item.');
       var q = num_(r.qty);
       if (isNaN(q) || q <= 0) throw userError_('Please enter how much you bought.');
-      if (!existing || existing.stockItemId !== r.stockItemId || !r.unit) r.unit = item.unit || 'pcs';
+      var own = existing && existing.stockItemId === r.stockItemId ? existing.unit : '';
+      // An item used up by buying it again may be bought in another unit each time; a counted one keeps to its own.
+      if (!item.byBuy) r.unit = own || item.unit || 'pcs';
+      else if (!r.unit) r.unit = own || item.unit || 'pcs';
+      else if (!Calc.unitInfo(r.unit).known && r.unit !== own && r.unit !== item.unit) throw userError_('Please choose how you bought it.');
       r.rate = r.rate ? money_(r.rate, 'the rate', true) : 0;
-      r.pieces = wholeNumber_(r.pieces, 1e7, 'how many pieces you counted');
+      r.pieces = item.byBuy ? 0 : wholeNumber_(r.pieces, 1e7, 'how many pieces you counted');
       r.totalCost = money_(r.totalCost, 'the total price', true);
       checkPaid_(r, r.totalCost);
     },
     // The newest price paid becomes the item's rate, ready for the next purchase.
     after: function (p, changes, user) {
       var item = byId_('StockItems', p.stockItemId);
-      if (!p.rate || !item || item.rate === p.rate || (item.unit || 'pcs') !== p.unit) return;
+      if (!p.rate || !item || item.byBuy || item.rate === p.rate || (item.unit || 'pcs') !== p.unit) return;
       if (liveRows_('StockPurchases').some(function (x) { return x.stockItemId === item.id && x.id !== p.id && x.rate && x.date > p.date; })) return;
       item.rate = p.rate; item.updatedBy = user.id; item.updatedAt = Auth.stamp();
       Db.update('StockItems', [item]);
@@ -566,6 +571,7 @@ function defineCoreHandlers_() {
       setSetting_('pageSize', 'A5');
       setSetting_('schemaVersion', SCHEMA_VERSION);
       setSetting_('payoutRatesSet', true);
+      setSetting_('spreadsFitted', true); setSetting_('investMarked', true); // the one-time updates are for older data only
       setSetting_('receiptLogo', true);
       setSetting_('kind', PRESETS_[p.kind] ? p.kind : 'other');
       setSetting_('words', { items: preset.words.items, item: preset.words.item, unit: preset.words.unit, expenses: preset.expenses, bills: preset.bills });
@@ -608,8 +614,9 @@ function defineCoreHandlers_() {
       }));
       Db.insert('StockItems', (p.stock || preset.stock.map(function (s) { return { name: s[0], unit: s[1], alertLevel: 0 }; })).filter(function (s) { return s && String(s.name || '').trim(); }).map(function (s) {
         var a = num_(s.alertLevel);
-        return base({ name: cleanText_(s.name, 80), unit: cleanText_(s.unit || 'pcs', 20), alertLevel: isNaN(a) || a < 0 ? 0 : a, active: true });
+        return base({ name: cleanText_(s.name, 80), unit: cleanText_(s.unit || 'pcs', 20), alertLevel: isNaN(a) || a < 0 ? 0 : a, active: true, byBuy: !p.stock || s.byBuy === true });
       }));
+      setSetting_('stockByBuy', true);
       auditLater_(sys, 'setup', 'Settings', '', null, { business: b.name, people: users.length, logo: getSetting_('logo', null) ? '(picture)' : '(none)' });
       flushAudit_();
       movePartners_(); // anyone marked as a partner above (older setups) becomes a partner

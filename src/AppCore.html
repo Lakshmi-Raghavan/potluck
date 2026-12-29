@@ -324,6 +324,8 @@ var App = (function () {
     rows('StockPurchases').forEach(function (r) { var s = byId('StockItems', r.stockItemId); out.push({ table: 'StockPurchases', r: r, total: r.totalCost, date: r.date, title: (s ? s.name : 'Stock') + ' × ' + boughtText(r, s) }); });
     return out;
   }
+  /** The stock items that are counted piece by piece (the others are used up when they are bought again). */
+  function countedItems(all) { return stockItems(all).filter(function (s) { return !s.byBuy; }); }
   /** "0.31 kg", or "500" for something bought by the piece. */
   function boughtText(r, s) {
     var u = r.unit || (s && s.unit) || 'pcs';
@@ -752,7 +754,7 @@ var App = (function () {
    */
   function split(main, side, opts) {
     opts = opts || {};
-    var aside = h('aside', { class: 'split-side', 'aria-label': opts.label || 'Summary' }, side);
+    var aside = h('aside', { class: 'split-side', 'aria-label': opts.label || 'Summary' }, h('div', { class: 'split-stick' }, side));
     // Save always goes to the bottom of the whole form, never into the side panel.
     return h('div', { class: 'wide split' + (opts.even ? ' even' : '') + (opts.cls ? ' ' + opts.cls : '') },
       h('div', { class: 'split-main' }, main), aside, Array.prototype.slice.call(aside.querySelectorAll('.actions-bar')));
@@ -786,23 +788,42 @@ var App = (function () {
     { name: 'reports', label: 'Reports', ico: 'chart' }, { name: 'more', label: 'More', ico: 'menu' }
   ];
   function route(name, def) { routes[name] = def; }
+  // Where each screen was scrolled to, and which folded parts were open, so coming back to it shows the same place.
+  var places = {};
+  function placeKey(r) {
+    var p = Object.assign({}, r.params); delete p.from;
+    return r.name + JSON.stringify(Object.keys(p).sort().map(function (k) { return [k, p[k]]; }));
+  }
+  function folds() { return Array.prototype.slice.call(document.querySelectorAll('#view details')); }
+  function keepPlace() {
+    if (!$('#view')) return;
+    places[placeKey(S.route)] = { y: window.scrollY, open: folds().map(function (d) { return d.open; }) };
+  }
+  function goToPlace(p) {
+    if (p) { var f = folds(); if (f.length === p.open.length) f.forEach(function (d, i) { d.open = p.open[i]; }); }
+    window.scrollTo(0, p ? p.y : 0);
+  }
+  /** Open a screen at its top; with opts.back, where it was left. */
   function go(name, params, opts) {
     opts = opts || {};
+    keepPlace();
     S.route = { name: name, params: params || {} };
+    var key = placeKey(S.route), place = opts.back ? places[key] : null;
+    delete places[key];
     try {
       var hist = google.script.history;
       if (opts.replace) hist.replace(S.route, null, name); else hist.push(S.route, null, name);
     } catch (e) { /* history not available */ }
     render();
-    window.scrollTo(0, 0);
+    goToPlace(place);
   }
   /** Where Back goes: the screen this one was opened from (params.from), else the route's own back. */
   function back() {
     var p = S.route.params || {};
-    if (p.from && routes[p.from.name]) { go(p.from.name, p.from.params || {}); return; }
+    if (p.from && routes[p.from.name]) { go(p.from.name, p.from.params || {}, { back: true }); return; }
     var def = routes[S.route.name] || {};
-    if (typeof def.back === 'function') { var b = def.back(p); go(b[0], b[1] || {}); return; }
-    go(def.back || tabOf(def, p) || 'home', def.backParams ? def.backParams(p) : {});
+    if (typeof def.back === 'function') { var b = def.back(p); go(b[0], b[1] || {}, { back: true }); return; }
+    go(def.back || tabOf(def, p) || 'home', def.backParams ? def.backParams(p) : {}, { back: true });
   }
   /**
    * After saving or deleting on a form: go back to the screen it was opened from
@@ -811,7 +832,7 @@ var App = (function () {
   function leave(name, params, opts) {
     var f = (S.route.params || {}).from;
     if (f && opts && opts.deleted && f.name === 'entry.view') f = (f.params || {}).from;
-    if (f && routes[f.name]) go(f.name, f.params || {}); else go(name, params || {});
+    if (f && routes[f.name]) go(f.name, f.params || {}, { back: true }); else go(name, params || {}, { back: true });
   }
   /** This screen, to pass as "from" when opening another one. */
   function here() { return { name: S.route.name, params: S.route.params || {} }; }
@@ -819,7 +840,7 @@ var App = (function () {
   function initHistory() {
     try {
       google.script.history.setChangeHandler(function (e) {
-        if (e && e.state && e.state.name && routes[e.state.name] && S.me) { S.route = e.state; render(); }
+        if (e && e.state && e.state.name && routes[e.state.name] && S.me) { keepPlace(); S.route = e.state; render(); goToPlace(places[placeKey(S.route)]); }
       });
     } catch (e) { /* ignore */ }
   }
@@ -829,7 +850,8 @@ var App = (function () {
     return typeof def.live === 'function' ? def.live(S.route.params || {}) : !!def.live;
   }
   function refreshIfLive() {
-    if (isLive() && !$('#modal-host').firstChild) render();
+    if (!isLive() || $('#modal-host').firstChild) return;
+    keepPlace(); render(); goToPlace(places[placeKey(S.route)]); // the same screen, with the newest entries
   }
 
   function render() {
@@ -1267,7 +1289,7 @@ var App = (function () {
   function lowStock() {
     var led = ledger();
     return stockItems().map(function (s) { return { item: s, st: led.items[s.id] }; }).filter(function (x) {
-      return x.st && !(x.st.uncounted.length && !x.st.priced) && (x.st.belowZero || (x.item.alertLevel > 0 && x.st.onHand <= x.item.alertLevel));
+      return x.st && !x.item.byBuy && !(x.st.uncounted.length && !x.st.priced) && (x.st.belowZero || (x.item.alertLevel > 0 && x.st.onHand <= x.item.alertLevel));
     });
   }
 
@@ -1903,7 +1925,7 @@ var App = (function () {
     piecesText: piecesText, extraText: extraText, madeOn: madeOn, perOn: perOn, soldOn: soldOn, countParent: countParent, leftFor: leftFor, leftText: leftText, leftTone: leftTone, setsText: setsText,
     S: S, h: h, add: add, clear: clear, $: $, icon: icon, iconBtn: iconBtn, money: money, qty: qty, fdate: fdate, fmonth: fmonth, today: today, nowStamp: nowStamp,
     timeAgo: timeAgo, timeOf: timeOf, whenText: whenText, newId: newId, copy: copy, call: call, track: track, rows: rows, byId: byId, upsertLocal: upsertLocal,
-    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin, noteLine: noteLine, noteInput: noteInput, canInvest: canInvest, walletNow: walletNow, boughtText: boughtText,
+    removeLocal: removeLocal, applyChanges: applyChanges, calcData: calcData, ledger: ledger, isAdmin: isAdmin, countedItems: countedItems, noteLine: noteLine, noteInput: noteInput, canInvest: canInvest, walletNow: walletNow, boughtText: boughtText,
     activeUsers: activeUsers, partners: partners, shareModeText: shareModeText, userName: userName, channels: channels, menuItems: menuItems,
     stockItems: stockItems, saveRecord: saveRecord, removeRecords: removeRecords, toast: toast, toastError: toastError,
     modal: modal, confirmBox: confirmBox, promptBox: promptBox, downloadFile: downloadFile, inApp: inApp, appCommand: appCommand, disconnect: disconnect, field: field, parseNum: parseNum,

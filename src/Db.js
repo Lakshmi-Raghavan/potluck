@@ -79,7 +79,9 @@ var SCHEMA = {
   Bills: { cols: { id: 'text', templateId: 'text', name: 'text', month: 'month', amount: 'num', paidBy: 'text', note: 'text', paidSplit: 'json' } },
   // 2.11: unit = what it is bought in (Calc.UNITS), rate = its price for one unit, useIn 'pcs' = bought in that unit but counted and used in pieces.
   // The alert level, adjustments and usage rules are in what it is counted in (Calc.countUnit).
-  StockItems: { cols: { id: 'text', name: 'text', unit: 'text', alertLevel: 'num', active: 'bool', rate: 'num', useIn: 'text' } },
+  StockItems: { cols: { id: 'text', name: 'text', unit: 'text', alertLevel: 'num', active: 'bool', rate: 'num', useIn: 'text',
+    byBuy: 'bool' // 2.13: not counted: buying it again means the last purchase is used up (see Calc.stockLedger)
+  } },
   StockPurchases: { cols: {
     id: 'text', date: 'date', stockItemId: 'text', qty: 'num', totalCost: 'num', paidBy: 'text', note: 'text', paidSplit: 'json',
     unit: 'text', rate: 'num', pieces: 'num' // 2.11: qty is in this unit ('' = the item's), at this rate; pieces = counted by hand (0 = not counted)
@@ -116,7 +118,7 @@ var SCHEMA = {
  * after an update adds the missing columns to the owner's Sheet, so old data
  * keeps working without anyone running initialize again.
  */
-var SCHEMA_VERSION = '2.12';
+var SCHEMA_VERSION = '2.13';
 
 /** Tables that hold business data (sent to the app, exported to Excel). */
 var DATA_TABLES = Object.keys(SCHEMA).filter(function (t) { return !SCHEMA[t].system; });

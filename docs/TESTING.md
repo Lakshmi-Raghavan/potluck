@@ -237,7 +237,7 @@ clear it at the end.
 - [ ] Add cash from a partner: the wallet goes up, the profit does not change.
 - [ ] Wallet page: the balance after the newest movement equals the big number. Choose a month.
 - [ ] Reports: **Wallet** at the end = at the start + came in − went out. The end of one month is the start of the next. The PDF is the same.
-- [ ] New stock item: choose **Kilogram**, rate 260, **By the piece**. Add purchase: 0.310. The total is ₹80.60. Save without
+- [ ] New stock item: choose **I count the pieces**, **Kilogram**, rate 260, **By the piece**. Add purchase: 0.310. The total is ₹80.60. Save without
       pieces: Stock says **Count the pieces**. Open it, Edit, type 62: one piece costs ₹1.30, and 62 are in stock.
 - [ ] Buy it again at another rate: the new rate is filled in next time.
 - [ ] Reports: **Stock bought** shows the amount, the quantity and who paid.
@@ -247,6 +247,18 @@ clear it at the end.
 
 - [ ] Everyday expense: *Vegetables*, amount, and **Notes** *Tomato 2 kg, onion*. The note shows under Vegetables, in All expenses
       and on the entry. Edit it, empty it, save: it is gone. Search *tomato* on Home: the entry is found. Same on a one-time purchase.
+
+## K4. Stock without counting, past days, search in an expense (2.13)
+
+- [ ] New stock item: only the name. Add purchase: Kilogram, 0.5, rate 320: ₹160. Reports: no packing cost yet.
+- [ ] Add purchase again: Roll, 2, rate 95. The form says the 0.5 kg is finished. After saving, the report of that day has
+      **Packing used** ₹160, and the item page says *Used up* on the first and *In use now* on the second.
+- [ ] Delete the second purchase: the ₹160 is no longer a cost.
+- [ ] An older item you counted: Stock shows **Stop counting**. An item's own page can change it back.
+- [ ] Sales › **Past days**: every day of the month has its amount, and they add up to the month's total. Choose another month.
+- [ ] Expenses › an expense with several entries: type a word from the notes. Only those entries stay, with their sum.
+- [ ] Scroll down in All expenses, open an entry, change it, save: the list is at the same place. The same after a delete, and with Back.
+- [ ] Make receipt on a laptop with 1, 8 and 15 items: the preview never covers **Make receipt**, at any scroll position.
 
 ## L. Updating an existing Sheet to 1.2
 
